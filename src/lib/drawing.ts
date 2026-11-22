@@ -203,8 +203,14 @@ export function drawingDocument(drawing: Drawing, ink = DRAWING_INK): string {
 /** Read the current document when committing, so edits received during the
  *  gesture survive. Use the normal API for collaboration and tracked history.
  *  `wrap` (frames dragged out, not the click-placed one) takes in the
- *  standalone shapes the new frame encloses, where they showed. */
-export function saveDrawing(drawing: Drawing, target: DrawingTarget, options?: { wrap?: boolean }): Promise<void> {
+ *  standalone shapes the new frame encloses, where they showed. `select: false`
+ *  leaves the selection as it was once the drawing is saved. */
+export function saveDrawing(
+  drawing: Drawing,
+  target: DrawingTarget,
+  options?: { wrap?: boolean; select?: boolean },
+): Promise<void> {
+  const select = options?.select ?? true
   // Read now, not when the queue reaches this save: the ink matches the paper the person drew on.
   const ink = drawingInk(target, currentPaper(target.pageId).tone)
   const save = async () => {
@@ -245,7 +251,7 @@ export function saveDrawing(drawing: Drawing, target: DrawingTarget, options?: {
       // Each completed drawing is its own undo step, even when drawn quickly.
       recordUpdates([{ frameId: frame.id, before: { html: frame.html }, after: { html } }])
       useStore.getState().upsertFrame(saved)
-      if (useStore.getState().activePageId === target.pageId) {
+      if (select && useStore.getState().activePageId === target.pageId) {
         useStore.getState().select(frame.id)
         useStore.getState().pickElement({ frameId: frame.id, selector: `#${el.id}` })
       }
@@ -299,7 +305,7 @@ export function saveDrawing(drawing: Drawing, target: DrawingTarget, options?: {
       recordCreate(frame)
       store.upsertFrame(frame)
       for (const skip of skipped) store.pushNotice(skip.reason)
-      if (store.activePageId === target.pageId) store.select(frame.id)
+      if (select && store.activePageId === target.pageId) store.select(frame.id)
     }
   }
   return queueDrawingSave(save, 'Couldn’t save the drawing. Please try again.')
