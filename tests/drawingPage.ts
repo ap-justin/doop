@@ -79,6 +79,42 @@ async function passSaveGate() {
   await saveGate
 }
 
+/* while set, frame PATCHes wait for it before they are checked and applied: a request slowed on its way */
+let patchGate: Promise<void> | null = null
+let patchesHeldCount = 0
+/* what each PATCH to a frame sent, in arrival order */
+export let patchesSent: { id: string; expectedUpdatedAt: number | undefined }[] = []
+let onConflict: (() => void) | null = null
+
+/** The number of PATCHes `holdPatches` has held since its last call, released ones included. */
+export const patchesHeld = () => patchesHeldCount
+
+/** Holds frame PATCHes before they are applied until the returned function is called. */
+export function holdPatches(): () => void {
+  let release = () => {}
+  patchesHeldCount = 0
+  patchGate = new Promise<void>((resolve) => (release = resolve))
+  return () => {
+    release()
+    patchGate = null
+  }
+}
+
+/** Runs once, as the next 409 is about to go out: where a test lets another write land first. */
+export function afterNextConflict(fn: () => void) {
+  onConflict = fn
+}
+
+/** The write a comment makes to give an element an id: an annotation that still moves the frame's version on,
+ *  as `store.updateFrame` does for every write. Puts `data-doop-id` on the frame's first `tag` element. */
+export function stampFrame(frameId: string, elementId: string, tag = 'p') {
+  saved = saved.map((f) =>
+    f.id === frameId
+      ? { ...f, html: f.html.replace(`<${tag} `, `<${tag} data-doop-id="${elementId}" `), updatedAt: f.updatedAt + 1 }
+      : f,
+  )
+}
+
 /** Holds the answers to frame saves until the returned function is called. */
 export function holdSaves(): () => void {
   let release = () => {}
@@ -136,7 +172,24 @@ async function openPage(pages: TestPages): Promise<Page> {
     } else if (path.startsWith('/api/frames/') && req.method() === 'PATCH') {
       patchRequests++
       const id = path.split('/').at(-1)
-      const frame = { ...saved.find((f) => f.id === id), ...JSON.parse(req.postData()!) }
+      const { expectedUpdatedAt, actor: _actor, ...patch } = JSON.parse(req.postData()!)
+      patchesSent.push({ id: id!, expectedUpdatedAt })
+      if (patchGate) {
+        patchesHeldCount++
+        await patchGate
+      }
+      const current = saved.find((f) => f.id === id)
+      /* the server's requireFrame: a stale version is answered 409 with the frame as it is */
+      if (current && expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) {
+        const body = JSON.stringify({ error: 'The frame changed while you were editing. Please try again.', frame: current })
+        const conflict = onConflict
+        onConflict = null
+        conflict?.()
+        await req.respond({ status: 409, contentType: 'application/json', body })
+        return
+      }
+      /* every write moves the version on, as store.updateFrame does */
+      const frame = { ...current, ...patch, updatedAt: (current?.updatedAt ?? 0) + 1 }
       saved = saved.map((f) => (f.id === id ? frame : f))
       await passSaveGate()
       await req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(frame) })
@@ -163,6 +216,10 @@ export function drawingPage(): void {
     saved = []
     saveGate = null
     heldCount = 0
+    patchGate = null
+    patchesHeldCount = 0
+    patchesSent = []
+    onConflict = null
     nextId = 0
     patchRequests = 0
     commentMoves = []

@@ -4,9 +4,14 @@ import {
   commentMoves,
   drag,
   drawingPage,
+  afterNextConflict,
+  holdPatches,
   holdReplies,
   holdSaves,
   page,
+  patchesHeld,
+  patchesSent,
+  stampFrame,
   savesHeld,
   patchRequests,
   saved,
@@ -718,6 +723,56 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       )
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     }
+
+    /* the press's own save, held on its way to the server: a comment's element-id stamp can reach the frame first */
+    async function pressWithSaveInFlight(whileHeld: () => void) {
+      const release = holdPatches()
+      await (await settledPin()).click()
+      await page.waitForSelector(threadReply)
+      await expect.poll(patchesHeld, { timeout: 10_000 }).toBe(1)
+      whileHeld()
+      release()
+    }
+    const plainHtml = () => saved.find((f) => f.id === 'plain')!.html
+
+    it('keeps an element id stamped while the text save was on its way, and the text once', async () => {
+      await seedPlain()
+      await startText([600, 500], 'inside')
+      const before = await selection()
+      await pressWithSaveInFlight(() => stampFrame('plain', 'stamp1'))
+      await landed('inside')
+      expect(plainHtml().match(/inside/g)).toHaveLength(1)
+      expect(plainHtml()).toContain('data-doop-id="stamp1"')
+      /* sent with the version it was built from, refused, then again with the version the refusal carried */
+      expect(patchesSent.map((p) => p.expectedUpdatedAt)).toEqual([0, 1])
+      expect(await page.$(threadReply)).not.toBeNull()
+      expect(await selection()).toEqual(before)
+    })
+
+    it('writes the text without a version when a second stamp lands before the retry', async () => {
+      await seedPlain()
+      await startText([600, 500], 'inside')
+      const before = await selection()
+      afterNextConflict(() => stampFrame('plain', 'stamp2', 'div'))
+      await pressWithSaveInFlight(() => stampFrame('plain', 'stamp1'))
+      await landed('inside')
+      expect(plainHtml().match(/inside/g)).toHaveLength(1)
+      expect(plainHtml()).toContain('data-doop-id="stamp1"')
+      expect(plainHtml()).toContain('data-doop-id="stamp2"')
+      expect(patchesSent.map((p) => p.expectedUpdatedAt)).toEqual([0, 1, undefined])
+      expect(await page.$(threadReply)).not.toBeNull()
+      expect(await selection()).toEqual(before)
+    })
+
+    it('undoes a retried text save to the document it was built on, stamp kept', async () => {
+      await seedPlain()
+      await startText([600, 500], 'inside')
+      await pressWithSaveInFlight(() => stampFrame('plain', 'stamp1'))
+      await landed('inside')
+      await page.evaluate(() => window.drawingHarness.undo())
+      await expect.poll(plainHtml, { timeout: 10_000 }).not.toContain('inside')
+      expect(plainHtml()).toContain('data-doop-id="stamp1"')
+    })
 
     it('leaves the pressed thread, the selection and the tool alone when the text goes on bare canvas', async () => {
       await seedPlain()
