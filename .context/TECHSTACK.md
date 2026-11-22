@@ -1315,7 +1315,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   completed gesture has its own undo entry. The Layers panel shows the drawing's `data-name`.
   Completed saves survive navigation; unfinished drafts are cancelled. Drawing shortcuts leave
   native fields and rich-text editors alone, except for the drawing textarea's keys: ⌘/Ctrl+Enter,
-  Esc and a blur all commit the typed text (an empty draft is dropped).
+  Esc and a blur all commit the typed text (an empty draft is dropped). A press on comment UI
+  commits it too, but leaves the tool and the selection as they were.
 - `ElementMove.tsx` moves a drawing over its own frame in place, as a layer, so it keeps its
   place in the stacking (Figma's behaviour; `leaving` in the gesture); only once the pointer
   leaves the frame does it travel as an unclipped copy under the pointer, highlighting the
