@@ -312,6 +312,13 @@ describe('a key limited to one workspace over /mcp', () => {
     ['publish_library', (t) => ({ canvas_id: t.canvasId, dry_run: true, ...bot })],
     ['update_library_everywhere', (t) => ({ canvas_id: t.canvasId, dry_run: true, ...bot })],
     ['update_canvas', (t) => ({ canvas_id: t.canvasId, name: 'Renamed canvas', ...bot })],
+    [
+      'create_webhook',
+      (t) => ({ canvas_id: t.canvasId, url: 'https://8.8.8.8/doop-hook', events: ['comment.created'], ...bot }),
+    ],
+    ['list_webhooks', (t) => ({ canvas_id: t.canvasId, ...bot })],
+    ['test_webhook', (t) => ({ canvas_id: t.canvasId, webhook_id: 'none', ...bot })],
+    ['delete_webhook', (t) => ({ canvas_id: t.canvasId, webhook_id: 'none', ...bot })],
     ['inspect_frame', (t) => ({ frame_id: t.frameId, ...bot })],
     ['take_repo_cards', (t) => ({ canvas_id: t.canvasId, ...bot })],
     ['read_repo_files', (t) => ({ canvas_id: t.canvasId, card_id: 'card-x', paths: ['README.md'], ...bot })],
@@ -424,6 +431,9 @@ describe('a key limited to one workspace over /mcp', () => {
       'inspect_frame',
       'read_repo_files',
       'finish_repo_card',
+      /* there is no webhook to ping or remove on a fresh canvas */
+      'test_webhook',
+      'delete_webhook',
     ].includes(tool) || args.format === 'pdf'
 
   /* what each of those answers when it gets past the access check but cannot finish here; any other
@@ -438,6 +448,8 @@ describe('a key limited to one workspace over /mcp', () => {
     export_layer: /no element in frame \S+ carries data-doop-id/,
     upload_font: /fetch failed/,
     update_library_everywhere: /has not published a library/,
+    test_webhook: /no webhook none on canvas/,
+    delete_webhook: /no webhook none on canvas/,
     read_repo_files: /you hold no open repo import card/,
     finish_repo_card: /you hold no open repo import card/,
   }

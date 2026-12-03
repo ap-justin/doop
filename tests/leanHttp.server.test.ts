@@ -417,7 +417,7 @@ describe('lean mode off', () => {
     expect(text).not.toContain('## Who answers comments')
     expect(await toolDescription(b, 'reply_to_comment')).toContain('against the account’s meter')
     expect(await toolDescription(b, 'generate_image')).toContain(
-      'ChatGPT subscription, OpenAI API key or Gemini API key',
+      'ChatGPT subscription, OpenAI API key, Gemini API key or a custom provider with image models',
     )
   })
 
