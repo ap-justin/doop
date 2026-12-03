@@ -296,5 +296,3 @@ export function readFontFile(buf: Buffer, fileName = '', override: FontOverride 
   const style = styleOf(italicOf(tables), [subfamily, fileName], override.style)
   return { format, ...FORMATS[format], family, weight: weight.weight, weightSource: weight.source, ...style }
 }
-
-export { FontFileError }

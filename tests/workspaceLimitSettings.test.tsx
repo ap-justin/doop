@@ -53,6 +53,8 @@ const hook = (id: string, url: string, limit: WebhookListing['workspaces']): Web
   lastAt: null,
   lastError: null,
   failures: 0,
+  canvasId: null,
+  createdByAgent: null,
   workspaces: limit,
 })
 

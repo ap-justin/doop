@@ -112,15 +112,6 @@ export function isCommunityCategory(value: unknown): value is CommunityCategory 
   return typeof value === 'string' && (COMMUNITY_CATEGORIES as readonly string[]).includes(value)
 }
 
-export const COMMUNITY_CATEGORY_LABELS: Record<CommunityCategory, string> = {
-  website: 'Websites',
-  app: 'Web apps',
-  dashboard: 'Dashboards',
-  mobile: 'Mobile',
-  marketing: 'Marketing',
-  other: 'Other',
-}
-
 /** One gallery card: what the community sees of a published canvas.
  *  Frames are listed by id and size only — previews render through the
  *  public /i/ image pipeline, the HTML never leaves the owner's canvas. */
@@ -217,7 +208,7 @@ export interface Canvas {
 
 /* ---- workspaces ---- */
 
-export const WORKSPACE_ROLES = ['owner', 'admin', 'member'] as const
+const WORKSPACE_ROLES = ['owner', 'admin', 'member'] as const
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number]
 
 export function isWorkspaceRole(value: unknown): value is WorkspaceRole {
@@ -226,7 +217,7 @@ export function isWorkspaceRole(value: unknown): value is WorkspaceRole {
 
 /** Who may publish to a workspace's component library: everyone who can edit
  *  the library canvas, or the workspace's owner and admins only. */
-export const LIBRARY_PUBLISH_POLICIES = ['everyone', 'admins'] as const
+const LIBRARY_PUBLISH_POLICIES = ['everyone', 'admins'] as const
 export type LibraryPublishPolicy = (typeof LIBRARY_PUBLISH_POLICIES)[number]
 
 export function isLibraryPublishPolicy(value: unknown): value is LibraryPublishPolicy {
@@ -236,7 +227,7 @@ export function isLibraryPublishPolicy(value: unknown): value is LibraryPublishP
 /** Whether a workspace's canvases may be shared beyond the team: a share link
  *  for anyone ("Anyone with the link can…") and a Community gallery listing.
  *  'off' keeps every canvas in it to the owner, invited people and members. */
-export const LINK_SHARING_POLICIES = ['allowed', 'off'] as const
+const LINK_SHARING_POLICIES = ['allowed', 'off'] as const
 export type LinkSharingPolicy = (typeof LINK_SHARING_POLICIES)[number]
 
 export function isLinkSharingPolicy(value: unknown): value is LinkSharingPolicy {
@@ -761,7 +752,7 @@ export type ServerMessage =
   | { type: 'canvas:deleted' }
   | { type: 'activity'; item: ActivityItem }
 
-export const CURSOR_PALETTE = [
+const CURSOR_PALETTE = [
   '#2743EE', // cursor blue — the brand accent leads
   '#0E9F6E', // green
   '#8B5CF6', // violet

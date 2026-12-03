@@ -22,15 +22,15 @@ import {
   syncComponent,
   updateComponent,
 } from '../server/componentActions.ts'
-import {
-  BIND_ATTR,
-  COMPONENT_ATTR,
-  DETACHED_ATTR,
-  INSTANCE_ATTR,
-  PROPS_ATTR,
-  type ComponentProp,
-} from '../shared/components.ts'
+import type { ComponentProp } from '../shared/components.ts'
+import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import type { Actor } from '../shared/types.ts'
+
+const BIND_ATTR = DOOP_ATTR.prop
+const COMPONENT_ATTR = DOOP_ATTR.component
+const DETACHED_ATTR = DOOP_ATTR.detachedFrom
+const INSTANCE_ATTR = DOOP_ATTR.instance
+const PROPS_ATTR = DOOP_ATTR.props
 
 const actor = { name: 'Tester', kind: 'user', color: '#000', clientId: 'x' } as unknown as Actor
 

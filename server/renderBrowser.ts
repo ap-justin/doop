@@ -53,13 +53,12 @@ export interface RendererTuning {
   /** how long one browser lives before it is recycled */
   maxBrowserAgeMs: number
   /** close a browser that has had no page open this long; unset keeps it.
-   *  A remote browser is billed while its session is open, so it gets one.
-   *  A function is read each time a browser goes idle, so a setting changed
-   *  while the server runs applies from the next idle period. */
-  idleCloseMs?: number | (() => number | undefined)
+   *  A local one frees its memory (RENDER_IDLE_CLOSE_MS); a remote one is
+   *  billed while its session is open */
+  idleCloseMs?: number
 }
 
-export const DEFAULT_RENDERER_TUNING: RendererTuning = {
+const DEFAULT_RENDERER_TUNING: RendererTuning = {
   maxConcurrent: 4,
   maxBackground: 2,
   maxQueued: 48,
@@ -383,7 +382,7 @@ export function createRenderer(deps: RendererDeps): Renderer {
   }
 
   function scheduleIdleClose(generation: Generation): void {
-    const idleMs = typeof tuning.idleCloseMs === 'function' ? tuning.idleCloseMs() : tuning.idleCloseMs
+    const idleMs = tuning.idleCloseMs
     if (idleMs === undefined) return
     if (generation.idleTimer) clearTimeout(generation.idleTimer)
     generation.idleTimer = setTimeout(() => {

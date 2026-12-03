@@ -5,7 +5,7 @@ import { setLean } from '../lean'
 export { LOCALES, LOCALE_NAMES, isLocale, type Locale } from '../../../shared/locales'
 
 /* Per browser, not per account, like the theme: it is how this device reads. */
-export const LOCALE_STORAGE_KEY = 'doop-locale'
+const LOCALE_STORAGE_KEY = 'doop-locale'
 const LEAN_STORAGE_KEY = 'doop-lean'
 
 /* A slow or unreachable server must not hold the first paint for long. */

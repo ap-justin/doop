@@ -12,7 +12,7 @@ export const PAGES_MOVE_PICKER_PX = 40
 /** Room for the rail header, Layers heading, one row and the search footer. */
 export const LAYERS_MIN_PX = 144
 /** how far one arrow press moves the split */
-export const PAGES_KEY_STEP_PX = 10
+const PAGES_KEY_STEP_PX = 10
 
 const STORAGE_KEY = 'doop:layers-pages-split'
 

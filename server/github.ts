@@ -7,6 +7,7 @@ import * as githubApp from './githubApp.ts'
 import { env } from './env.ts'
 import type { Frame } from '../shared/types.ts'
 import { branchCandidates, parseRepoRef } from '../shared/githubRepo.ts'
+import { placeInHead } from '../shared/htmlSlots.ts'
 
 /**
  * GitHub repo as an import source — a ONE-TIME, CODE-ONLY job: connect a
@@ -208,7 +209,7 @@ export async function deleteConnection(canvasId: string, id: string): Promise<bo
 /* Screen detection — pure functions over the repo's file listing      */
 
 export type ScreenKind = 'page' | 'story' | 'component' | 'static'
-export type PixelSource = 'static' | 'placeholder'
+type PixelSource = 'static' | 'placeholder'
 
 export interface RepoScreen {
   kind: ScreenKind
@@ -245,8 +246,8 @@ function titleFromRoute(route: string): string {
 /** Framework from package.json dependencies; null when nothing recognizable. */
 export function detectFramework(pkg: Record<string, unknown> | null): string | null {
   const deps = {
-    ...((pkg?.dependencies as Record<string, string>) ?? {}),
-    ...((pkg?.devDependencies as Record<string, string>) ?? {}),
+    ...(pkg?.dependencies as Record<string, string> | undefined),
+    ...(pkg?.devDependencies as Record<string, string> | undefined),
   }
   if (deps.next) return 'next'
   if (deps['@sveltejs/kit']) return 'sveltekit'
@@ -299,7 +300,7 @@ export function detectScreens(paths: string[], pkg: Record<string, unknown> | nu
     m = p.match(new RegExp(`(?:^|/)pages/(.+)\\.(?:${PAGE_EXT})$`))
     if (m) {
       const rel = m[1]!
-      if (rel.startsWith('api/') || /^_/.test(rel.split('/').pop() ?? '')) continue
+      if (rel.startsWith('api/') || (rel.split('/').pop() ?? '').startsWith('_')) continue
       addPage('/' + rel.replace(/(?:^|\/)index$/, ''), p)
       continue
     }
@@ -488,8 +489,7 @@ function markerMeta(connId: string, screen: { kind: ScreenKind; route: string; s
 }
 
 function injectHead(html: string, inject: string): string {
-  const headMatch = html.match(/<head[^>]*>/i)
-  let out = headMatch ? html.replace(headMatch[0], (head) => head + inject) : inject + html
+  let out = placeInHead(html, inject)
   if (!/^\s*<!doctype/i.test(out)) out = '<!doctype html>\n' + out
   return out
 }

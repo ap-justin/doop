@@ -35,7 +35,7 @@ const join = z.object({
 })
 
 /** a camera followers can apply: finite, with a positive zoom and stage (shared/viewport.ts) */
-export const peerViewportSchema = z.custom<PeerViewport>(isPeerViewport, 'not a usable viewport')
+const peerViewportSchema = z.custom<PeerViewport>(isPeerViewport, 'not a usable viewport')
 
 export const clientMessageSchema = z.discriminatedUnion('type', [
   join,
