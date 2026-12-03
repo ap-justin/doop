@@ -142,4 +142,6 @@ for (const [dir, name] of copied) {
     dereference: true,
   })
 }
-console.log(`bundled ${path.relative(root, out)}: external ${[...imported].sort().join(', ')}; ${copied.size} packages`)
+console.log(
+  `bundled ${path.relative(root, out)}: external ${[...imported].sort((a, b) => a.localeCompare(b)).join(', ')}; ${copied.size} packages`,
+)

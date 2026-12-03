@@ -70,6 +70,15 @@ interface RowNote {
 }
 type Failure = 'limit' | 'action'
 
+/** Where a canvas-scoped hook listens and, for one an agent made, which
+ *  agent: the owner may not have known it was added. */
+function scope(hook: WebhookListing, t: Translate): string {
+  const canvas = hook.canvasName ?? t('webhooks.canvasGone')
+  return hook.createdByAgent !== null
+    ? t('webhooks.madeByAgent', { agent: hook.createdByAgent, canvas })
+    : t('webhooks.scopedToCanvas', { canvas })
+}
+
 /** Picks events with their labels; used for the new-hook form. */
 function EventPicker({ value, onChange }: { value: WebhookEventType[]; onChange: (next: WebhookEventType[]) => void }) {
   const t = useT()
@@ -428,6 +437,7 @@ export function Webhooks() {
                 {hook.url}
               </div>
               <div className="mt-1 text-caption text-ink-faint">{hook.events.join(' · ')}</div>
+              {hook.canvasId && <Note>{scope(hook, t)}</Note>}
               <div className="mt-1 text-caption text-ink-faint">
                 {workspaceLimitText(hook.workspaces, {
                   all: t('webhooks.limitAll'),

@@ -14,8 +14,14 @@ import { store } from '../server/store.ts'
 import * as actions from '../server/actions.ts'
 import { blankComponent } from '../server/components.ts'
 import { changeInstances } from '../server/componentActions.ts'
-import { BIND_ATTR, COMPONENT_ATTR, INSTANCE_ATTR, PROPS_ATTR, REV_ATTR } from '../shared/components.ts'
+import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import type { Actor } from '../shared/types.ts'
+
+const BIND_ATTR = DOOP_ATTR.prop
+const COMPONENT_ATTR = DOOP_ATTR.component
+const INSTANCE_ATTR = DOOP_ATTR.instance
+const PROPS_ATTR = DOOP_ATTR.props
+const REV_ATTR = DOOP_ATTR.rev
 
 const actor = { name: 'Tester', kind: 'user', color: '#000', clientId: 'x' } as unknown as Actor
 

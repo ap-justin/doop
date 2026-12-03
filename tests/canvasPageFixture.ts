@@ -18,6 +18,8 @@ declare global {
       setTasks: (tasks: AgentTask[]) => void
       /** the frame's HTML as the store holds it */
       frameHtml: (id: string) => string
+      /** the canvas tool in use */
+      tool: () => string
     }
   }
 }

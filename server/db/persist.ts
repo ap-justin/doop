@@ -42,8 +42,28 @@ import type {
  * Nothing on the live path (presence, cursors, reveal ticks) awaits the DB.
  */
 
+/* the writes nobody awaits, while they run: what `settleWrites` waits for */
+const unawaitedWrites = new Set<Promise<unknown>>()
+
 function swallow(p: Promise<unknown>) {
-  p.catch((err) => console.error('[db] write failed', err))
+  const write = p.catch((err) => console.error('[db] write failed', err))
+  unawaitedWrites.add(write)
+  void write.finally(() => unawaitedWrites.delete(write))
+}
+
+/* the writes a caller awaits (a copy, a comment that must land before what names it), while they
+   run: `settleWrites` waits for them too, since the request that started one may have gone (its
+   client disconnected) while its handler still awaits the write */
+const awaitedWrites = new Set<Promise<unknown>>()
+
+function awaited<T>(p: Promise<T>): Promise<T> {
+  const settled = p.then(
+    () => undefined,
+    () => undefined,
+  )
+  awaitedWrites.add(settled)
+  void settled.finally(() => awaitedWrites.delete(settled))
+  return p
 }
 
 /* Frames at rest (server/frameRest.ts): the HTML of a frame's row, and of a version of it,
@@ -130,7 +150,11 @@ export function saveCanvas(c: Canvas) {
 
 /** Persist a newly duplicated canvas as one unit. Unlike ordinary live edits,
  * duplication must not report success until every copied row is durable. */
-export async function saveCanvasCopy(c: Canvas): Promise<void> {
+export function saveCanvasCopy(c: Canvas): Promise<void> {
+  return awaited(writeCanvasCopy(c))
+}
+
+async function writeCanvasCopy(c: Canvas): Promise<void> {
   /* a copy's frames are stored as they are in memory, written out: making every frame of a
      canvas compact in one turn is the whole-canvas work this server never does at once
      (2026-11-11). Each goes compact on its own first write; a read takes either form */
@@ -268,7 +292,7 @@ interface RowQueue {
 const componentWrites = new Map<string, RowQueue>()
 
 /** How long to wait before each retry of a failed component write. */
-export const COMPONENT_WRITE_RETRIES_MS = [500, 5_000, 30_000]
+const COMPONENT_WRITE_RETRIES_MS = [500, 5_000, 30_000]
 
 /* a retry waiting out its delay: shutdown cuts the wait short, so the write gets its last try */
 const retryWaits = new Set<() => void>()
@@ -658,7 +682,11 @@ const FRAME_DEBOUNCE_MS = 400
 /** Persist a duplicated page as one unit: the canvas's new page list and
  * every copied frame land together or not at all, so a copy is never half
  * there after a crash. Like saveCanvasCopy, success means durable. */
-export async function savePageCopy(c: Canvas, frames: Frame[]): Promise<void> {
+export function savePageCopy(c: Canvas, frames: Frame[]): Promise<void> {
+  return awaited(writePageCopy(c, frames))
+}
+
+async function writePageCopy(c: Canvas, frames: Frame[]): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.update(t.canvases).set(canvasColumns(c)).where(eq(t.canvases.id, c.id))
     if (!frames.length) return
@@ -1309,7 +1337,7 @@ export function saveComment(c: ElementComment) {
 
 /** The comment's write, for a caller that must know it landed. */
 export function saveCommentNow(c: ElementComment): Promise<void> {
-  return writeComment(c)
+  return awaited(writeComment(c))
 }
 
 async function writeComment(c: ElementComment): Promise<void> {
@@ -1381,15 +1409,31 @@ export function saveActivity(canvasId: string, item: ActivityItem) {
   )
 }
 
-/** Flush pending debounced frame writes and queued version writes (called
- *  on shutdown): a design must not survive a restart without its history. */
-export async function flush(getFrame: (id: string) => Frame | undefined): Promise<void> {
-  /* a component write waiting out a retry gets its last try now: a frame's row waits for
-     its canvas's component writes (it may hold references to them), and must not sit out
-     the wait behind one */
+/** What this module has waiting for the database, counted: frames not yet stored (on their
+ *  debounce, in flight or failed), queued version and component writes, and the background
+ *  writes in flight (`swallow`: canvas rows, comments, activity, the task and feedback queues),
+ *  and the writes callers await (`awaited`: canvas and page copies). */
+export function pendingWrites() {
+  return {
+    frames: dirtyFrames.size,
+    versions: versionWrites.size,
+    components: componentWrites.size,
+    background: unawaitedWrites.size,
+    awaited: awaitedWrites.size,
+  }
+}
+
+/** Shutdown: every write this module has waiting, landed, and what was waiting when it began.
+ *  A component write waiting out a retry gets its last try at once, every dirty frame is written
+ *  (a failed one included, not only the debounced ones), then `settleWrites` waits for the rest,
+ *  the background writes and the task and feedback queues among them, again while one leaves
+ *  another behind. */
+export async function flush(getFrame: (id: string) => Frame | undefined): Promise<ReturnType<typeof pendingWrites>> {
+  const waiting = pendingWrites()
+  /* a frame's row waits for its canvas's component writes (it may hold references to them),
+     and must not sit out a retry's wait behind one */
   draining = true
   for (const wake of [...retryWaits]) wake()
-  /* every dirty frame, a failed write included, not only the debounced ones */
   const ids = [...dirtyFrames.keys()]
   for (const [, timer] of frameTimers) clearTimeout(timer)
   frameTimers.clear()
@@ -1399,8 +1443,36 @@ export async function flush(getFrame: (id: string) => Frame | undefined): Promis
       return f ? writeFrame(f) : Promise.resolve()
     }),
   )
-  await pendingVersionWrites(() => true)
-  await pendingComponentWrites()
+  await settleWrites(getFrame)
+  return waiting
+}
+
+/** The writes this module has waiting, landed: the last part of `flush`, and for tests
+ *  (`POST /test/settle-writes`, behind DOOP_TEST_HOOKS) a way to read stored state or restart the
+ *  server without sleeping past FRAME_DEBOUNCE_MS. A debounced frame row is written now instead of
+ *  when its timer fires; then queued version and component writes, every background write
+ *  (`swallow`), and the writes callers await (`awaited`) are awaited, again
+ *  while one leaves another behind. On its own it leaves the server as it runs: a failed component
+ *  write keeps its retry wait (up to 35 s) and a frame whose write failed is not tried again. */
+export async function settleWrites(getFrame: (id: string) => Frame | undefined): Promise<void> {
+  const idle = () =>
+    !frameTimers.size && !versionWrites.size && !componentWrites.size && !unawaitedWrites.size && !awaitedWrites.size
+  for (let round = 0; round < 20; round++) {
+    const due = [...frameTimers]
+    frameTimers.clear()
+    for (const [, timer] of due) clearTimeout(timer)
+    await Promise.allSettled(
+      due.map(([id]) => {
+        const f = getFrame(id)
+        return f ? writeFrame(f) : Promise.resolve()
+      }),
+    )
+    await pendingVersionWrites(() => true)
+    await pendingComponentWrites()
+    await Promise.allSettled([...unawaitedWrites, ...awaitedWrites])
+    if (idle()) return
+  }
+  throw new Error('database writes kept coming after 20 rounds')
 }
 
 /* ------------------------------------------------------------------ */

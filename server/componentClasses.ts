@@ -2,8 +2,8 @@ import { serializeOuter, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { attrOf, isElement, parseTemplateRoot, setAttr } from './componentEngine.ts'
 import { insertIntoHead } from '../shared/frameCompose.ts'
 import { MANAGED_STYLE_ATTRS, parseCss, scopeSelector, splitTopLevel, type CssNode } from './componentCss.ts'
-import { COMPONENT_ATTR, INSTANCE_ATTR, MAIN_CSS_ATTR, USE_TAG } from '../shared/components.ts'
-import { PROTO_ATTRS } from '../shared/prototype.ts'
+import { USE_TAG } from '../shared/components.ts'
+import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 
 type Element = Tree.Element
 
@@ -33,9 +33,9 @@ export const classesNamedIn = (css: string) =>
 
 /** Values that hold script or a selector: inline handlers and prototype targets. */
 const readsSelectors = (attr: string) =>
-  attr.startsWith('on') || attr === PROTO_ATTRS.action || attr === PROTO_ATTRS.interactions
+  attr.startsWith('on') || attr === DOOP_ATTR.action || attr === DOOP_ATTR.interactions
 
-export const isolatedName = (name: string, componentId: string) => `${name}__in-${componentId}`
+const isolatedName = (name: string, componentId: string) => `${name}__in-${componentId}`
 
 /** `sl__in-<id>` back to `sl`, for this component's id only: a nested component's names stay its own. */
 function naturalName(name: string, componentId: string): string {
@@ -83,7 +83,7 @@ function nestedRootRenamer(main: Element): (css: string) => string {
   const own = new Set<string>()
   const stack: Element[] = [main]
   for (let el = stack.pop(); el; el = stack.pop()) {
-    const nested = el !== main ? attrOf(el, INSTANCE_ATTR) : undefined
+    const nested = el !== main ? attrOf(el, DOOP_ATTR.instance) : undefined
     if (nested === undefined) {
       for (const name of classesOf(el)) own.add(name)
       stack.push(...el.childNodes.filter(isElement))
@@ -137,7 +137,7 @@ function layerOrder(nodes: CssNode[], order: string[] = [], parent = ''): string
  */
 export function nestedRootRules(sheet: string, main: Element, componentId: string): string {
   const rename = nestedRootRenamer(main)
-  const scope = `[${COMPONENT_ATTR}="${componentId}"]`
+  const scope = `[${DOOP_ATTR.component}="${componentId}"]`
   const keep = (nodes: CssNode[], top: boolean): string[] =>
     nodes.flatMap((node) => {
       if (node.kind === 'group') {
@@ -179,10 +179,10 @@ export function newlyRenamedRootClasses(before: string, after: string, component
 
 /** The frame with this main's block of nested-root rules set to `css`, or gone when it is empty. It leads the head, before the frame's own styles. */
 export function withMainCssBlock(html: string, componentId: string, css: string): string {
-  const own = new RegExp(`<style[^>]*\\b${MAIN_CSS_ATTR}="${componentId}"[^>]*>[\\s\\S]*?</style>\\n?`, 'i')
+  const own = new RegExp(`<style[^>]*\\b${DOOP_ATTR.mainCss}="${componentId}"[^>]*>[\\s\\S]*?</style>\\n?`, 'i')
   const bare = html.replace(own, '')
   if (!css) return bare
-  const block = `<style ${MAIN_CSS_ATTR}="${componentId}">\n${css}\n</style>\n`
+  const block = `<style ${DOOP_ATTR.mainCss}="${componentId}">\n${css}\n</style>\n`
   const head = /<head\b[^>]*>\n?/i.exec(bare)
   if (head) return `${bare.slice(0, head.index + head[0].length)}${block}${bare.slice(head.index + head[0].length)}`
   return insertIntoHead(bare, block.trimEnd())
@@ -243,7 +243,7 @@ export function isolateClasses(parts: ClassedParts, componentId: string): Classe
       continue
     }
     if (el !== root) {
-      if (el.tagName === USE_TAG || attrOf(el, INSTANCE_ATTR) !== undefined) {
+      if (el.tagName === USE_TAG || attrOf(el, DOOP_ATTR.instance) !== undefined) {
         for (const name of classesOf(el)) nestedRootClasses.add(name)
         continue
       }

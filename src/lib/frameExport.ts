@@ -18,7 +18,7 @@ import { t } from './i18n'
 
 export type FrameExportFormat = 'png' | 'jpg' | 'svg'
 /** the formats with a pixel density, which the server can render too */
-export type RasterFormat = Exclude<FrameExportFormat, 'svg'>
+type RasterFormat = Exclude<FrameExportFormat, 'svg'>
 
 /** One element inside a frame, by the selector the live document answers
  *  to; `name` is what the Layers panel calls it, for the file name. */
@@ -27,18 +27,18 @@ export interface ElementTarget {
   name: string
 }
 
-export const FORMAT_LABEL: Record<FrameExportFormat, string> = { png: 'PNG', jpg: 'JPG', svg: 'SVG' }
+const FORMAT_LABEL: Record<FrameExportFormat, string> = { png: 'PNG', jpg: 'JPG', svg: 'SVG' }
 
 /* Blob URLs are revoked late: in the desktop shell the save panel opens
    before WebKit reads the blob, and the person may take a while to pick. */
 const BLOB_URL_LIFETIME_MS = 10 * 60_000
 
-export function frameExportUrl(frame: Frame, format: RasterFormat, scale = DEFAULT_EXPORT_SCALE): string {
+function frameExportUrl(frame: Frame, format: RasterFormat, scale = DEFAULT_EXPORT_SCALE): string {
   return `/i/${frame.id}.${format}?scale=${scale}&download`
 }
 
 /** Frames of one canvas as one multi-page PDF, a page per frame in the order given. */
-export function framesPdfUrl(canvasId: string, frames: readonly Frame[]): string {
+function framesPdfUrl(canvasId: string, frames: readonly Frame[]): string {
   const ids = frames.map((frame) => encodeURIComponent(frame.id)).join(',')
   return `/api/canvases/${encodeURIComponent(canvasId)}/export.pdf?frames=${ids}`
 }

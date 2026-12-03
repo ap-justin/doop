@@ -45,7 +45,7 @@ export type ComposerSend =
   | { canvasId: string; status: 'error'; message: string; at: number }
 
 /** Who is streaming into a frame: enough to name, colour and identify them. */
-export type StreamActor = { name: string; color: string; agentKey?: string }
+type StreamActor = { name: string; color: string; agentKey?: string }
 
 export interface State {
   canvas: ClientCanvas | null
@@ -111,13 +111,14 @@ export interface State {
    *  every frame, while the pin itself hides */
   commentDrag: { id: string; x: number; y: number } | null
   /** the element properties panel is showing — opened by a pick (a click on
-   *  the frame surface or a Layers row) unless `elementPanelClosed`, it then
+   *  the frame surface or a Layers row) unless `propertiesClosed`, it then
    *  follows whatever element is selected until it is closed. Picks go through
    *  `panelOnPick`, never a bare `setElementPanelOpen(true)` */
   elementPanelOpen: boolean
-  /** the person closed the element panel: picks no longer open it until they
+  /** the person closed the properties slot (the element panel or the frame
+   *  Inspector): picks and frame-name clicks no longer open either until they
    *  open it again from the rail. Per browser, so it sticks across visits */
-  elementPanelClosed: boolean
+  propertiesClosed: boolean
   /** the Layers rail is showing (desktop); the choice sticks across visits */
   layersOpen: boolean
   /** which face the Layers panel shows: the layer tree, or the design tokens */
@@ -203,6 +204,8 @@ export interface State {
   setPages(pages: import('../../shared/types').CanvasPageInfo[], canvasId?: string): void
   /** paint one page locally (this client's own edit, before or after its save) */
   setPageBackgroundLocal(pageId: string, background: string | null): void
+  pageBackgroundPreview: { canvasId: string; pageId: string; color: string } | null
+  setPageBackgroundPreview(preview: State['pageBackgroundPreview']): void
   /** `loadedPageIds`: the pages whose frames carry their HTML (every other
    *  page is stale). Left out, a new canvas counts as whole and the same canvas
    *  keeps the pages it had. A frame without `html` keeps the copy here, or ''. */
@@ -290,6 +293,9 @@ export interface State {
   setPanMode(v: boolean): void
   setFileDragging(v: boolean): void
   setInspectorOpen(v: boolean): void
+  /** a click on a frame's name: the Inspector opens unless the person closed
+   *  the properties slot (`propertiesClosed`) */
+  showInspector(): void
   setPagePanelOpen(v: boolean): void
   openCtxMenu(menu: { frameId: string; deferPanel: boolean }): void
   closeCtxMenu(): void
@@ -309,9 +315,12 @@ export interface State {
   pickElements(frameId: string, selectors: string[]): void
   setElementPanelOpen(v: boolean): void
   /** the person closed the element panel: it stays closed across picks */
-  closeElementPanel(): void
+  closeProperties(): void
   /** the person opened the element panel again: picks open it once more */
   openElementPanel(): void
+  /** the rail's button with a frame and no element picked: the Inspector
+   *  opens and clicks open the slot again */
+  openInspector(): void
   setLayersOpen(v: boolean): void
   setLayersTab(tab: 'layers' | 'components' | 'tokens'): void
   toggleUiHidden(): void
@@ -330,7 +339,8 @@ export interface State {
 }
 
 const LAYERS_OPEN_KEY = 'doop:layers-open'
-const ELEMENT_PANEL_CLOSED_KEY = 'doop:element-panel-closed'
+/* the key predates the Inspector sharing the flag: kept so a closed panel stays closed */
+const PROPERTIES_CLOSED_KEY = 'doop:element-panel-closed'
 const RULERS_KEY = 'doop:rulers'
 /* longer than the slowest real export (Canva: render + verify, ~3 min) */
 const BUSY_NOTICE_MAX_MS = 5 * 60_000
@@ -384,6 +394,7 @@ export const useStore = create<State>((set, get) => ({
   canvas: null,
   activePageId: null,
   stalePages: {},
+  pageBackgroundPreview: null,
   presences: {},
   cursors: {},
   peerViewports: {},
@@ -417,7 +428,7 @@ export const useStore = create<State>((set, get) => ({
   hoveredLayer: null,
   commentDrag: null,
   elementPanelOpen: false,
-  elementPanelClosed: readFlag(ELEMENT_PANEL_CLOSED_KEY, false),
+  propertiesClosed: readFlag(PROPERTIES_CLOSED_KEY, false),
   layersOpen: readFlag(LAYERS_OPEN_KEY, true),
   layersTab: 'layers',
   uiHidden: false,
@@ -520,6 +531,7 @@ export const useStore = create<State>((set, get) => ({
       })
       return { canvas: { ...s.canvas, pages } }
     }),
+  setPageBackgroundPreview: (pageBackgroundPreview) => set({ pageBackgroundPreview }),
   setPages: (pages, canvasId) =>
     set((s) => {
       if (!s.canvas || (canvasId !== undefined && s.canvas.id !== canvasId)) return {}
@@ -841,6 +853,7 @@ export const useStore = create<State>((set, get) => ({
   setPanMode: (panMode) => set({ panMode }),
   setFileDragging: (fileDragging) => set({ fileDragging }),
   setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+  showInspector: () => set((s) => (s.propertiesClosed || s.inspectorOpen ? s : { inspectorOpen: true })),
   setPagePanelOpen: (pagePanelOpen) => set({ pagePanelOpen }),
   openCtxMenu: (ctxMenu) => set({ ctxMenu }),
   closeCtxMenu: () => set({ ctxMenu: null }),
@@ -870,7 +883,7 @@ export const useStore = create<State>((set, get) => ({
           : s
       const same = s.selectedElement?.frameId === el.frameId && s.selectedElement?.selector === el.selector
       const collapse = only && pickedSelectors(s).length > 1
-      if (same && (s.elementPanelOpen || s.elementPanelClosed) && !collapse) return s
+      if (same && (s.elementPanelOpen || s.propertiesClosed) && !collapse) return s
       return same && !collapse
         ? { elementPanelOpen: true }
         : { selectedElement: el, selectedElements: [el.selector], ...panelOnPick(s) }
@@ -901,14 +914,19 @@ export const useStore = create<State>((set, get) => ({
     }))
   },
   setElementPanelOpen: (elementPanelOpen) => set({ elementPanelOpen }),
-  /* closing the panel empties the slot: the frame Inspector it covered goes too */
-  closeElementPanel: () => {
-    writeFlag(ELEMENT_PANEL_CLOSED_KEY, true)
-    set({ elementPanelOpen: false, elementPanelClosed: true, inspectorOpen: false })
+  /* closing either panel empties the slot: the element panel and the frame
+     Inspector it covered both go, and stay shut until the rail opens one */
+  closeProperties: () => {
+    writeFlag(PROPERTIES_CLOSED_KEY, true)
+    set({ elementPanelOpen: false, propertiesClosed: true, inspectorOpen: false })
   },
   openElementPanel: () => {
-    writeFlag(ELEMENT_PANEL_CLOSED_KEY, false)
-    set({ elementPanelOpen: true, elementPanelClosed: false })
+    writeFlag(PROPERTIES_CLOSED_KEY, false)
+    set({ elementPanelOpen: true, propertiesClosed: false })
+  },
+  openInspector: () => {
+    writeFlag(PROPERTIES_CLOSED_KEY, false)
+    set({ inspectorOpen: true, propertiesClosed: false })
   },
   setLayersOpen: (layersOpen) => {
     writeFlag(LAYERS_OPEN_KEY, layersOpen)
@@ -1026,7 +1044,7 @@ export function toolAllowed(tool: Tool, role: CanvasRole): boolean {
  *  person closed it, when the slot empties (a frame Inspector left showing would
  *  describe the frame while an element is picked, and hide the rail's way back). */
 function panelOnPick(s: State): Partial<State> {
-  return s.elementPanelClosed ? { elementPanelOpen: false, inspectorOpen: false } : { elementPanelOpen: true }
+  return s.propertiesClosed ? { elementPanelOpen: false, inspectorOpen: false } : { elementPanelOpen: true }
 }
 
 function withHtml(frame: Frame | WireFrame, canvas: ClientCanvas | null): Frame {

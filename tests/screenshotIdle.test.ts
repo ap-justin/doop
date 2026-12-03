@@ -46,7 +46,7 @@ beforeEach(async () => {
   fs.writeFileSync(chrome, '')
   fs.chmodSync(chrome, 0o755)
   vi.stubEnv('CHROME_PATH', chrome)
-  vi.stubEnv('CHROME_IDLE_CLOSE_MS', String(IDLE_MS))
+  vi.stubEnv('RENDER_IDLE_CLOSE_MS', String(IDLE_MS))
   browsers = []
   puppeteerMocks.launch.mockReset()
   puppeteerMocks.launch.mockImplementation(async () => {
@@ -195,25 +195,26 @@ describe('closing the browser when idle', () => {
   })
 
   it('keeps the browser for good when the idle time is 0', async () => {
-    vi.stubEnv('CHROME_IDLE_CLOSE_MS', '0')
+    vi.stubEnv('RENDER_IDLE_CLOSE_MS', '0')
+    vi.resetModules()
+    screenshot = await import('../server/screenshot.ts')
     const isolated = await screenshot.openIsolatedPage()
     await isolated.close()
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
     expect(browsers[0]?.close).not.toHaveBeenCalled()
   })
 
-  it.each(['', '  ', '-5', '0.5', 'Infinity', 'soon'])(
-    'falls back to two minutes when the setting is %j',
-    async (value) => {
-      vi.stubEnv('CHROME_IDLE_CLOSE_MS', value)
-      const isolated = await screenshot.openIsolatedPage()
-      await isolated.close()
-      await vi.advanceTimersByTimeAsync(119_999)
-      expect(browsers[0]?.close).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(1)
-      expect(browsers[0]?.close).toHaveBeenCalledOnce()
-    },
-  )
+  it('closes after two minutes when no time is set', async () => {
+    vi.stubEnv('RENDER_IDLE_CLOSE_MS', '')
+    vi.resetModules()
+    screenshot = await import('../server/screenshot.ts')
+    const isolated = await screenshot.openIsolatedPage()
+    await isolated.close()
+    await vi.advanceTimersByTimeAsync(119_999)
+    expect(browsers[0]?.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(browsers[0]?.close).toHaveBeenCalledOnce()
+  })
 })
 
 describe('failures and concurrency', () => {

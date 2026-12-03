@@ -45,6 +45,8 @@ jobs:
       - run: bun run lint
       - run: bun run format:check
       - run: bun run doc-lint
+      # unused files, exports and dependencies (knip.jsonc)
+      - run: bun run knip
 
   build:
     runs-on: ubuntu-24.04

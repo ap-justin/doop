@@ -130,7 +130,7 @@ it('offers a retry, not the dead-link card, when the invite fails to load', asyn
   expect(container.textContent).toContain('Could not load this invite')
   expect(container.textContent).not.toContain('isn’t valid')
   const retry = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Try again'))!
-  await act(async () => void retry.click())
+  await act(async () => retry.click())
   expect(container.querySelector('#invite-name')).not.toBeNull()
 })
 

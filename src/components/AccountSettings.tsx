@@ -15,6 +15,15 @@ import { Note } from './ui/note'
 import { Checkbox } from './ui/checkbox'
 import { CardDescription, CardHeader, CardRow, CardTitle, SettingsCard } from './ui/card'
 import { DeleteAccountCard } from './DeleteAccount'
+import { ChangeEmailDialog } from './ChangeEmail'
+import { accountHasPassword } from '../lib/accountPassword'
+import { useMe } from '../lib/me'
+import {
+  landingMessage,
+  readEmailChangeLanding,
+  withoutEmailChangeLanding,
+  type EmailChangeLanding,
+} from '../lib/emailChange'
 
 /* settings fields are a fixed column on desktop and full width on a phone */
 
@@ -24,6 +33,42 @@ type Notice = { key: PlainMessageKey } | { text: string }
 
 function noticeText(t: Translate, notice: Notice): string {
   return 'key' in notice ? t(notice.key) : notice.text
+}
+
+/* the line under the email: a change just asked for, or where one of its links landed */
+type EmailNote = { sentTo: string } | { landing: EmailChangeLanding }
+
+function EmailChangeNote({ note }: { note: EmailNote }) {
+  const t = useT()
+  if ('sentTo' in note) return <Note tone="success">{t('account.emailChangeSent', { email: note.sentTo })}</Note>
+  const { key, failed } = landingMessage(note.landing)
+  return <Note tone={failed ? 'error' : 'success'}>{t(key)}</Note>
+}
+
+/** The email row's way to a change, or the line saying why there is none.
+ *  `hasPassword` and `available` (the server can mail its links) are null
+ *  while they load. */
+function EmailChangeOffer({
+  hasPassword,
+  available,
+  verified,
+  onOpen,
+}: {
+  hasPassword: boolean | null
+  available: boolean | null
+  verified: boolean
+  onOpen: () => void
+}) {
+  const t = useT()
+  if (hasPassword === false) return <Note>{t('account.emailFromProvider')}</Note>
+  if (hasPassword === null || available === null) return null
+  if (!available) return <Note>{t('account.emailChangeNeedsMail')}</Note>
+  if (!verified) return <Note>{t('account.emailChangeVerifyFirst')}</Note>
+  return (
+    <Button size="sm" onClick={onOpen}>
+      {t('account.changeEmail')}
+    </Button>
+  )
 }
 
 /** The server's message when it sent one, else our own fallback. */
@@ -122,6 +167,32 @@ export function AccountSettings() {
 
   const [verifyNote, setVerifyNote] = useState<Notice | null>(null)
 
+  /* changing the sign-in email takes the password and a verified address
+     (server/emailChange.ts), and a server whose links reach a mailbox (`me`);
+     null until listAccounts answers */
+  const me = useMe(user?.id)
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null)
+  useEffect(() => {
+    let live = true
+    accountHasPassword().then((has) => live && setHasPassword(has), console.error)
+    return () => {
+      live = false
+    }
+  }, [])
+  const [changingEmail, setChangingEmail] = useState(false)
+  const [emailNote, setEmailNote] = useState<EmailNote | null>(() => {
+    const landing = readEmailChangeLanding(location.search)
+    return landing && { landing }
+  })
+  /* once read, the landing leaves the address bar, so a reload does not say it again */
+  useEffect(() => {
+    if (readEmailChangeLanding(location.search))
+      history.replaceState(
+        history.state,
+        '',
+        location.pathname + withoutEmailChangeLanding(location.search) + location.hash,
+      )
+  }, [])
   async function uploadPhoto(file: File) {
     setPhotoNote(null)
     setPhotoError(null)
@@ -276,13 +347,19 @@ export function AccountSettings() {
         <CardRow
           label={t('account.emailRow')}
           action={
-            user?.emailVerified ? (
-              <Note>{t('account.emailNotChangeable')}</Note>
-            ) : (
-              <Button size="sm" onClick={resendVerification}>
-                {t('account.resendVerification')}
-              </Button>
-            )
+            <>
+              {!user?.emailVerified && (
+                <Button size="sm" onClick={resendVerification}>
+                  {t('account.resendVerification')}
+                </Button>
+              )}
+              <EmailChangeOffer
+                hasPassword={hasPassword}
+                available={me ? me.emailChange === true : null}
+                verified={!!user?.emailVerified}
+                onOpen={() => setChangingEmail(true)}
+              />
+            </>
           }
         >
           <span className="min-w-0 font-mono text-body [overflow-wrap:anywhere]">{user?.email}</span>
@@ -292,7 +369,18 @@ export function AccountSettings() {
             <Badge>{t('account.unverified')}</Badge>
           )}
           {verifyNote && <Note tone="success">{noticeText(t, verifyNote)}</Note>}
+          {emailNote && <EmailChangeNote note={emailNote} />}
         </CardRow>
+        {changingEmail && user && (
+          <ChangeEmailDialog
+            currentEmail={user.email}
+            onClose={() => setChangingEmail(false)}
+            onSent={() => {
+              setChangingEmail(false)
+              setEmailNote({ sentTo: user.email })
+            }}
+          />
+        )}
       </SettingsCard>
 
       {!lean && <NotificationsCard />}

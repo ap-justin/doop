@@ -72,10 +72,9 @@ import {
   type TokenRename,
 } from './tokenRenames.ts'
 import { withCanvasFaces, withCanvasFacesMidStream, withCanvasStyles } from './canvasFaces.ts'
-import { resourcesOf, sameStored, storedHtml } from './frameCompose.ts'
+import { sameStored, storedHtml } from './frameCompose.ts'
 import { htmlLoaded } from './frameHtml.ts'
 import { sameAtRest, storesCompactly } from './frameRest.ts'
-import { componentsUsedBy, syncComponentHead } from '../shared/frameCompose.ts'
 import { withHostedIcons } from './iconProxy.ts'
 import { EMBEDDED_MIN_LENGTH } from './inlineData.ts'
 import { WriteRefusedError } from './writeRefusal.ts'
@@ -527,9 +526,11 @@ export function narrateAgent(canvasId: string, actor: Actor, status: string) {
   agentTouch(canvasId, actor, undefined, status.trim() || null)
 }
 
-/** Agent announces what it is working on right now (empty string clears it). */
-
-export function setAgentStatus(canvasId: string, actor: Actor, status: string) {
+/** Agent announces what it is working on right now (empty string clears it).
+ *  `failed` is a status saying why a run stopped ("Hit a snag — waiting for
+ *  a retry"): its row closes as a failure at once, so the clear at the end
+ *  of the run cannot close it as done work. */
+export function setAgentStatus(canvasId: string, actor: Actor, status: string, options: { failed?: boolean } = {}) {
   const clean = status.trim()
   agentTouch(canvasId, actor, undefined, clean || null)
 
@@ -537,10 +538,20 @@ export function setAgentStatus(canvasId: string, actor: Actor, status: string) {
   /* board cards stay open until explicitly completed — a status change
      narrates work ON a card, it doesn't end it */
   const open = list.find((t) => isAgentsTask(t, actor) && !t.endedAt && !t.queuedBy)
-  if (open?.status === clean) return // same status re-posted: nothing new
+  const now = Date.now()
+  const failure = options.failed && clean ? { failedAt: now, failureReason: clean, endedAt: now } : undefined
+  if (open?.status === clean) {
+    /* same status re-posted: nothing new, unless it is now why the run stopped */
+    if (failure) {
+      Object.assign(edit(open), failure)
+      stored.saveTask(canvasId, open)
+      broadcast(canvasId, { type: 'task', task: open })
+    }
+    return
+  }
   const runStartedAt = open ? (open.runStartedAt ?? open.startedAt) : undefined
   if (open) {
-    edit(open).endedAt = Date.now()
+    edit(open).endedAt = now
     stored.saveTask(canvasId, open)
     broadcast(canvasId, { type: 'task', task: open })
   }
@@ -552,13 +563,14 @@ export function setAgentStatus(canvasId: string, actor: Actor, status: string) {
       owner: actor.owner,
       color: actor.color,
       status: clean,
-      startedAt: Date.now(),
+      startedAt: now,
       ...(runStartedAt ? { runStartedAt } : {}),
+      ...failure,
     }
     prepend(taskLog, canvasId, task)
     stored.saveTask(canvasId, task)
     broadcast(canvasId, { type: 'task', task })
-    logActivity(canvasId, actor, `is working on: ${clean}`)
+    logActivity(canvasId, actor, failure ? `stopped: ${clean}` : `is working on: ${clean}`)
   }
 }
 
@@ -2573,12 +2585,6 @@ function aliasesLast(tokens: DesignToken[]): DesignToken[] {
   return ordered
 }
 
-/** A component's own line in the activity feed. */
-/** A component that is no longer on the canvas at all (an import taken back): not a soft delete. */
-export function broadcastComponentGone(canvasId: string, id: string, actor: Actor) {
-  broadcast(canvasId, { type: 'component', id, component: null, actor })
-}
-
 export function logComponent(canvasId: string, actor: Actor, line: string) {
   logActivity(canvasId, actor, line)
   touch(canvasId, actor)
@@ -3271,7 +3277,7 @@ export function renameCanvas(canvasId: string, name: string, actor: Actor) {
 /* ------------------------------------------------------------------ */
 
 export const MAX_GUIDELINE_CHARS = 24_000
-export const MAX_GUIDELINE_DOCS = 20
+const MAX_GUIDELINE_DOCS = 20
 export const GUIDELINE_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 export const MAX_GUIDELINE_TITLE_CHARS = 80
 
@@ -3446,23 +3452,6 @@ function cleanDescription(value: unknown): string | undefined | null {
   if (typeof value !== 'string') return null
   const text = value.replace(/\s+/g, ' ').trim()
   return text.length > MAX_TOKEN_DESCRIPTION ? null : text
-}
-
-/** Names of the tokens a frame uses, directly: what a token edit must restyle. */
-export function tokenUsage(canvasId: string): Map<string, number> {
-  const counts = new Map<string, number>()
-  const canvas = store.getCanvas(canvasId)
-  if (!canvas) return counts
-  const tokens = canvas.tokens ?? []
-  for (const token of tokens) counts.set(token.name, 0)
-  const { components } = resourcesOf(canvas)
-  for (const frame of canvas.frames) {
-    /* as the frame renders: what its components' rules name counts, and so does a token
-       another one it names is an alias of */
-    const rendered = syncComponentHead(frame.html, componentsUsedBy(frame.html, components))
-    for (const token of tokensUsedBy(rendered, tokens)) counts.set(token.name, (counts.get(token.name) ?? 0) + 1)
-  }
-  return counts
 }
 
 /** Rewrite every frame whose managed token block no longer matches the
@@ -3974,7 +3963,7 @@ export const setTokens = atomic(function setTokens(
       results.push(tokenError(name, cleaned.error))
       continue
     }
-    const themes = { ...(token.themes ?? {}), ...(cleaned?.themes ?? {}) }
+    const themes = { ...token.themes, ...cleaned?.themes }
     for (const theme of cleaned?.removed ?? []) delete themes[theme]
     const problem = valueProblem(tokens, name, value, themes)
     if (problem) {
@@ -4132,7 +4121,7 @@ export const setTokenThemes = atomic(function setTokenThemes(
 /* the distilled layer; this is everything upstream of them.           */
 /* ------------------------------------------------------------------ */
 
-export const MAX_REFERENCES = 12
+const MAX_REFERENCES = 12
 
 const decisionLog = new Map<string, DesignDecision[]>() // canvasId -> newest first
 const proposalLog = new Map<string, MemoryProposal[]>() // canvasId -> newest first

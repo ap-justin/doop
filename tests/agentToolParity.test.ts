@@ -38,11 +38,17 @@ const BY_CONTEXT = [
   'take_repo_cards',
   'read_repo_files',
   'finish_repo_card',
+  /* outbound webhooks are set up only when the person asks their own agent;
+     the resident is started by comments, the very text a hook must not be
+     talked into by (server/mcpWebhooks.ts) */
+  'create_webhook',
+  'list_webhooks',
+  'test_webhook',
+  'delete_webhook',
 ]
 
 /** Real gaps: MCP agents can do these and resident agents cannot yet. */
 const MISSING = [
-  'get_canvas',
   'delete_frame',
   'list_frame_versions',
   'restore_frame_version',
@@ -76,6 +82,11 @@ const PARAM_DIFFERENCES: Record<string, { mcp?: string[]; resident?: string[] }>
   /* the resident keeps reference snapshots apart from its deliverables and reuses them across
      pipeline stages; an MCP import is always a source frame to compare against */
   import_webpage: { resident: ['as_reference'] },
+  /* a run works on its own canvas and names one only to read another (READS_ELSEWHERE in
+     server/resident.ts); MCP names its canvas on every call */
+  get_canvas: { resident: ['canvas_id'] },
+  get_tokens: { resident: ['canvas_id'] },
+  get_reference: { resident: ['canvas_id'] },
 }
 
 /** Parameters optional over MCP that a resident run must pass. */
@@ -161,7 +172,7 @@ it('keeps the parameter exceptions honest', async () => {
       expect(found?.resident, `${tool}.${name} is no longer resident only`).toContain(name)
   }
   for (const tool of RESIDENT_TOOLS)
-    for (const name of MCP_CALL_CONTEXT)
+    for (const name of MCP_CALL_CONTEXT.filter((name) => !PARAM_DIFFERENCES[tool.name]?.resident?.includes(name)))
       expect(paramNames(tool.input_schema), `${tool.name} takes ${name}`).not.toContain(name)
 })
 
@@ -213,7 +224,11 @@ it('gives a parameter on both surfaces the same type, bounds and requiredness', 
     if (!theirs) continue
     const ours = tool.inputSchema as JsonSchema
     const mustPass = new Set([...(ours.required ?? []), ...(REQUIRED_BY_RESIDENT[tool.name] ?? [])])
-    for (const name of paramNames(theirs).filter((param) => paramNames(ours).includes(param))) {
+    /* MCP's call context is no shared parameter: a run's own canvas_id is listed in PARAM_DIFFERENCES */
+    const sharedParams = paramNames(theirs).filter(
+      (param) => paramNames(ours).includes(param) && !MCP_CALL_CONTEXT.includes(param),
+    )
+    for (const name of sharedParams) {
       const [mcp, run] = [ours.properties?.[name], theirs.properties?.[name]].map((field) =>
         JSON.stringify(structureOf(field)),
       )
