@@ -642,7 +642,7 @@ data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; 
   Agents see the library as `fonts` plus a note in
   `get_canvas` and as a system block in the resident agent (`libraryBrief`): name the family,
   never load it from Google Fonts. Tests: `fonts.test.ts` (a real WOFF2 in `tests/fixtures/fonts`), `fontLibrary.test.ts`,
-  `fontLibraryRace.test.ts`, `fontRepair.test.ts` (stale rules healed by a write and at boot, carried
+  `fontLibraryRace.test.ts`, `fontRepair.server.test.ts` (stale rules healed by a write and at boot, carried
   styles, copy-only canvases), `fontFrameWrites.test.ts` (faces on create, stream end and idle; an idle close sends viewers the
   healed document, so a cut-off script never runs).
 - No files inside frames (`server/inlineData.ts`, `LEAN_FRAMES` in `server/guide.ts`): an agent
@@ -1741,7 +1741,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   a frame's own rule on a component's inner class (`.hero .sl`) no longer reaches its instances. A
   library's consumers keep the old fields until the main is written, `publish_library` runs and
   each consumer pulls (`sync_component` or `update_library_everywhere`). Tests:
-  `componentClassIsolation.test.ts`.
+  `componentClassIsolation.server.test.ts`.
 - Props on the instance root (`markRoot`, `variantAttrs` in `server/componentEngine.ts`): an enum
   prop shows as `data-<name>="<option>"` and a boolean prop as a bare `data-<name>` while it is true
   (absent when false), so a component's CSS styles variants with `[data-<name>]`. An instance that
@@ -1940,7 +1940,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   3-per-10-seconds budget per invited address (not per IP) like better-auth's sign-in. A token never
   reaches PostHog: `before_send` runs `src/lib/inviteRedaction.ts` over every event, replay included. The page is
   `src/pages/InviteAccept.tsx`, the link and its Copy button `InviteLinkNotice.tsx`. Tests:
-  `inviteLinks.test.ts` (the mailer case reads the emailed link from `tests/smtpSink.ts`), `inviteLinksLifecycle.test.ts` (expiry and the attempt window on a shifted
+  `inviteLinks.server.test.ts` (the mailer case reads the emailed link from `tests/smtpSink.ts`), `inviteLinksLifecycle.server.test.ts` (expiry and the attempt window on a shifted
   clock), `inviteToken.test.ts`, `inviteAccept.test.tsx`, `inviteRedaction.test.ts`.
 - Workspace limits (`server/workspaceLimit.ts`): an agent key (fixed at creation) and an account
   webhook (changeable, `null` lifts it) may carry `workspace_ids` (migration 0050; null is no
@@ -1954,7 +1954,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   hears only its workspaces' canvases, retries included. The API lists the limit as
   `workspaces` (id and name of each workspace the owner can still reach, `[]` when none is left,
   null for no limit); both create routes and the webhook PATCH refuse an unknown body field.
-  Tests: `agentKeyWorkspaceLimit.test.ts`, the limit cases in `webhooks.test.ts` and `webhookRoutes.test.ts`, `workspaceLimitColumns.test.ts`.
+  Tests: `agentKeyWorkspaceLimit.server.test.ts`, the limit cases in `webhooks.test.ts` and `webhookRoutes.test.ts`, `workspaceLimitColumns.test.ts`.
 
 ## 6. Build and Dependency Management
 
@@ -2060,7 +2060,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   Agents tab's empty state points at MCP instead), the ⌘K palette's Ask agent row, the Workspace
   page's Agents pane (`workspacePanesFor`) and the home hero composer, the rail's Community /
   Automations / Integrations, the share dialog's community listing and the GitHub and integration
-  import cards. Tests: `lean.test.ts`, `leanHttp.test.ts`, `leanFlag.test.tsx`, `leanHides.test.tsx`,
+  import cards. Tests: `lean.test.ts`, `leanHttp.server.test.ts`, `leanFlag.test.tsx`, `leanHides.test.tsx`,
   `leanPolish.test.tsx`, `leanPolishServer.test.ts`, `leanBilling.test.ts`, `leanImportPicker.test.tsx`, `leanTaskFeedback.test.ts`,
   `accountSettingsLean.test.tsx`, the lean cases in `commentNotifications.test.ts`.
 - Shutdown (`server/index.ts`, `persist.flush`): on SIGTERM the server stops taking connections and requests,
@@ -2188,7 +2188,7 @@ The asset route (`/a/`, `server/index.ts`) sends `Access-Control-Allow-Origin: *
 sandboxed frames can load them while a frame cannot `fetch()` any other upload. In a frame an upload
 therefore displays as a plain `<img>` or `background` url() and fails in cors-mode uses such as an
 image loaded with `crossOrigin` or a CSS `mask`, `clip-path` or `shape-outside` url(); a plain `<img>`
-drawn onto a canvas taints it, so pixel reads and WebGL textures fail too. Tests: `assetCors.test.ts`.
+drawn onto a canvas taints it, so pixel reads and WebGL textures fail too. Tests: `assetCors.server.test.ts`.
 Migrations 0040 (agent feedback) and 0041 (custom fonts) retain their shared timestamps; their OSS
 snapshots omit the deferred Figma `integrations.refresh_token` column, as does the credential
 encryption backfill. Migrations 0049 to 0051 (agent key scope, workspace limits, invite links) are this repository's own and were already applied
