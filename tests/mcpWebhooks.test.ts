@@ -73,6 +73,7 @@ describe('webhook tools over MCP', () => {
       url: 'https://hooks.example.com/doop',
       events: ['comment.created'],
       agent: { canvasId: CANVAS.id, name: 'Claude' },
+      workspaceIds: null,
     })
     expect(JSON.parse(result.content[0]!.text!)).toMatchObject({ secret: 'whsec_test' })
   })

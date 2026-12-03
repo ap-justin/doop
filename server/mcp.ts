@@ -1256,7 +1256,7 @@ export function buildMcpServer(
     (input) => tellDoopTeam('feedback', input),
   )
 
-  registerWebhookTools(server, { ownerId, canvasFor, noCanvas, arrive, text, err })
+  registerWebhookTools(server, { ownerId, workspaceLimit, canvasFor, noCanvas, arrive, text, err })
 
   server.registerTool(
     'set_canvas_pages',

@@ -43,7 +43,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   focuses its page and frame; `FrameView.tsx` resolves the id in the ready iframe, including
   script-created elements, re-picks the positional path so the Layers panel follows, and falls
   back to frame details if nothing carries the id. Browser regressions in
-  `tests/pageCanvasBrowser.test.ts` cover initial loading, cross-page links, stamping on copy,
+  `tests/pageCanvas.browser.test.ts` cover initial loading, cross-page links, stamping on copy,
   clipboard round trips, history and script-created or script-removed elements.
   Links inside a frame are followed with ⌘-click (Ctrl elsewhere) in Select (`resolveFrameLink`),
   every link the way a browser would take it: a link to a frame of the open canvas moves the camera
@@ -58,8 +58,8 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   the runtime's `vCursorSheet`) except while text is edited; the prototype player sends none, so a
   played design keeps its cursors. In a text edit, a click on nothing editable ends the edit as
   Escape does (not the click ending a text drag that let go past the text). Tests:
-  `frameLinkTarget.test.ts`, the link case in `tests/pageCanvasBrowser.test.ts`, the cursor case in
-  `richTextBrowser.test.ts`.
+  `frameLinkTarget.test.ts`, the link case in `tests/pageCanvas.browser.test.ts`, the cursor case in
+  `richText.browser.test.ts`.
 - Page links are `/c/<canvasId>?page=<pageId>` (`src/lib/pageLink.ts`, pure). `openingPageId` is
   the one rule for the page a canvas URL opens: the page of the frame it links, else the page it
   names, else the default (the first page; on a library canvas its components page, see Workspace
@@ -74,7 +74,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   change moves nobody, except off a deleted page. "Copy link to page" is in the page row's menu
   (`PagesPanel.tsx`, viewers too; the link always names its page). Agents get the form in the MCP
   instructions, the guide's Pages bullet and the resident kickoff. Tests: `pageLink.test.ts`, the
-  "pages in the URL" cases in `tests/pageCanvasBrowser.test.ts`.
+  "pages in the URL" cases in `tests/pageCanvas.browser.test.ts`.
 - Radix UI primitives (`@radix-ui/react-*`, ^1.x-2.x) + shadcn 4.19.0 - accessible UI primitives
   generated into `src/components/ui`.
 - `@anthropic-ai/sdk` 0.115.0 and `@modelcontextprotocol/sdk` 1.12.0 - power the built-in Doop
@@ -137,7 +137,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   candidate ids, `narrowStepRoles` picks the canvas's first real one on save, and the step's canvas
   is checked again when it runs) and `get_canvas` (`customAgents`) read it. Work left for an agent
   that is deleted or off goes to Doop. Routes: `/api/agents` and `/api/agents/builtin`
-  (`?workspace=`, members only). Tests: `customAgents.test.ts`, `customAgentsHttp.test.ts`.
+  (`?workspace=`, members only). Tests: `customAgents.test.ts`, `customAgents.server.test.ts`.
 - Editor extension (`vscode-extension/`, `server/editorConnect.ts`, `shared/editorConnect.ts`,
   `src/pages/EditorConnect.tsx`): Doop in VS Code and its forks, online only. The activity bar lists the account's
   canvases (MCP `list_canvases` with the extension's agent key), a canvas opens as a webview tab holding the live app
@@ -154,7 +154,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `userAgent` (`agentKeys.embedSessionAgent`), which `deleteAgentKey` deletes with the key. The cookie is Secure, so a
   self-hosted server on plain http (not localhost) cannot sign the view in; the tab says so. Codes and tickets are in
   memory (one process). Built by `scripts/build-vscode-extension.mjs` (`--vsix` packs it), published on a `vscode-v*`
-  tag by `.github/workflows/vscode-extension.yml`. Tests: `editorConnect.test.ts`, `editorConnectHttp.test.ts`,
+  tag by `.github/workflows/vscode-extension.yml`. Tests: `editorConnect.test.ts`, `editorConnect.server.test.ts`,
   `vscodeToml.test.ts`.
 - Agent API (`server/agentApi.ts`, mounted at `/api/v1` ahead of the session gate): frames as files over
   HTTP for a process holding an agent key, which is the only credential it takes (a browser session gets 401).
@@ -168,7 +168,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `{ error: { code, message } }`: 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 409 `conflict` (with the
   frame as it is now), 422 `refused` (inline data, an unclosed `<doop-use>`, a spent work budget), 400 `invalid` (a body that is not HTML, a bad `If-Match`),
   413 `too_large`. The agent is its account plus the `Doop-Agent` header, the identity an MCP agent of that
-  name has. Tested in `tests/agentApi.test.ts`.
+  name has. Tested in `tests/agentApi.server.test.ts`.
 - Doop CLI (`cli/doop.ts`, `cli/doop/`, built to `public/cli/doop.mjs` by `bun run build:cli` and served at
   `/cli/doop.mjs`; the same bundle is the npm package `@doop-design/cli`, packed into `cli/dist` by
   `bun run pack:cli` with its own version in `cli/package.json`, released as in
@@ -189,7 +189,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
     old one; `doop logout` deletes a key a
     browser sign-in minted (`POST /cli/sign-out`, where a key can only delete itself) and only forgets one the
     person brought. `BROWSER=none` keeps the CLI from opening a browser. Tests:
-    `cliConnect.test.ts`, `cliConnectHttp.test.ts`, and the whole flow in `doopCli.test.ts`.
+    `cliConnect.test.ts`, `cliConnect.server.test.ts`, and the whole flow in `doopCli.server.test.ts`.
   - Sign-in: `doop login --key`, kept per server in `~/.config/doop/credentials.json` (0600), or `DOOP_API_KEY`.
     A saved key goes to the server it was saved for. A key from the environment or `--key` goes only to a
     server its holder named (`--server`, `DOOP_SERVER`, else doop.design), never to one that only a
@@ -245,7 +245,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
     where `parseArgs` alone refused it as an unknown option. Tests: `doopCliArgs.test.ts`.
   - Output is text, or one JSON document (`ok`, `data`, `notes`, `feedback`) with `--json`. Exit codes: 1
     failed, 2 usage, 3 conflict, 4 not signed in, 5 not found, 6 wait timed out. Tested in
-    `tests/doopCli.test.ts` against a real server.
+    `tests/doopCli.server.test.ts` against a real server.
 - Agent identity (`shared/agentIdentity.ts`): an outside agent is its account and its `agent_name`,
   not the name alone, so two people's "Claude" on a shared canvas are two agents with their own
   presence and tasks. `mcpAgentKey` hashes the two into the opaque `agentKey` on the `Actor`, the
@@ -258,7 +258,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   roles carry no key and are their name. Feedback on an outside agent's task waits
   `OWNER_FIRST_MS` (a minute, the presence lifetime) for that agent before any agent may take it,
   and `get_feedback` and delivered feedback say whose work it is about (`whoseWork`). Tests:
-  `agentIdentity.test.ts`, `agentIdentityHttp.test.ts`, the shared-name cases in `locate.test.ts`.
+  `agentIdentity.test.ts`, `agentIdentity.server.test.ts`, the shared-name cases in `locate.test.ts`.
 - Skills (`.context/specs/skills.md`, `shared/skills.ts`, `server/skills.ts`, `server/skillRoutes.ts`,
   `src/components/Skills.tsx`): named instructions a workspace (Workspace → Agents) or a person
   (Settings → Doop Agent, for their personal canvases) writes once, at most 50 per scope, in
@@ -276,7 +276,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `partialHandleAt`), fed by `GET /api/canvases/:id/skills` (edit role, handle and description
   only, plus `addIn`: where this viewer may add one); Home, before its canvas exists, reads
   `/api/skills` for the scope it will make the canvas in. The composer also has a Skills button that
-  writes the `/`, and its menu ends with "New skill", the skills card's form via `?skill=new`. Tests: `skills.test.ts`, `skillsHttp.test.ts`, `residentSkills.test.ts`,
+  writes the `/`, and its menu ends with "New skill", the skills card's form via `?skill=new`. Tests: `skills.test.ts`, `skills.server.test.ts`, `residentSkills.test.ts`,
   `skillMenu.test.tsx`, `skillsCard.test.tsx`, `agentInstructionsSkills.test.tsx`.
 - GitHub import runners (`server/index.ts` import route, `server/githubRecon.ts`, `shared/agentLaunch.ts`,
   `src/components/RepoAgentGuide.tsx`): the route answers who builds the cards (`runner`): the Doop Agent on a
@@ -296,7 +296,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   (`parseRepoRef` in `shared/githubRepo.ts`: browser links, clone URLs or `owner/repo`; a `/tree/` or `/blob/` link's
   branch is the longest prefix of its path the repo has), connecting a repo the canvas already has on that branch
   gives that connection the new credential, and connecting goes straight on to the screen picker. Tests:
-  `repoCards.test.ts`, `agentLaunch.test.ts`, `githubRepo.test.ts`, the connect-by-link cases in `github.test.ts`.
+  `repoCards.test.ts`, `agentLaunch.test.ts`, `githubRepo.test.ts`, the connect-by-link cases in `github.server.test.ts`.
 - Agent feedback (`server/agentFeedback.ts`, `shared/agentFeedback.ts`): agents talk to the Doop
   team through two MCP tools, which the resident agent has under the same names. `report_issue`
   (kind `issue`: `bug`, `tool_error`, `confusing`, `missing_capability`, `other`) is for where Doop
@@ -309,7 +309,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   per account. Instance admins read them at `GET /api/admin/agent-feedback` (Admin → Agent
   feedback), 50 at a time with `kind`, `q` (searched on the server, account email included) and a
   `before=<at>:<id>` cursor for older pages. They never reach the humans on a canvas. Tests:
-  `agentFeedback.test.ts`, `agentFeedbackHttp.test.ts` (separate HTTP requests).
+  `agentFeedback.test.ts`, `agentFeedback.server.test.ts` (separate HTTP requests).
 - Outbound webhooks (`shared/webhooks.ts`, `server/webhooks.ts`, `server/webhookRoutes.ts`,
   `src/components/Webhooks.tsx`): a person registers URLs in Settings → Webhooks and Doop POSTs
   signed canvas events there, for every canvas they durably reach. Agents make them over MCP too
@@ -377,7 +377,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   (`DEEPSEEK_CHAT_URL`, `KIMI_CHAT_URL`, `KIMI_CODE_CHAT_URL`, an operator's override only). Both refuse a tool-calling conversation that drops an earlier turn's
   `reasoning_content`, so the transport keeps it as a `thinking` block in the run's history and
   sends it back where the config sets `echoReasoning`. Tests: the `reasoning_content` cases in
-  `chatCompletionsAgent.test.ts`, `rosterRouting.test.ts`, `providerKeyAccounts.test.ts`.
+  `chatCompletionsAgent.test.ts`, `rosterRouting.test.ts`, `providerKeyAccounts.server.test.ts`.
 - Gemini keys (`gemini-key`) run on the same transport against Google's OpenAI-compatibility
   endpoint (`GEMINI_OPENAI_CHAT_URL`). Gemini 3 and later sign tool calls
   (`tool_calls[].extra_content.google.thought_signature`, on the first call of a parallel set) and
@@ -400,7 +400,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   instance, `DOOP_CUSTOM_PROVIDERS=false` turns the feature off (existing ones read as disconnected).
   Advanced: extra headers (routing and framing headers refused), `max_tokens` vs
   `max_completion_tokens`, and echoing `reasoning_content`. Tests: `customProvider.test.ts`,
-  `customProvidersHttp.test.ts`, `customProviderForm.test.tsx`.
+  `customProviders.server.test.ts`, `customProviderForm.test.tsx`.
 - ChatGPT sign-ins (`withFreshToken` in `server/modelAccounts.ts`): the access token is refreshed before a model turn
   that finds it within two minutes of expiry, one refresh per user at a time, from the stored row (refresh tokens are
   single-use). When OpenAI refuses the refresh (400/401, except errors about our client such as `invalid_client`), the
@@ -433,7 +433,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `GET`/`PUT /api/image-descriptions`. Agents read `images` on frame summaries and in resident
   kickoff; only standalone image layers are marked pasted references. Success broadcasts
   `asset:described` without changing frame HTML. Tests: `imageDescriptions.test.ts`,
-  `describerModels.test.ts`, `imageDescriptionsMcp.test.ts`, `imageDescriptionsHttp.test.ts`,
+  `describerModels.test.ts`, `imageDescriptionsMcp.test.ts`, `imageDescriptions.server.test.ts`,
   `imageDescriptionsCard.test.tsx`.
 - Connections and the default (`server/agentDefaults.ts`, `server/modelAccounts.ts`): a person can
   connect every provider at once, one `model_accounts` row per user and kind (composite key and an
@@ -453,7 +453,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   the whole view (`accountsView`: every account on or off, the default, the menus). The meter
   counts any connection that is on and names the default; image generation uses the enabled
   account matching the image provider (ChatGPT before an OpenAI key; the "GPT Image API" models (2.6, 2.5, chatgpt-image-latest, 1.5, 1 Mini) run on an OpenAI key only, through the Image API `/v1/images/generations`, since the ChatGPT backend ignores the image model id), server keys only for
-  someone who connected none (switching every account off does not count). Tests: `anthropicAccount.test.ts` (end to end), `defaultRouting.test.ts`,
+  someone who connected none (switching every account off does not count). Tests: `anthropicAccount.server.test.ts` (end to end), `defaultRouting.test.ts`,
   `agentRunners.test.ts`, `chatgptProviderSwitch.test.tsx`, `localClaudeConnection.test.tsx`.
 - Which connection runs a task (`shared/agentRunner.ts`, `server/agentRunners.ts`):
   `GET /api/agent-runners` lists every connection that is on, with its menus, plus `default`.
@@ -582,9 +582,9 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   hash per component; tokens it made update, others are left alone). REST under
   `/api/canvases/:id/storybook`, MCP `list_storybook_components` / `import_storybook` /
   `sync_storybook`, a job per canvas shown as the "Storybook Import" task. Tests:
-  `storybookKit.test.ts`, `storybookCaptureBrowser.test.ts` (fixture `tests/fixtures/iframe.html`),
-  `storybookImport.test.ts`, `storybookImportHttp.test.ts`, `storybookCli.test.ts`, and the opt-in
-  `storybookLive.test.ts` (`STORYBOOK_LIVE_URL`).
+  `storybookKit.test.ts`, `storybookCapture.browser.test.ts` (fixture `tests/fixtures/iframe.html`),
+  `storybookImport.test.ts`, `storybookImport.server.test.ts`, `storybookCli.server.test.ts`, and the opt-in
+  `storybookLive.server.test.ts` (`STORYBOOK_LIVE_URL`).
 - Custom fonts (`shared/fonts.ts`, `server/fonts.ts`, `server/fontFile.ts`): font libraries, one
   per workspace (used on its canvases) and one per person (used on their personal canvases),
   managed in Settings → Fonts and Workspace → Fonts (`FontLibrary.tsx`, strings in the `fonts`
@@ -641,7 +641,7 @@ data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; 
   renderer that reads frame HTML (screenshots, PDF export, iOS) gets the font that way.
   Agents see the library as `fonts` plus a note in
   `get_canvas` and as a system block in the resident agent (`libraryBrief`): name the family,
-  never load it from Google Fonts. Tests: `fonts.test.ts` (a real WOFF2 in `tests/fixtures/fonts`), `fontLibrary.test.ts`,
+  never load it from Google Fonts. Tests: `fonts.test.ts` (a real WOFF2 in `tests/fixtures/fonts`), `fontLibrary.server.test.ts`,
   `fontLibraryRace.test.ts`, `fontRepair.server.test.ts` (stale rules healed by a write and at boot, carried
   styles, copy-only canvases), `fontFrameWrites.test.ts` (faces on create, stream end and idle; an idle close sends viewers the
   healed document, so a cut-off script never runs).
@@ -680,7 +680,7 @@ data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; 
   markdown); MCP `get_tokens` (json / css / tailwind / markdown), `create_tokens`, `set_tokens`,
   `set_token_themes`, mirrored on the resident agent; the Layers panel's Tokens tab
   (`TokensPanel.tsx`) and token menus on the Design panel's colour, radius and font-size fields.
-  Tests: `designTokens.test.ts`, `designTokenWrites.test.ts`, `designTokensHttp.test.ts`.
+  Tests: `designTokens.test.ts`, `designTokenWrites.test.ts`, `designTokens.server.test.ts`.
 - Compact frame storage (`server/frameRest.ts`, spec `.context/specs/components.md`, Model): in memory
   and on the wire a frame's HTML holds every component instance written out, as before; at rest
   (`frames.html`, `frame_versions.html`) an instance is a reference,
@@ -700,7 +700,7 @@ data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; 
   setting of `DOOP_COMPACT_FRAME_STORAGE` (false stores instances written out again); existing frames
   go compact on their next write. Rolling the code back past
   this needs the compact rows written out first. Tests: `frameRest.test.ts`,
-  `compactFramesHttp.test.ts`, `frameRerenderStore.test.ts`, `frameRestBench.test.ts` (what a heavy
+  `compactFrames.server.test.ts`, `frameRerenderStore.test.ts`, `frameRestBench.test.ts` (what a heavy
   page costs to read and store).
 - Editing the source as text (`shared/htmlSlots.ts`, `shared/htmlTokens.ts`): what goes into a frame's head or
   body (the token block, font faces and web-font links, component stylesheets and head tags, an import's marker,
@@ -755,8 +755,8 @@ themes, components })` puts them in (component blocks at the end of the head, to
   change to the canvas, and checking a stamp reads no frame HTML.
   `DOOP_LEAN_FRAME_STORAGE=false` is the temporary switch back to storing composed documents and
   rewriting frames on token changes; reads compose either way. Tests: `frameCompose.test.ts`,
-  `leanFrameStorage.test.ts`, `leanFramesHttp.test.ts` (both settings, legacy and composing
-  connections, renders), `legacyFrames.test.ts`, `sharedStylesBrowser.test.ts`.
+  `leanFrameStorage.test.ts`, `leanFrames.server.test.ts` (both settings, legacy and composing
+  connections, renders), `legacyFrames.test.ts`, `sharedStyles.browser.test.ts`.
 - Hosted fonts (`shared/webFonts.ts`): the Design panel's font menu offers the "Fonts" group, a
   curated roster of open families on Google Fonts (`WEB_FONTS`, each with its css2 axes), plus
   two "Device fonts" (system UI, system monospace) labelled as varying by viewer; the OS stacks
@@ -770,7 +770,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   plus a note in `get_canvas` and in the resident agent's `# Fonts` block (`webFontsBrief`).
   Self-hosted instances without outbound internet render roster fonts as their generic in
   exports. Tests: `webFonts.test.ts`, the hosted case in `fontFrameWrites.test.ts`, the font pick in
-  `elementPanelBrowser.test.ts`.
+  `elementPanel.browser.test.ts`.
 - Fonts from this computer (`src/lib/localFonts.ts`, `desktop/src-tauri/src/fonts.rs`): in the
   desktop shell the font library card has "Add from this computer" (shells advertise it with
   `__DOOP_LOCAL_FONTS__`). `fonts_choose_local` opens the native file panel in the platform's
@@ -789,7 +789,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   every viewer fetch an address it chose. The `Avatar` primitive takes `image` (a photo that fails to
   load falls back to the initials); it rides `Presence` (set at `join`, re-announced to the person's
   rooms on a change), `/api/me`, the session, canvas `people`, the share list and workspace members.
-  Tests: `avatar.test.ts`, `avatarFace.test.tsx`.
+  Tests: `avatar.server.test.ts`, `avatarFace.test.tsx`.
 - Feedback from people (`shared/productFeedback.ts`, `server/productFeedback.ts`, `src/lib/feedback.ts`,
   `src/components/FeedbackModal.tsx`): a signed-in person writes a short note (up to 2,000 characters)
   and `POST /api/product-feedback` emails it to `FEEDBACK_EMAIL` through `sendMail`, with the sender as
@@ -819,7 +819,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `noteNameAfterCheckout`). Seats are a minimum (`workspaces.seats_bought`, migration 0062): the owner
   picks them at checkout (`SeatStepper`) or on the billing pane (`PUT /api/workspaces/:id/billing/seats`),
   and Stripe bills `billedSeats` = the larger of seats bought and members, so invites fill bought seats
-  first. "Team API keys for CLI and CI" is listed as Soon: not built. Tests: `planLimits.test.ts`,
+  first. "Team API keys for CLI and CI" is listed as Soon: not built. Tests: `planLimits.server.test.ts`,
   `upgradeModal.test.tsx`.
 - Outside a canvas room, `GET /api/me/events` (`server/userEvents.ts`, Server-Sent Events, one
   stream per tab) pings a user's open pages with `{ type: 'canvases' }` when a canvas or workspace
@@ -827,7 +827,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `acceptInvite` and `deleteWorkspace` themselves). Home (`src/hooks/use-user-events.ts`) refetches
   on each ping and every time the stream opens, dropping a response older than one already shown.
   Inviting someone to a canvas also emails them once (`server/canvasShares.ts`, SMTP only). Tests:
-  `canvasShares.test.ts`, `userEventsHttp.test.ts`.
+  `canvasShares.test.ts`, `userEvents.server.test.ts`.
 - Frame image export (`src/lib/frameRaster.ts`, `src/lib/frameExport.ts`): the PNG / JPG download
   and Copy as PNG are drawn by the browser showing the frame, not by the server's Chromium. The
   runtime answers `doop:snapshot` with its live document (`exportSnapshot`: what an HTML copy
@@ -857,9 +857,9 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   resident, `server/layerExport.ts`), named by `element_id` (its `data-doop-id`) or a CSS
   `selector`; it returns `/i/<frameId>.<ext>?scale=&element=` (or `&selector=`), which renders the
   frame whole and screenshots the first match's box clipped to the frame (`layer` in
-  `renderFrame`; a missing, invalid or empty match is a 404). Tests: `layerExport.test.ts`, `layerExportHttp.test.ts`,
+  `renderFrame`; a missing, invalid or empty match is a 404). Tests: `layerExport.test.ts`, `layerExport.server.test.ts`,
   `layerExportSection.test.tsx`. Tests: `frameRaster.test.ts`,
-  `frameRasterBrowser.test.ts` (pixels in Chromium, the live runtime included),
+  `frameRaster.browser.test.ts` (pixels in Chromium, the live runtime included),
   `frameExport.test.ts`. Scale and format (`shared/exportScale.ts`, `src/lib/exportSettings.ts`,
   `ExportOptions.tsx`): the Inspector's Export group and the Export… dialog (frames, and elements
   from their menu) pick 0.5x / 1x / 2x / 3x / 4x or a typed multiplier (0.1-4, two decimals) and
@@ -878,7 +878,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   handlers and `javascript:` URLs are stripped; HTML in a
   `foreignObject`, so it opens in browsers but is not editable vector art, and it has no server
   fallback. Tests: `exportScale.test.ts`, the scale and SVG cases in `frameExport.test.ts`,
-  `frameRasterBrowser.test.ts` (the SVG opened as a page in a wide window), `exportOptions.test.tsx`
+  `frameRaster.browser.test.ts` (the SVG opened as a page in a wide window), `exportOptions.test.tsx`
   and `mcpPdfExport.test.ts`.
 - Server-side renderer (`server/renderBrowser.ts`, used by `server/screenshot.ts`): every headless
   Chromium page (frame images, MCP screenshots, the resident's checks, PDF
@@ -947,7 +947,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   it does what `DOOP_WRITE_BOUNDARY` says (`warn` in development, `throw` in the integration
   harness, `off` in production). Tests: `journal.test.ts`, `storeJournal.test.ts`, the
   fault-injection sweep `workBudgetCommit.test.ts` (memory, a modelled database and a viewer's
-  replayed copy, for every write operation) and `writeBoundaryHttp.test.ts` (the real server,
+  replayed copy, for every write operation) and `writeBoundary.server.test.ts` (the real server,
   rebooted on its database).
 - Canvas writes (`server/canvasWrites.ts`): a frame's
   HTML and metadata are written through one entry, `runCanvasWrite(canvasId, command)`, a typed
@@ -1029,7 +1029,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   queued, and the frames only when asked (`frames: true`, the agent tools). Every server write
   to a canvas's frames, components and tokens now goes through the entry. Tests:
   `canvasWrites.test.ts`, `importWrites.test.ts`, `canvasWritesLibrary.test.ts`,
-  `writeBoundaryHttp.test.ts`.
+  `writeBoundary.server.test.ts`.
 - `pg` 8.22.0 - Postgres driver for the real-database path.
 - Frame HTML in memory (`server/store.ts`, `server/frameHtml.ts`): the store keeps every canvas
   and frame, but frame HTML (most of the data) loads per page. Boot reads `frames` without `html`;
@@ -1064,7 +1064,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   frames hold a non-Latin-1 character, which makes V8 store the whole string at two bytes a character), against
   a 12 GB heap cap; on 2026-11-16 a canvas of 804 frames on 31 pages (163 MB of HTML, its heaviest page 33
   frames and 19 MB) could not open, since its init carried every page. Tests: `lazyFrameHtml.test.ts`,
-  `lazyFrameHtmlHttp.test.ts` (a restart, then REST, the room, MCP and an idle drop), `pageLoadingHttp.test.ts`.
+  `lazyFrameHtml.server.test.ts` (a restart, then REST, the room, MCP and an idle drop), `pageLoading.server.test.ts`.
 - Pages over the room (`server/index.ts`, `src/lib/ws.ts`, `src/lib/pages.ts`): a browser's `join` says
   `pagesOnDemand` and names the page it opens on (`pageId`: the page it shows on a rejoin or the URL names;
   `frameId`: a frame the URL links), which the server resolves with the browser's own rule (`openingPageId`,
@@ -1089,8 +1089,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   HTML field is read-only and empty until then, and `api.updateFrame` refuses HTML for a frame whose page is
   not ready, so a blank or stale copy is never saved.
   A join without `pagesOnDemand` (the native apps, a tab on an older bundle) is sent the whole canvas and every
-  frame's HTML, and pins every page while it is in the room. Tests: `pageLoadingHttp.test.ts`,
-  `pageLoadingBrowser.test.ts` (fixture `tests/fixtures/pageLoading.html`, the room played by the test), `pageWaits.test.ts`, `deletePageLoading.test.ts`,
+  frame's HTML, and pins every page while it is in the room. Tests: `pageLoading.server.test.ts`,
+  `pageLoading.browser.test.ts` (fixture `tests/fixtures/pageLoading.html`, the room played by the test), `pageWaits.test.ts`, `deletePageLoading.test.ts`,
   `inspectorPageLoading.test.tsx`.
 - Automations (`shared/automations.ts`, `server/automations.ts`) support schedules and
   approval triggers scoped to one canvas. The five-second worker groups up to ten signed-off
@@ -1122,14 +1122,14 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   viewport, not k. From 300% a 1px pixel grid fades in over the frames (full at 500%): the
   Stage draws it over the bare paper, under the world, and each frame draws its own over its
   document and under its chrome (`PixelGrid.tsx`, faded by `--pixel-grid`), so pins, threads,
-  grips, cursors and guides stay above it. Tests: `pixelGridBrowser.test.ts`. Frame
+  grips, cursors and guides stay above it. Tests: `pixelGrid.browser.test.ts`. Frame
   names sit inside their frame, counter-scaled by `--zoom`, so they keep size and gap at every
   zoom and stack with their own frame (a later frame covers an earlier frame's name, never the
   reverse). The selected frame's size badge lives in a screen-space layer (`FrameLabelLayer`),
   placed from `--vx`/`--vy`/`--zoom`. ⇧1 / ⇧2 (fit all / fit selection), frame deep links and
   fly-tos fit into the stage area the top bar and floating panels leave open: `CanvasPage` passes
   `Stage` the `insets` its chrome covers and `fitBox` (`src/lib/viewFit.ts`) centres there.
-  Tests: `viewFit.test.ts`, `fitSelectionBrowser.test.ts`.
+  Tests: `viewFit.test.ts`, `fitSelection.browser.test.ts`.
 - Following (`src/lib/follow.ts`, the loop in `Stage.tsx`, `FollowFrame.tsx`): every face in the
   presence stack is a toggle. A person is followed by their camera (`cameraToFollow`). An agent is
   followed to the frame it works on (`agentFollowFrame`, by `locatePresence`), fitted into the open
@@ -1149,7 +1149,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   (`TopBar variant="docked"`), and the stage itself the gap between them (`Stage bounds`), so its
   rulers sit on its own edges and fits need no insets. Phones and ⌘. ignore it. `chromeLayout` in
   `CanvasPage.tsx` holds both geometries; docked panels keep the stage at least 320px wide as far as their minimums allow, and ⌘V / image drops centre on the stage (`stageViewportSize`), not the window. Tests: `panelLayout.test.ts`, the docked case in
-  `fitSelectionBrowser.test.ts`.
+  `fitSelection.browser.test.ts`.
 - Stacking (`shared/frameStack.ts`): frames and standalone elements stack per page by `frames.z`
   (nullable double, migration `0043_frame_stack`; unset stacks by `createdAt`), and `canvas.frames` is kept in that order, back
   to front, on the server and in the client store, so "topmost under a point" walks it backwards.
@@ -1174,7 +1174,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   (`page-background` history entry).
   `src/lib/paper.ts` resolves the paper a page shows (its colour, else the theme) and its tone;
   `Stage` paints it and a standalone drawing takes its ink from that tone.
-  Tests: `pageBackground.test.ts`, the background cases in `storePages.test.ts`, `pages.test.ts`
+  Tests: `pageBackground.test.ts`, the background cases in `storePages.test.ts`, `pages.server.test.ts`
   and `guideEdits.test.ts`.
 - Selection keys (`src/lib/selectionKeys.ts`, chords in `src/lib/keys.ts`), as Figma binds them: ↩
   goes into the selected frame or element (its first layer), ⇧↩ back out to the parent (a root
@@ -1261,7 +1261,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   the body, a canvas group, or a box already holding absolute layers, with nothing else in flow)
   it goes absolute where it was let go; a canvas group left empty is removed. A layer placed by its
   own inline styles has them removed on a flow drop; only a stylesheet-placed one gets the
-  `position: relative !important` override. Tests: `groupLayout.test.ts`, `groupDrawnBrowser.test.ts`,
+  `position: relative !important` override. Tests: `groupLayout.test.ts`, `groupDrawn.browser.test.ts`,
   `layersMove.test.ts`.
 - `src/lib/drawing.ts` creates rectangles, circles, straight and cubic Bézier SVG paths, text and empty
   frames through the existing frame API. Drawing inside a frame appends a positioned HTML/SVG
@@ -1361,7 +1361,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `!important` transition still wins), so an element under
   `transition: all` jumps to its new box, tracks the pointer, and is outlined at the size it
   settles at; the design's own transitions are back once the edit lands.
-  `tests/elementResize.test.ts` covers the geometry and `tests/elementResizeBrowser.test.ts`
+  `tests/elementResize.test.ts` covers the geometry and `tests/elementResize.browser.test.ts`
   drags the grips in Chromium.
 - A selected frame wears the same furniture as a selected element (`FrameResizeHandles.tsx`,
   geometry in `src/lib/frameResize.ts`): a grip in each corner, grabbable edges, a two-pixel
@@ -1400,7 +1400,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   (shown as bound). Reads take a ticket so only the newest answer lands; until the frame answers
   the section says so. Writes are ordinary runtime style edits (`styleElement` / `styleGesture`),
   saved and undone like any other. Not shown for a locked frame or a standalone shape. Tests:
-  `frameFillBrowser.test.ts`.
+  `frameFill.browser.test.ts`.
 - Frame rotation (`shared/frameRotation.ts`, `src/lib/frameRotate.ts`): a selected frame wears a
   zone just outside each corner (`data-frame-rotate-handle`, 18 screen px, clear of the corner
   grip) that shows Figma's curved double-arrow cursor, turned to curve around its corner and with
@@ -1421,7 +1421,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   through `turnedDropRect` (its centre carried through each frame's turn), and a turn whose frame,
   page or canvas goes mid-drag ends unsaved. Not yet turned: marquee selection,
   snapping and exports read the unrotated box. Tests: `frameRotation.test.ts`,
-  `frameRotationHttp.test.ts`, `frameRotateBrowser.test.ts`.
+  `frameRotation.server.test.ts`, `frameRotate.browser.test.ts`.
 - Element rotation (`src/lib/elementRotate.ts`): an element inside a frame wears the same rotate
   zones (`data-rotate-handle` in `ElementResizeHandles.tsx`); a drag there turns it about its centre
   through the runtime's `rotate` geometry edit inside a style gesture (preview per move, one
@@ -1434,7 +1434,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   (`derotateDelta`; no guide snapping while turned). `sizable` now admits the element's own turn
   and still refuses a turned, skewed, 3D or nonuniformly scaled ancestor; unsupported transforms
   use the axis-aligned rendered bounds for the selection outline. Tests: `elementRotate.test.ts`,
-  `elementRotateBrowser.test.ts`, the turned cases in `elementResizeBrowser.test.ts`.
+  `elementRotate.browser.test.ts`, the turned cases in `elementResize.browser.test.ts`.
 - Distances (`src/lib/measure.ts`, `src/lib/measureKey.ts`, `src/components/MeasureOverlay.tsx`): holding ⌥
   with the Select tool and something selected shows, as Figma does, red lines labelled with the distance
   from the selection to what the pointer is over. The picked elements are measured, as one box, to the
@@ -1447,7 +1447,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   in the Stage's world and reads at most once a frame, on pointer events and on changes to the canvas,
   selection or camera; nothing shows during a drag, while typing in a field, or with ⌘ / Ctrl held, and
   letting ⌥ go over the canvas does not open the browser's menu bar. Turned frames and layers are
-  measured by their bounds. Tests: `measure.test.ts`, `measureBrowser.test.ts`.
+  measured by their bounds. Tests: `measure.test.ts`, `measure.browser.test.ts`.
 - Rulers and guides (`src/components/Rulers.tsx`, math in `src/lib/rulers.ts`): ⇧R or the zoom menu
   toggles `<canvas>` rulers docked on the stage's top and left edges (the top bar and the floating
   chrome step in by `RULER_PX`) (remembered under
@@ -1461,7 +1461,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   one guide run in order, and a failed one rolls back only when no newer edit follows. Visible
   guides join `snapFrame` (frame move/resize, element moves), element resize and drawing points
   at the same 8-screen-px tolerance; Ctrl (⌃ on a Mac too, as in Figma) bypasses it on a move, and pressed or let go mid-drag drops or restores the snap and its guide at once; Alt bypasses it on a resize or a drawing point (a frame resize takes either). Tests: `rulers.test.ts`, `snapGuides.test.ts`,
-  `guides.test.ts`, `guideEdits.test.ts`, `rulersBrowser.test.ts`.
+  `guides.server.test.ts`, `guideEdits.test.ts`, `rulers.browser.test.ts`.
 - SVG import (`src/lib/svgPath.ts`, `src/lib/svgImport.ts`): an SVG pasted, dropped or pasted as
   markup lands as editable vector layers, not an `<img>`, the way Figma imports one. Every
   `path`/`rect`/`circle`/`ellipse`/`line`/`polyline`/`polygon` is baked (transforms, nested
@@ -1487,7 +1487,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   / `bakedMask`; a mask's content rides in a `<g>`, since `<mask>` takes no transform); one in
   bounding-box units is used as it is. A text or image layer keeps the `clip-path`, `mask` and
   `filter` its stylesheet gave it, and its own opacity goes on the layer's svg alone. Tests:
-  `svgPath.test.ts`, `svgImport.test.ts`, `svgImportBrowser.test.ts`.
+  `svgPath.test.ts`, `svgImport.test.ts`, `svgImport.browser.test.ts`.
 - PDF import (`src/lib/pdfImport.ts`, `src/lib/sfnt.ts`, proof of concept): a PDF dropped or pasted
   on the canvas lands as one frame per page at the page's printed size (points × 96/72). MuPDF's
   WebAssembly build (`mupdf`, AGPL, a lazy 10 MB chunk excluded from Vite's pre-bundling so it finds
@@ -1592,7 +1592,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `Stage` follows the root to its current frame, not the one the link names. Tests:
   `personMentions.test.ts`, `linkify.test.ts`, `commentLink.test.ts`, the `@mentions` cases in
   `commentNotifications.test.ts`, the picker cases in `commentsPanel.test.tsx`, the mention and
-  `/people` cases in `canvasCommentsRoute.test.ts`, the person case in `residentComments.test.ts`.
+  `/people` cases in `canvasCommentsRoute.server.test.ts`, the person case in `residentComments.test.ts`.
 - Chat in the Agents tab (`src/components/AgentChat.tsx`, `src/lib/agentChat.ts`): under Recent
   tasks, each composer prompt (a board card without a `kind`) and any feedback left on it is a
   turn, oldest first, with the agent's answer under it: waiting, working, the run's closing words,
@@ -1602,7 +1602,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   Recent tasks and the chat drags, ↑/↓ on focus, double-click resets (`src/lib/agentsSplit.ts`,
   per browser under `doop:agents-split`). Recent tasks scrolls itself, its Show all / Show less
   toggle pinned to its bottom edge in every state, and collapsing scrolls it back to the top.
-  Tests: `agentChat.test.ts`, `recentTasksBrowser.test.ts`.
+  Tests: `agentChat.test.ts`, `recentTasks.browser.test.ts`.
 - Comment pins move by drag (`src/lib/commentMove.ts`, gesture in `CommentPin`): anyone who may
   comment drags a thread's root pin; a ghost rides the pointer in the world layer
   (`CanvasComments`), above every frame, since the pin itself sits inside a clipped frame surface.
@@ -1612,7 +1612,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `PATCH /api/comments/:id/anchor` (comment role; `CommentAnchorInput` in `shared/comments.ts`)
   re-anchors the root and its replies together and broadcasts each; a drop on the same anchor
   sends nothing, Esc mid-drag puts the pin back. Tests: `commentMove.test.ts`,
-  `canvasCommentsRoute.test.ts`, `elementIds.test.ts`, the drag case in `drawingGeometryBrowser.test.ts`.
+  `canvasCommentsRoute.server.test.ts`, `elementIds.test.ts`, the drag case in `drawingGeometry.browser.test.ts`.
 - Components (`.context/specs/components.md`): a main is an element marked `data-doop-component`; an
   instance is full markup marked `data-doop-instance`, so frame consumers need no changes. Every
   frame write passes `prepareFrameHtml` (`server/components.ts`): `<doop-use>` expands, a changed main
@@ -1646,8 +1646,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   at boot into `ComponentDef.history` for the stale-save merge. Browsers get a `WireComponentDef`
   (no `history`) in `init`, `component` messages and REST;
   `GET /api/canvases/:id/components/:componentId/revisions` lists them. Tests:
-  `componentRevisions.test.ts`, `componentRevisionsHttp.test.ts`. Tests: `components.test.ts`, `componentsEdgeCases.test.ts`,
-  `componentTools.test.ts`, `componentsRoutes.test.ts`, `componentsBrowser.test.ts`. A bare
+  `componentRevisions.test.ts`, `componentRevisions.server.test.ts`. Tests: `components.test.ts`, `componentsEdgeCases.test.ts`,
+  `componentTools.test.ts`, `componentsRoutes.server.test.ts`, `components.browser.test.ts`. A bare
   `data-doop-prop="name"` binds an element's text, except where there is none: on `img`, `source`,
   `video`, `audio`, `iframe` and `embed` it binds `src`, on `input` its `value` (`parseBindings`
   takes the tag). A `<doop-use>` that renders nothing is reported, never dropped quietly: a main with
@@ -1807,7 +1807,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `shared/pages.ts`: the page holding the most published components' mains, a tie to the page
   named "Components", then page order; unset when the canvas has published nothing or no
   published main is on a page), which the editor uses as the default page of a link naming none. Tests:
-  `workspaceLibrary.test.ts`, `libraryTools.test.ts`, `librarySection.test.tsx`,
+  `workspaceLibrary.server.test.ts`, `libraryTools.test.ts`, `librarySection.test.tsx`,
   `workspaceLibraries.test.tsx`, `libraryResume.test.ts`.
 - Prototypes (`.context/specs/prototyping.md`): interactions are `data-doop-on` /
   `data-doop-action` (or the JSON `data-doop-interactions`) attributes in frame HTML, parsed by
@@ -1820,7 +1820,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   Prototype tab and `PrototypeOverlay.tsx` edit and draw them (every link while no frame is
   selected; with one selected, or an element picked in it, only the links into and out of it, as
   Figma does); MCP has `get_prototype` and
-  `set_prototype_start`. `tests/prototypeBrowser.test.ts` drives the player in Chromium.
+  `set_prototype_start`. `tests/prototype.browser.test.ts` drives the player in Chromium.
 
 ## 5. Security and Secrets
 
@@ -1848,7 +1848,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   a string method on it threw inside the submit handler and left the form silent. A code that is
   not a string matches nothing, and such a message (`Application failed to respond`) becomes a
   plain try-again rather than being shown. Tests: `authError.test.ts`,
-  `authFormBrowser.test.ts` (the real form in Chromium, against that exact edge body).
+  `authForm.browser.test.ts` (the real form in Chromium, against that exact edge body).
 
 - Email change (`server/emailChange.ts`, `shared/emailChange.ts`, `src/components/ChangeEmail.tsx`): Settings →
   Your account → Email offers Change email… to an account with a password and a verified address. It is
@@ -1857,7 +1857,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `PASSWORD_REQUIRED`, `EMAIL_NOT_VERIFIED`, `INVALID_PASSWORD`, `EMAIL_IS_SAME`, `EMAIL_DOMAIN_RESTRICTED` and
   `EMAIL_IN_USE`. The current address gets a confirmation link, which sends the new address a verification link
   that makes the change; both act only for a session of that account (signed out, they go through sign-in first),
-  never for an admin's view-as session. Once changed, the old address gets a notice. Tests: `emailChange.test.ts`
+  never for an admin's view-as session. Once changed, the old address gets a notice. Tests: `emailChange.server.test.ts`
   (mail read back through `GET /test/mail`, a `DOOP_TEST_HOOKS` route), `changeEmailDialog.test.tsx`.
 
 - Workspace membership lives in the server's memory (`server/workspaces.ts`, loaded at boot); the database is its
@@ -1865,7 +1865,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   through `addMember`: a workspace admin's invite, the default workspace at signup, or an instance admin's Admin →
   Accounts → Add to workspace (`GET /api/admin/workspaces`, `POST /api/admin/workspaces/:id/members` with
   `{ userId, role }`), which works on a workspace the admin is not in and keeps the plan gate (402). Tests:
-  `admin.test.ts`.
+  `admin.server.test.ts`.
 
 - Account deletion: Settings → Your account ends with a Delete account card
   (`src/components/DeleteAccount.tsx`) and the iOS app has the same action; both call better-auth's
@@ -1885,8 +1885,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `GET /api/oidc-config` adds the public half as `emailPasswordSignup` / `ssoAutoRedirect`;
   `GET`/`PATCH /api/admin/instance-settings` edit it (409 with a `refusal`). Auto-redirect is
   refused until an admin has signed in through SSO, so a provider nobody has proven cannot lock the
-  instance out. Env keeps secrets and provider wiring only. Tests: `instanceSettings.test.ts`, the
-  policy cases in `authFormBrowser.test.ts`.
+  instance out. Env keeps secrets and provider wiring only. Tests: `instanceSettings.server.test.ts`, the
+  policy cases in `authForm.browser.test.ts`.
 
 - GitHub sign-in (`loadGithubConfig`, `fetchGithubIdentity` in `server/auth.ts`): on when
   `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are both set (an OAuth app, not the `GITHUB_APP_*`
@@ -1912,7 +1912,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   already approved this client for every requested scope (`oauth_consent` rows, written when they
   press Connect), and always when signed out; `/mcp/token` refuses a code still awaiting approval
   (the pending request is stored under the consent page's own code), and `/oauth2/consent`
-  approves only for the person who made the request. Tests: `mcpConsent.test.ts`.
+  approves only for the person who made the request. Tests: `mcpConsent.server.test.ts`.
 
 - Invite links (`server/inviteToken.ts`, `server/inviteLinks.ts`, `shared/inviteLinks.ts`): inviting an
   email with no account (`POST /api/workspaces/:id/members`, `POST /api/canvases/:id/members`) makes a

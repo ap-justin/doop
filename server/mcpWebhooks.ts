@@ -5,14 +5,17 @@ import type { Canvas } from '../shared/types.ts'
 import type { CanvasRole } from '../shared/canvasRole.ts'
 import { hasDurableCanvasAccess } from './access.ts'
 import { captureFeature } from './featureEvents.ts'
+import { describeWorkspaceLimit, type WorkspaceLimit } from './workspaceLimit.ts'
 import { WebhookInputError, createWebhook, deleteWebhook, listCanvasWebhooks, testWebhook } from './webhooks.ts'
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
 
-/** What the MCP server lends these tools: the connecting account, its canvas
- *  gate and the result shapes every other tool answers with. */
+/** What the MCP server lends these tools: the connecting account, its agent
+ *  key's workspace limit, its canvas gate and the result shapes every other
+ *  tool answers with. */
 export interface WebhookToolContext {
   ownerId: string | undefined
+  workspaceLimit: WorkspaceLimit
   canvasFor: (canvasId: string, need: CanvasRole) => Canvas | undefined
   noCanvas: (canvasId: string) => ToolResult
   arrive: (canvasId: string, agentName?: string) => void
@@ -37,7 +40,7 @@ const NOT_DURABLE =
  *  one canvas (server/webhooks.ts has the rules). Account-wide hooks, turning
  *  a hook off and rotating its secret stay in Settings → Webhooks. */
 export function registerWebhookTools(server: McpServer, ctx: WebhookToolContext): void {
-  const { ownerId, canvasFor, noCanvas, arrive, text, err } = ctx
+  const { ownerId, workspaceLimit, canvasFor, noCanvas, arrive, text, err } = ctx
   /* never blank: the name is what tells the owner an agent, not they, added the hook */
   const agentName = z
     .string()
@@ -83,6 +86,9 @@ export function registerWebhookTools(server: McpServer, ctx: WebhookToolContext)
           url,
           events,
           agent: { canvasId: canvas_id, name: agent_name },
+          /* the key's limit goes with the hook, so it stops hearing from a canvas that leaves the
+             key's workspaces; narrowed to the ones the owner still reaches, which a hook's limit must be */
+          workspaceIds: describeWorkspaceLimit(workspaceLimit, target.userId)?.map((w) => w.id) ?? null,
         })
         captureFeature(target.userId, 'webhook_created', 'mcp', { canvas_id, events })
         return text({

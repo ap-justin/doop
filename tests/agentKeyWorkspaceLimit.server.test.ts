@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createServer, type Server as HttpServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { COMMENT_SCOPE_TOOLS } from '../server/mcp.ts'
 import { Client, startServer, type Server } from './harness.ts'
 
@@ -13,7 +15,9 @@ import { Client, startServer, type Server } from './harness.ts'
    is preloaded into it (NODE_OPTIONS --import) and answers the search tools'
    upstreams with fixed bodies, so a limited key's answer on another
    workspace's canvas is compared with a made-up id's without the live web.
-   Hosts it does not know go through to the real fetch. */
+   Webhook deliveries to 8.8.4.4 (a public address, so the URL check passes
+   without DNS) go to this test's receiver instead. Hosts it does not know go
+   through to the real fetch. */
 const STUB_UPSTREAMS = `
 const realFetch = globalThis.fetch
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -27,6 +31,8 @@ globalThis.fetch = async (input, init) => {
       return json({ photos: [{ src: { large: 'https://images.pexels.com/l.jpg', tiny: 'https://images.pexels.com/t.jpg' }, alt: 'office', photographer: 'Stub', width: 4, height: 3, avg_color: '#000000' }] })
     case 'api.onepagelove.com':
       return json({ results: { items: [{ title: 'Stub Site', slug: 'stub-site', url: 'https://stub.example', screenshot: { hero: 'https://assets.onepagelove.com/h.png' } }] } })
+    case '8.8.4.4':
+      return realFetch(process.env.TEST_HOOK_RECEIVER + url.pathname, init)
     case 'icons.duckduckgo.com':
     case 'images.pexels.com':
     case 'assets.onepagelove.com':
@@ -45,8 +51,17 @@ let stranger: Client
 let wsA: string
 let wsB: string
 let wsStranger: string
+let receiver: HttpServer
+/** Paths of the webhook deliveries the receiver has taken, in arrival order. */
+const delivered: string[] = []
 
 beforeAll(async () => {
+  receiver = createServer((req, res) => {
+    delivered.push(req.url ?? '')
+    req.resume()
+    req.on('end', () => res.end())
+  })
+  await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve))
   /* a resident allowance lets the owner leave task feedback; no model keys, so no resident run takes it */
   server = await startServer({
     RESIDENT_TASK_LIMIT: '5',
@@ -59,6 +74,7 @@ beforeAll(async () => {
     BRANDFETCH_CLIENT_ID: '',
     MCP_SEARCHES_PER_MIN: '1000',
     NODE_OPTIONS: withStubbedUpstreams(),
+    TEST_HOOK_RECEIVER: `http://127.0.0.1:${(receiver.address() as AddressInfo).port}`,
   })
   owner = await new Client(server).signUp('limit-owner@test.dev', 'Limit Owner')
   stranger = await new Client(server).signUp('limit-stranger@test.dev', 'Limit Stranger')
@@ -67,7 +83,10 @@ beforeAll(async () => {
   wsStranger = (await (await stranger.post('/api/workspaces', { name: 'Elsewhere' })).json()).id
 }, 70_000)
 
-afterAll(() => server?.stop())
+afterAll(async () => {
+  await server?.stop()
+  receiver?.close()
+})
 
 describe('minting a limited key', () => {
   it('lists the workspaces a key is limited to, and null for an unlimited one', async () => {
@@ -781,6 +800,35 @@ describe('a limited key whose owner leaves a listed workspace', () => {
     expect((await callTool(unlimited, 'get_canvas', { canvas_id: inShared.canvasId, agent_name: 'Bot' })).isError).toBe(
       false,
     )
+  })
+})
+
+describe('a webhook a limited key creates', () => {
+  it('stops hearing from its canvas once the canvas leaves the key’s workspaces', async () => {
+    const seeded = await seedCanvas(owner, 'Hooked', wsA)
+    const pageId = `${seeded.canvasId}:page1`
+    const limitedPath = `/limit-hook/limited-${seeded.canvasId}`
+    const controlPath = `/limit-hook/control-${seeded.canvasId}`
+    const hook = (secret: string, path: string) =>
+      callTool(secret, 'create_webhook', {
+        canvas_id: seeded.canvasId,
+        url: `https://8.8.4.4${path}`,
+        events: ['comment.created'],
+        agent_name: 'Bot',
+      })
+    expect((await hook(await mint({ name: 'hook-a', workspaceIds: [wsA] }), limitedPath)).isError).toBe(false)
+    /* an unlimited key's hook on the same canvas: its delivery marks when the limited one's would have landed */
+    expect((await hook(await mint({ name: 'hook-all' }), controlPath)).isError).toBe(false)
+    const count = (path: string) => delivered.filter((p) => p === path).length
+
+    await owner.post(`/api/canvases/${seeded.canvasId}/comments`, { pageId, x: 1, y: 1, text: 'inside A' })
+    await vi.waitFor(() => expect([count(limitedPath), count(controlPath)]).toEqual([1, 1]), { timeout: 10_000 })
+
+    expect((await owner.put(`/api/canvases/${seeded.canvasId}/workspace`, { workspaceId: null })).status).toBe(200)
+    await owner.post(`/api/canvases/${seeded.canvasId}/comments`, { pageId, x: 2, y: 2, text: 'now personal' })
+    await vi.waitFor(() => expect(count(controlPath)).toBe(2), { timeout: 10_000 })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(count(limitedPath)).toBe(1)
   })
 })
 
