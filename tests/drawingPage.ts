@@ -64,7 +64,75 @@ let nextId = 0
 export let patchRequests = 0
 /* the anchors sent by PATCH /api/comments/:id/anchor, in order */
 export let commentMoves: Record<string, unknown>[] = []
+/* while set, the frame save responses wait for it, as a slow network would */
+let saveGate: Promise<void> | null = null
+/* how many frame saves have reached the held gate */
+let heldCount = 0
 const errors: string[] = []
+
+/** The number of frame saves `holdSaves` has held since its last call, released ones included. */
+export const savesHeld = () => heldCount
+
+async function passSaveGate() {
+  if (!saveGate) return
+  heldCount++
+  await saveGate
+}
+
+/* while set, frame PATCHes wait for it before they are checked and applied: a request slowed on its way */
+let patchGate: Promise<void> | null = null
+let patchesHeldCount = 0
+/* what each PATCH to a frame sent, in arrival order */
+export let patchesSent: { id: string; expectedUpdatedAt: number | undefined }[] = []
+let onConflict: (() => void) | null = null
+/* whether frame PATCHes are checked against `expectedUpdatedAt` and move the version on, as the server does */
+let versioned = false
+
+/** Makes the fake API hold PATCHes to the server's version rule for the rest of the test: a stale
+ *  `expectedUpdatedAt` is a 409 with the frame, and every write moves `updatedAt` on. */
+export function enforceFrameVersions() {
+  versioned = true
+}
+
+/** The number of PATCHes `holdPatches` has held since its last call, released ones included. */
+export const patchesHeld = () => patchesHeldCount
+
+/** Holds frame PATCHes before they are applied until the returned function is called. */
+export function holdPatches(): () => void {
+  let release = () => {}
+  patchesHeldCount = 0
+  patchGate = new Promise<void>((resolve) => (release = resolve))
+  return () => {
+    release()
+    patchGate = null
+  }
+}
+
+/** Runs once, as the next 409 is about to go out: where a test lets another write land first. */
+export function afterNextConflict(fn: () => void) {
+  onConflict = fn
+}
+
+/** The write a comment makes to give an element an id: an annotation that still moves the frame's version on,
+ *  as `store.updateFrame` does for every write. Puts `data-doop-id` on the frame's first `tag` element. */
+export function stampFrame(frameId: string, elementId: string, tag = 'p') {
+  saved = saved.map((f) =>
+    f.id === frameId
+      ? { ...f, html: f.html.replace(`<${tag} `, `<${tag} data-doop-id="${elementId}" `), updatedAt: f.updatedAt + 1 }
+      : f,
+  )
+}
+
+/** Holds the answers to frame saves until the returned function is called. */
+export function holdSaves(): () => void {
+  let release = () => {}
+  heldCount = 0
+  saveGate = new Promise<void>((resolve) => (release = resolve))
+  return () => {
+    release()
+    saveGate = null
+  }
+}
 
 /* every test gets its own page (see pagePerTest) */
 async function openPage(pages: TestPages): Promise<Page> {
@@ -107,12 +175,34 @@ async function openPage(pages: TestPages): Promise<Page> {
         updatedAt: 0,
       }
       saved.push(frame)
+      await passSaveGate()
       await req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(frame) })
     } else if (path.startsWith('/api/frames/') && req.method() === 'PATCH') {
       patchRequests++
       const id = path.split('/').at(-1)
-      const frame = { ...saved.find((f) => f.id === id), ...JSON.parse(req.postData()!) }
+      const { expectedUpdatedAt, actor: _actor, ...patch } = JSON.parse(req.postData()!)
+      patchesSent.push({ id: id!, expectedUpdatedAt })
+      if (patchGate) {
+        patchesHeldCount++
+        await patchGate
+      }
+      const current = saved.find((f) => f.id === id)
+      /* the server's requireFrame: a stale version is answered 409 with the frame as it is */
+      if (versioned && current && expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) {
+        const body = JSON.stringify({
+          error: 'The frame changed while you were editing. Please try again.',
+          frame: current,
+        })
+        const conflict = onConflict
+        onConflict = null
+        conflict?.()
+        await req.respond({ status: 409, contentType: 'application/json', body })
+        return
+      }
+      /* every write moves the version on, as store.updateFrame does */
+      const frame = { ...current, ...patch, ...(versioned ? { updatedAt: (current?.updatedAt ?? 0) + 1 } : {}) }
       saved = saved.map((f) => (f.id === id ? frame : f))
+      await passSaveGate()
       await req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(frame) })
     } else if (path.endsWith('/comments') && req.method() === 'POST') {
       await req.respond({ status: 200, contentType: 'application/json', body: req.postData()! })
@@ -135,6 +225,13 @@ export function drawingPage(): void {
   beforeEach(async () => {
     page = await openPage(pages)
     saved = []
+    saveGate = null
+    heldCount = 0
+    patchGate = null
+    patchesHeldCount = 0
+    patchesSent = []
+    onConflict = null
+    versioned = false
     nextId = 0
     patchRequests = 0
     commentMoves = []

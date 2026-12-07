@@ -1,5 +1,5 @@
 import type { Frame } from '../../shared/types'
-import { api, errorMessage } from './api'
+import { ApiError, api, errorMessage } from './api'
 import { recordCreate, recordFrameAround, recordUpdates, trackSave } from './history'
 import { framedShapesDocument, saveWrappedShells, shapesInside } from './canvasGroups'
 import { currentPageCanvas } from './pages'
@@ -203,8 +203,14 @@ export function drawingDocument(drawing: Drawing, ink = DRAWING_INK): string {
 /** Read the current document when committing, so edits received during the
  *  gesture survive. Use the normal API for collaboration and tracked history.
  *  `wrap` (frames dragged out, not the click-placed one) takes in the
- *  standalone shapes the new frame encloses, where they showed. */
-export function saveDrawing(drawing: Drawing, target: DrawingTarget, options?: { wrap?: boolean }): Promise<void> {
+ *  standalone shapes the new frame encloses, where they showed. `select: false`
+ *  leaves the selection as it was once the drawing is saved. */
+export function saveDrawing(
+  drawing: Drawing,
+  target: DrawingTarget,
+  options?: { wrap?: boolean; select?: boolean },
+): Promise<void> {
+  const select = options?.select ?? true
   // Read now, not when the queue reaches this save: the ink matches the paper the person drew on.
   const ink = drawingInk(target, currentPaper(target.pageId).tone)
   const save = async () => {
@@ -226,28 +232,59 @@ export function saveDrawing(drawing: Drawing, target: DrawingTarget, options?: {
         s.pushNotice('Couldn’t add the drawing: its frame was deleted, locked, or hidden.')
         return
       }
-      const doc = new DOMParser().parseFromString(frame.html, 'text/html')
-      const dx = frame.x + at.x
-      const dy = frame.y + at.y
-      // Path points and bounds must use the same coordinate system.
-      const local = onPixelGrid({
-        ...drawing,
-        x: drawing.x - dx,
-        y: drawing.y - dy,
-        points: drawing.points?.map((p) => ({ ...p, x: p.x - dx, y: p.y - dy })),
-      })
-      const el = drawingElement(doc, local, false)
-      el.id = `doop-drawing-${crypto.randomUUID()}`
-      doc.body.append(el)
-      const html = '<!doctype html>\n' + doc.documentElement.outerHTML
-      const saved = await api.updateFrame(frame.id, { html })
+      /* the same id on every build of this drawing, so a retry can never leave it twice */
+      const drawingId = `doop-drawing-${crypto.randomUUID()}`
+      const build = (on: Frame) => {
+        const doc = new DOMParser().parseFromString(on.html, 'text/html')
+        const dx = on.x + at.x
+        const dy = on.y + at.y
+        // Path points and bounds must use the same coordinate system.
+        const local = onPixelGrid({
+          ...drawing,
+          x: drawing.x - dx,
+          y: drawing.y - dy,
+          points: drawing.points?.map((p) => ({ ...p, x: p.x - dx, y: p.y - dy })),
+        })
+        const el = drawingElement(doc, local, false)
+        el.id = drawingId
+        doc.body.append(el)
+        return '<!doctype html>\n' + doc.documentElement.outerHTML
+      }
+      /* the frame the written document was built on: undo goes back to it */
+      let base = frame
+      let html = build(base)
+      let saved: Frame
+      if (select) saved = await api.updateFrame(frame.id, { html })
+      else {
+        /* A comment press saves here while the press's own comment may be stamping an element id on this
+           frame, and a whole-document write built before the stamp would erase it. The write names the
+           version it was built on; a refusal carries the newest frame, and the text is built on that and
+           sent again, then, if that is refused too, written plainly so it is never lost to the guard. */
+        let written: Frame | undefined
+        for (let attempt = 0; !written; attempt++) {
+          try {
+            written = await api.updateFrame(base.id, { html }, attempt < 2 ? base.updatedAt : undefined)
+          } catch (err) {
+            const newest =
+              err instanceof ApiError && err.status === 409 ? (err.body.frame as Frame | undefined) : undefined
+            if (!newest || attempt >= 2) throw err
+            if (newest.locked || newest.hidden) {
+              s.pushNotice('Couldn’t add the drawing: its frame was deleted, locked, or hidden.')
+              return
+            }
+            base = newest
+            html = build(base)
+          }
+        }
+        saved = written
+      }
       if (useStore.getState().canvas?.id !== target.canvasId) return
       // Each completed drawing is its own undo step, even when drawn quickly.
-      recordUpdates([{ frameId: frame.id, before: { html: frame.html }, after: { html } }])
+      recordUpdates([{ frameId: frame.id, before: { html: base.html }, after: { html } }])
       useStore.getState().upsertFrame(saved)
-      if (useStore.getState().activePageId === target.pageId) {
+      if (select && useStore.getState().activePageId === target.pageId) {
         useStore.getState().select(frame.id)
-        useStore.getState().pickElement({ frameId: frame.id, selector: `#${el.id}` })
+        useStore.getState().pickElement({ frameId: frame.id, selector: `#${drawingId}` })
       }
     } else {
       const placed = onPixelGrid(drawing)
@@ -299,7 +336,7 @@ export function saveDrawing(drawing: Drawing, target: DrawingTarget, options?: {
       recordCreate(frame)
       store.upsertFrame(frame)
       for (const skip of skipped) store.pushNotice(skip.reason)
-      if (store.activePageId === target.pageId) store.select(frame.id)
+      if (select && store.activePageId === target.pageId) store.select(frame.id)
     }
   }
   return queueDrawingSave(save, 'Couldn’t save the drawing. Please try again.')
