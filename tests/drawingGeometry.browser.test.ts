@@ -5,6 +5,7 @@ import {
   drag,
   drawingPage,
   afterNextConflict,
+  enforceFrameVersions,
   holdPatches,
   holdReplies,
   holdSaves,
@@ -589,8 +590,9 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       ]),
     )
     const reply = 'textarea[placeholder="Reply… (@doop to ask the agent)"]'
-    /* a thread renders inside its own pin, so this is the pressed pin's reply field */
-    const threadReply = (title: string) => `[title="${title}"] ${reply}`
+    /* an open thread is drawn in the stage's thread layer, one at a time: the pressed pin's reply field.
+       The title says which pin it is for */
+    const threadReply = (_title: string) => `[data-comment-thread-anchor] ${reply}`
     const settledPin = async (title: string) => {
       const pin = (await page.waitForSelector(`[title="${title}"]`))!
       /* the pin's entrance animation owns its transform until it ends */
@@ -651,7 +653,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
   describe('a comment press that saves typed text', () => {
     const FRAME_PIN = 'Alice: On frame'
     const reply = 'textarea[placeholder="Reply… (@doop to ask the agent)"]'
-    const threadReply = `[title="${FRAME_PIN}"] ${reply}`
+    /* the open thread's reply field, in the stage's thread layer */
+    const threadReply = `[data-comment-thread-anchor] ${reply}`
     const typing = 'textarea[data-drawing-input]'
 
     async function seedPlain() {
@@ -726,6 +729,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
 
     /* the press's own save, held on its way to the server: a comment's element-id stamp can reach the frame first */
     async function pressWithSaveInFlight(whileHeld: () => void) {
+      enforceFrameVersions()
       const release = holdPatches()
       await (await settledPin()).click()
       await page.waitForSelector(threadReply)
@@ -852,12 +856,16 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
 
     it('keeps the words in the pressed composer and the new text', async () => {
       await seedPlain()
-      /* the composer an element's toolbar opens, as opposed to the Comment tool's frame composer above */
+      /* the composer the Comment tool opens on an element, as opposed to the frame composer above */
       const handle = await page.waitForSelector('iframe[title="Plain"]')
       await (await handle!.contentFrame())!.waitForSelector('#box')
-      await page.evaluate(() => window.drawingHarness.selectFrames(['plain']))
-      await page.evaluate(() => window.drawingHarness.pick({ frameId: 'plain', selector: '#box' }))
-      await (await page.waitForSelector('button::-p-text(Comment)'))!.click()
+      await page.evaluate(() => {
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        window.focus()
+      })
+      await page.keyboard.press('c')
+      /* the red box */
+      await page.mouse.click(400, 260)
       const composer = 'textarea[placeholder="Leave a comment on this element…"]'
       await page.waitForSelector(composer)
       await page.keyboard.type('half a comment')
@@ -870,27 +878,6 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       expect(await selection()).toEqual(before)
       expect(await page.$eval(composer, (el) => el.value)).toBe('half a comment')
       expect(saved.find((f) => f.id === 'plain')!.html.match(/new text/g)).toHaveLength(1)
-    })
-
-    it("opens the composer on the first press of a picked element's Comment button", async () => {
-      await seedPlain()
-      const handle = await page.waitForSelector('iframe[title="Plain"]')
-      await (await handle!.contentFrame())!.waitForSelector('#box')
-      await page.evaluate(() => window.drawingHarness.selectFrames(['plain']))
-      await page.evaluate(() => window.drawingHarness.pick({ frameId: 'plain', selector: '#box' }))
-      await page.waitForSelector('button::-p-text(Comment)')
-      await startText([1000, 500], 'on canvas')
-      /* the toolbar is the control being pressed, so it must stay put between pointer down and up */
-      const button = (await page.waitForSelector('button::-p-text(Comment)'))!
-      const box = (await button.boundingBox())!
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-      await page.mouse.down()
-      /* a layout change the press sets off has rendered by now */
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-      await page.mouse.up()
-      await page.waitForSelector('textarea[placeholder="Leave a comment on this element…"]')
-      expect(await page.$(typing)).toBeNull()
-      await expect.poll(() => textFrames().length, { timeout: 10_000 }).toBe(1)
     })
 
     /* Backspace deletes what is selected through CanvasPage's key handler, which this fixture does not

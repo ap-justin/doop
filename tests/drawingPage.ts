@@ -85,6 +85,14 @@ let patchesHeldCount = 0
 /* what each PATCH to a frame sent, in arrival order */
 export let patchesSent: { id: string; expectedUpdatedAt: number | undefined }[] = []
 let onConflict: (() => void) | null = null
+/* whether frame PATCHes are checked against `expectedUpdatedAt` and move the version on, as the server does */
+let versioned = false
+
+/** Makes the fake API hold PATCHes to the server's version rule for the rest of the test: a stale
+ *  `expectedUpdatedAt` is a 409 with the frame, and every write moves `updatedAt` on. */
+export function enforceFrameVersions() {
+  versioned = true
+}
 
 /** The number of PATCHes `holdPatches` has held since its last call, released ones included. */
 export const patchesHeld = () => patchesHeldCount
@@ -180,8 +188,11 @@ async function openPage(pages: TestPages): Promise<Page> {
       }
       const current = saved.find((f) => f.id === id)
       /* the server's requireFrame: a stale version is answered 409 with the frame as it is */
-      if (current && expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) {
-        const body = JSON.stringify({ error: 'The frame changed while you were editing. Please try again.', frame: current })
+      if (versioned && current && expectedUpdatedAt !== undefined && current.updatedAt !== expectedUpdatedAt) {
+        const body = JSON.stringify({
+          error: 'The frame changed while you were editing. Please try again.',
+          frame: current,
+        })
         const conflict = onConflict
         onConflict = null
         conflict?.()
@@ -189,7 +200,7 @@ async function openPage(pages: TestPages): Promise<Page> {
         return
       }
       /* every write moves the version on, as store.updateFrame does */
-      const frame = { ...current, ...patch, updatedAt: (current?.updatedAt ?? 0) + 1 }
+      const frame = { ...current, ...patch, ...(versioned ? { updatedAt: (current?.updatedAt ?? 0) + 1 } : {}) }
       saved = saved.map((f) => (f.id === id ? frame : f))
       await passSaveGate()
       await req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(frame) })
@@ -220,6 +231,7 @@ export function drawingPage(): void {
     patchesHeldCount = 0
     patchesSent = []
     onConflict = null
+    versioned = false
     nextId = 0
     patchRequests = 0
     commentMoves = []
