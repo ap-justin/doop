@@ -321,16 +321,14 @@ describe('an agent write that leaves a <doop-use> open (#528)', () => {
     const closed = store.getComponents(canvasId).find((component) => component.name === 'Closed')!
     const close = closed.template.lastIndexOf('</doop-use>')
     expect(close).toBeGreaterThan(-1)
-    /* the edit drops the close: checked on the template as it would stand, a dry run included */
+    /* the edit drops the close: checked on the template as it would stand */
     const dropClose = {
       component: 'Closed',
       find: closed.template.slice(close),
       replace: closed.template.slice(close + '</doop-use>'.length),
     }
-    for (const input of [{ ...dropClose, dry_run: true }, dropClose]) {
-      const updated = await runComponentTool('update_component', input, context)
-      expect(updated).toMatchObject({ ok: false, error: expect.stringContaining('closed where its parent ends') })
-    }
+    const updated = await runComponentTool('update_component', dropClose, context)
+    expect(updated).toMatchObject({ ok: false, error: expect.stringContaining('closed where its parent ends') })
 
     /* an instance override's markup expands on its own: a slot left open is refused too */
     const frame = actions.createFrame(

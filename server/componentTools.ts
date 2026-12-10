@@ -393,7 +393,7 @@ export const COMPONENT_TOOLS: ComponentTool[] = [
     name: 'update_component',
     title: 'Update a component',
     description:
-      "Change a component's main; every instance on the canvas follows in the background within moments, keeping its props and overrides, so this is how a sweeping design change is one call rather than one edit per screen. Small changes to the markup: find + replace on the template (from get_component). CSS is not searched: to change a style, pass the whole stylesheet as css. Rewrites: html (or template, the name get_component reads it back under; never both), keeping data-doop-part and data-doop-prop attributes where you can so overrides and prop values stay attached; a binding left out is carried over from the old main where the element lines up, and a prop that ends up bound to nothing is named in the result. The result reports the impact: which frames hold instances and are queued to follow (propagation), how many of them are approved (they keep their sign-off), which overrides no longer have an element to apply to. Pass dry_run=true to read that report first, which you should for a component with many instances. A changed main is one undo-able revision: restore_component_version goes back.",
+      "Change a component's main; every instance on the canvas follows in the background within moments, keeping its props and overrides, so this is how a sweeping design change is one call rather than one edit per screen. Small changes to the markup: find + replace on the template (from get_component). CSS is not searched: to change a style, pass the whole stylesheet as css. Rewrites: html (or template, the name get_component reads it back under; never both), keeping data-doop-part and data-doop-prop attributes where you can so overrides and prop values stay attached; a binding left out is carried over from the old main where the element lines up, and a prop that ends up bound to nothing is named in the result. The result reports the impact: which frames hold instances and are queued to follow (propagation), how many of them are approved (they keep their sign-off), which overrides no longer have an element to apply to. There is no dry run: to see what an edit will touch before making it, read get_component's usage_by_frame, which names every frame holding an instance and which of them are approved. A changed main is one undo-able revision: restore_component_version goes back.",
     readOnly: false,
     destructive: true,
     shape: {
@@ -419,8 +419,15 @@ export const COMPONENT_TOOLS: ComponentTool[] = [
         .string()
         .optional()
         .describe('Refuse if the description is no longer this (a new description does not move the revision)'),
+      /* this tool had a dry run once: take the flag rather than drop it, so a call meaning to
+         preview the change is refused instead of making it */
+      dry_run: z.boolean().optional().describe('Gone: there is no dry run. A call passing it is refused'),
     },
     async run(input, { canvas, actor, canRead }) {
+      if (input.dry_run !== undefined)
+        throw new ComponentError(
+          'update_component has no dry run, and this call changed nothing. The frames an edit would touch, and which of them are approved, are in get_component’s usage_by_frame; call this again without dry_run to make the change',
+        )
       if (input.html !== undefined && input.template !== undefined)
         throw new ComponentError('pass the new markup once, as html or as template, not both')
       const html = input.html ?? input.template
