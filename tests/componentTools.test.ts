@@ -452,6 +452,23 @@ describe('an agent working with components', () => {
     expect(store.getComponents(canvas.id)[0]!.template).toMatch(/btn__in-\w+ wide/)
   })
 
+  it('refuses a call that passes dry_run, rather than making the change it meant to preview', async () => {
+    const canvas = newCanvas()
+    const created = await button(canvas.id)
+    const edit = { canvas_id: canvas.id, component: 'Button', find: 'class="btn"', replace: 'class="btn big"' }
+    const rev = store.getComponents(canvas.id)[0]!.rev
+    const preview = await call('update_component', { ...edit, dry_run: true })
+    expect(preview.isError).toBe(true)
+    expect(preview.text).toContain('usage_by_frame')
+    expect(store.getComponents(canvas.id)[0]!.rev).toBe(rev)
+    expect(store.getFrame(created.main_frame_id)!.html).not.toContain('btn big')
+    /* and the same edit lands once the flag is gone */
+    const applied = await call('update_component', edit)
+    expect(applied.isError).toBe(false)
+    expect(applied.data.rev).toBe(rev + 1)
+    expect(store.getFrame(created.main_frame_id)!.html).toContain('class="btn big"')
+  })
+
   it('refuses a write over a name or description changed since it was read, which the revision does not show', async () => {
     const canvas = newCanvas()
     await button(canvas.id)
