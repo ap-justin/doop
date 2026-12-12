@@ -165,7 +165,7 @@ export async function canvasRole(userId: string | undefined, canvas: Pick<Canvas
 }
 
 /** Is a canvas of this workspace inside the limit for this person: the workspace is listed and they
- *  are still a member of it (server/workspaceLimit.ts), as the database has both. */
+ *  are still a member of it (server/workspaceLimit.ts). Both come from the caller's database read. */
 function inLimit(limit: WorkspaceLimit, person: PersonAccess | undefined, workspaceId: string | undefined): boolean {
   if (!limit) return true
   return !!workspaceId && limit.includes(workspaceId) && !!person?.workspaces.has(workspaceId)
