@@ -2172,9 +2172,11 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   limit, `[]` is refused by a CHECK). A canvas is inside a limit only when it lives in a listed
   workspace the owner still belongs to, so personal, invited and share-link canvases are outside
   every limit. Over /mcp the gate is `roleOn` in `buildMcpServer`: an out-of-limit canvas has no
-  role, so every tool answers it exactly as a made-up id. The role and the limit are read together
-  from Postgres (`canvasRoleWithin`, `limitFilter` in `server/access.ts`), so a canvas that was just
-  moved is judged by where it is now. The folder tools (`server/mcpFolders.ts`, `list_folders`) and
+  role, so every tool answers it exactly as a made-up id. For a canvas id the role and the limit
+  are read together from Postgres (`canvasRoleWithin`, `limitFilter` in `server/access.ts`), so a
+  canvas that was just moved is judged by where it is now; workspace ids named directly
+  (`create_canvas`, `create_folder`, `list_folders`) are checked against the in-memory membership.
+  The folder tools (`server/mcpFolders.ts`, and `list_folders` in `server/mcp.ts`) and
   `create_canvas`'s `folder_id` take the limit too: a workspace or folder outside it answers as an
   unknown id. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same read) such a canvas or its frame is a 404 `not_found`, and a read-and-comment key
   gets 403 `forbidden` on anything but a read; `list_canvases` lists only in-limit
