@@ -6,6 +6,7 @@ import { installKeyRelay } from './keyRelay'
 import { installWheelRelay } from './wheelRelay'
 import { installProto } from './proto'
 import { installReplay } from './replay'
+import { installImageEvents } from './serialize'
 import { installSheets } from './sheets'
 import { installText } from './text'
 
@@ -21,6 +22,7 @@ import { installText } from './text'
    of any design script. */
 
 installReplay()
+installImageEvents()
 installProto()
 installSheets()
 installBleed()

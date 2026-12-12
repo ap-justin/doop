@@ -100,6 +100,14 @@ const HANDLERS: { [Name in SharedToolName]?: SharedToolHandler<Name> } = {
       return { ok: true, data: prototypeReport(canvas) }
     },
   },
+  set_canvas_thumbnail: {
+    access: 'edit',
+    run({ frame_id }, { canvas, actor }) {
+      const saved = actions.setCanvasThumbnail(canvas.id, frameIdOrNull(frame_id), actor)
+      if (!saved) return { ok: false, error: `no frame ${frame_id} on canvas ${canvas.id}` }
+      return { ok: true, data: { ok: true, thumbnailFrameId: saved.thumbnailFrameId ?? null } }
+    },
+  },
   set_prototype_start: {
     access: 'edit',
     run({ pageId, frame_id }, { canvas, actor, userId, surface }) {
@@ -112,8 +120,8 @@ const HANDLERS: { [Name in SharedToolName]?: SharedToolHandler<Name> } = {
   },
   set_status: {
     access: 'edit',
-    run({ status }, { canvas, actor }) {
-      actions.setAgentStatus(canvas.id, actor, status)
+    async run({ status }, { canvas, actor }) {
+      await actions.setAgentStatus(canvas.id, actor, status)
       return { ok: true, data: { ok: true, status: status.trim() || null } }
     },
   },
@@ -203,12 +211,12 @@ const HANDLERS: { [Name in SharedToolName]?: SharedToolHandler<Name> } = {
   },
   resolve_comment: {
     access: 'comment',
-    run({ comment_id }, { canvas, actor }) {
+    async run({ comment_id }, { canvas, actor }) {
       const missing = { ok: false, error: `no comment with id ${comment_id} on this canvas` } as const
-      const found = actions.findComment(comment_id)
+      const found = await actions.comment(comment_id)
       if (!found || found.canvasId !== canvas.id) return missing
       const alreadyResolved = found.resolvedAt !== undefined
-      const resolved = actions.resolveComment(comment_id, actor.name)
+      const resolved = await actions.resolveComment(comment_id, actor.name)
       if (!resolved) return missing
       return {
         ok: true,

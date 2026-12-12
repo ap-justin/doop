@@ -64,6 +64,11 @@ import { type PlainMessageKey, useT } from '@/lib/i18n'
 import { useValueScrub } from '@/hooks/use-value-scrub'
 import { cn } from '@/lib/utils'
 
+/* One array for "none": a selector must answer the same reference for the same state
+ * (zustand 5 reads it through useSyncExternalStore), and a fresh `[]` each call never settles. */
+const NO_TOKENS: DesignToken[] = []
+const NO_THEMES: string[] = []
+
 /** The i18n label of each token type, in the add menu's wording. */
 export const TOKEN_TYPE_LABEL: Record<TokenType, PlainMessageKey> = {
   color: 'panels.tokensTypeColor',
@@ -119,8 +124,8 @@ const sectionBtn = 'size-5 rounded-tag text-ink-faint hover:bg-paper-deep hover:
  *  theme at a time, with the theme picker and the add button on one line. */
 export function TokensSection() {
   const canvasId = useStore((s) => s.canvas?.id)
-  const tokens = useStore((s) => s.canvas?.tokens ?? [])
-  const themes = useStore((s) => s.canvas?.tokenThemes ?? [])
+  const tokens = useStore((s) => s.canvas?.tokens ?? NO_TOKENS)
+  const themes = useStore((s) => s.canvas?.tokenThemes ?? NO_THEMES)
   const readOnly = useStore((s) => !canEditOpenCanvas(s))
   /** the open token's name, a type to create one of, or null */
   const [open, setOpen] = useState<{ name: string } | { create: TokenType } | null>(null)
@@ -401,8 +406,8 @@ function TokenModal({
   onClose: () => void
 }) {
   const token = useStore((s) => s.canvas?.tokens?.find((d) => d.name === name) ?? null)
-  const tokens = useStore((s) => s.canvas?.tokens ?? [])
-  const themes = useStore((s) => s.canvas?.tokenThemes ?? [])
+  const tokens = useStore((s) => s.canvas?.tokens ?? NO_TOKENS)
+  const themes = useStore((s) => s.canvas?.tokenThemes ?? NO_THEMES)
   const readOnly = useStore((s) => !canEditOpenCanvas(s))
   const creating = name === null
   /** the token as the modal opened: the draft is diffed against this, not the

@@ -8,15 +8,19 @@ import {
   overlaySettings,
   type Interaction,
   type OverlaySettings,
+  type SideButtonStep,
   type ProtoTransition,
 } from '../../shared/prototype'
 import { canCommentOpenCanvas, useStore } from '../lib/store'
+import { isDesktopShell } from '../lib/shell'
+import { takeSideButtons } from '../lib/sideButtons'
+import { pressedKey } from '../lib/keys'
 import { frameHtmlReady } from '../lib/pages'
 import { showFrames } from '../lib/ws'
 import { posthog } from '../lib/posthog'
 import { FRAME_BOOTSTRAP } from '../lib/frameRuntime'
 import { askFrameWindow, onFrameMessage, postToFrame } from '../lib/frameBridge'
-import type { FrameMessage } from '../frame-runtime/protocol'
+import type { FrameMessage, RuntimePortMessage } from '../frame-runtime/protocol'
 import {
   fitScale,
   historyStep,
@@ -30,6 +34,7 @@ import {
   sanitizeInteraction,
   sanitizeRect,
   saveProtoScaling,
+  sideButtonMove,
   screenLayout,
   transitionFrames,
   type PagerPlace,
@@ -131,7 +136,13 @@ export function PrototypePlayer({
 
   const seq = useRef(0)
   const nextKey = () => ++seq.current
-  const [stack, setStackState] = useState<Entry[]>(() => [entryFor(startFrameId, 0)])
+  const [stack, setStackState] = useState<Entry[]>(() => {
+    /* a reload of the full page opens on an entry the player wrote: it keeps
+       its depth, which says how many screens the history holds behind it */
+    const opened = syncUrl ? readProtoHistory(history.state) : null
+    const depth = opened?.frameId === startFrameId ? opened.depth : 0
+    return [entryFor(startFrameId, 0, 'instant', 0, depth)]
+  })
   const [overlays, setOverlaysState] = useState<Entry[]>([])
   const [move, setMoveState] = useState<Move | null>(null)
   const [readyOverlays, setReadyOverlays] = useState<ReadonlySet<number>>(() => new Set())
@@ -271,6 +282,25 @@ export function PrototypePlayer({
     setOverlays([])
     setStack([...current.slice(0, -2), to])
     setMove({ from, to, transition: from.transition, duration: from.duration, back: true, ready: false })
+  }
+
+  /* A mouse's Back and Forward buttons step the prototype, never the app
+     around it: presenting over the editor, the browser's history is the
+     pages opened before (in the desktop app, the last tab). Back closes an
+     overlay, else goes one screen back; Forward only has somewhere to go on
+     the full page, whose screens are history entries. Only there, in a
+     browser, does Back on the first screen leave, as its Back button does
+     (sideButtonMove has the rule). */
+  function sideStep(direction: SideButtonStep) {
+    const step = sideButtonMove(direction, {
+      depth: stackRef.current.at(-1)?.depth ?? 0,
+      overlay: overlaysRef.current.length > 0,
+      history: syncUrl,
+      shell: isDesktopShell(),
+    })
+    if (step === 'back') back()
+    else if (step === 'history-back') history.back()
+    else if (step === 'history-forward') history.forward()
   }
 
   /* swap: the new overlay takes the top one's place (or opens, with none
@@ -436,9 +466,9 @@ export function PrototypePlayer({
   }
 
   /* the latest handlers for the listeners below, which subscribe once */
-  const handlers = useRef({ escape, back, jumpTo, release, topWindow, commentKey })
+  const handlers = useRef({ escape, back, jumpTo, release, topWindow, commentKey, sideStep })
   useLayoutEffect(() => {
-    handlers.current = { escape, back, jumpTo, release, topWindow, commentKey }
+    handlers.current = { escape, back, jumpTo, release, topWindow, commentKey, sideStep }
   })
 
   useEffect(() => {
@@ -457,15 +487,19 @@ export function PrototypePlayer({
       if (e.key === 'Escape') return handlers.current.escape()
       if (e.repeat || e.metaKey || e.ctrlKey) return
       const win = handlers.current.topWindow()
-      if (e.key.toLowerCase() === 'c' && !e.altKey && !e.shiftKey && handlers.current.commentKey(win)) return
+      if (pressedKey(e) === 'c' && !e.altKey && !e.shiftKey && handlers.current.commentKey(win)) return
       postToFrame(win, { type: 'doop:proto-key', key: e.key })
     }
     const onUp = () => handlers.current.release()
+    /* the side buttons over the player's own bar and letterbox; over a screen
+       its runtime hears them and sends doop:proto-step */
+    const releaseSideButtons = takeSideButtons((direction) => handlers.current.sideStep(direction))
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerup', onUp)
     return () => {
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerup', onUp)
+      releaseSideButtons()
     }
   }, [])
   useEffect(() => {
@@ -526,6 +560,7 @@ export function PrototypePlayer({
   const baseFrame = frameById(current.frameId)
   const stage = viewport ?? { w: 0, h: 0 }
   const baseScale = baseFrame ? screenLayout(baseFrame, stage, scaling).scale : 1
+  // oxlint-disable-next-line react/refs -- baseGeometry reads stackRef, which setStack writes together with the state
   const baseBox = baseGeometry()?.box ?? { left: 0, top: 0, width: stage.w, height: stage.h }
   /* an overlay against an edge sits on the part of the screen in view */
   const visibleBase: StageBox = {
@@ -545,21 +580,36 @@ export function PrototypePlayer({
   const screenProps = (entry: Entry) => ({
     entry,
     frame: frameById(entry.frameId),
+    /* only the screen that takes input now: a screen's switch can run a turn
+       after the render that asked for it, and a step taken in between
+       (the pager, pressed as the last screen appeared) left its hand-off to
+       the screen it was leaving, which is switched off before it can focus */
     takeFocus: () => {
-      const handoff = focusHandoff.current
+      if (!focusHandoff.current || topEntry()?.key !== entry.key) return false
       focusHandoff.current = false
-      return handoff
+      return true
     },
     register: (key: number, win: Window | null) => {
       if (win) windows.current.set(key, win)
       else windows.current.delete(key)
     },
+    /* a side button let go over a screen, the covered ones included: a press
+       that began before a step can come up on the screen it left */
+    onSideButton: sideStep,
     onMessage: (data: FrameMessage) => {
       /* a covered screen is switched off, but an action it sent before the
          switch reached it must not act over the screen on top */
       if (data.type === 'doop:proto-action') {
         if (topEntry()?.key === entry.key) run(data.interaction, !!data.press, data.rect, entry.key)
       } else if (data.type === 'doop:proto-release') release()
+      /* a wheel the screen had no use for scrolls the screen itself, where it
+         is larger than the player: a gesture that began on the screen's own
+         document never reaches this scroller by itself */
+      else if (data.type === 'doop:proto-wheel') {
+        const { deltaX, deltaY } = data
+        if (Number.isFinite(deltaX) && Number.isFinite(deltaY))
+          wrappers.current.get(entry.key)?.scrollBy(deltaX, deltaY)
+      }
       /* Escape with the focus in a screen: the same overlay-first path as a
          key pressed on the player itself */
       else if (data.type === 'doop:esc') escape()
@@ -999,6 +1049,7 @@ function ProtoScreen({
   register,
   onReady,
   onMessage,
+  onSideButton,
   commenting,
 }: {
   entry: Entry
@@ -1011,6 +1062,8 @@ function ProtoScreen({
   register: (key: number, win: Window | null) => void
   onReady: (key: number) => void
   onMessage: (data: FrameMessage) => void
+  /** a mouse's Back or Forward button let go over this screen */
+  onSideButton: (direction: SideButtonStep) => void
   /** the top screen while the viewer comments: clicks pin comments */
   commenting: boolean
 }) {
@@ -1019,10 +1072,10 @@ function ProtoScreen({
   /* each document the runtime has shown: comment pins are located again */
   const [rendered, setRendered] = useState(0)
   const [shown, setShown] = useState(false)
-  const latest = useRef({ onReady, onMessage, register, takeFocus })
+  const latest = useRef({ onReady, onMessage, onSideButton, register, takeFocus })
   const t = useT()
   useLayoutEffect(() => {
-    latest.current = { onReady, onMessage, register, takeFocus }
+    latest.current = { onReady, onMessage, onSideButton, register, takeFocus }
   })
 
   /* the `doop:proto` switch this screen is waiting on, when its reply is
@@ -1031,11 +1084,28 @@ function ProtoScreen({
   useEffect(() => {
     const key = entry.key
     let first = true
+    /* The runtime's private line (frame-runtime/channel.ts), for what the
+       player acts on beyond the prototype: a side button can move the page's
+       history. Handed over once, on the first ready signal, which arrives
+       before the design's HTML: a later one could be a design script's,
+       asking for a port of its own. */
+    let port: MessagePort | null = null
+    function onPortMessage(ev: MessageEvent) {
+      const relay = ev.data as RuntimePortMessage | undefined
+      if (relay?.event !== 'side-button') return
+      if (relay.direction === 'back' || relay.direction === 'forward') latest.current.onSideButton(relay.direction)
+    }
     const screenWindow = () => iframeRef.current?.contentWindow
     const unsubscribe = onFrameMessage(screenWindow, (data) => {
       const win = screenWindow()
       if (!win) return
       if (data.type === 'doop:frame-ready') {
+        if (!port) {
+          const channel = new MessageChannel()
+          channel.port1.onmessage = onPortMessage
+          port = channel.port1
+          postToFrame(win, { type: 'doop:runtime-port' }, [channel.port2])
+        }
         latest.current.register(key, win)
         setBooted(true)
       } else if (data.type === 'doop:html-result') {
@@ -1053,6 +1123,7 @@ function ProtoScreen({
     })
     return () => {
       unsubscribe()
+      port?.close()
       latest.current.register(key, null)
     }
   }, [entry.key])
@@ -1081,7 +1152,8 @@ function ProtoScreen({
        as a message, and a key pressed into a focused screen whose runtime
        had not yet heard it was dropped. */
     const focused = document.activeElement
-    const takesFocus = interactive && ((screenHasFocus() && focused !== iframe) || latest.current.takeFocus())
+    const handed = interactive && latest.current.takeFocus()
+    const takesFocus = interactive && (handed || (screenHasFocus() && focused !== iframe))
     focusOnSwitch.current = takesFocus ? reqId : null
     postToFrame(iframe.contentWindow, { type: 'doop:proto', on: interactive, reqId })
   }, [shown, interactive])

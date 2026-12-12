@@ -129,7 +129,7 @@ async function acceptCanvasInvite(invite: CanvasInviteRef, userId: string): Prom
     await tx.delete(t.canvasInvites).where(eq(t.canvasInvites.id, invite.id))
   })
   /* the row is committed; this brings memory up to date (its own insert is a no-op) */
-  store.addMember(canvas.id, userId, invite.invitedBy)
+  await store.addMember(canvas.id, userId, invite.invitedBy)
   notifyUsers([userId], { type: 'canvases' })
 }
 
@@ -322,7 +322,7 @@ inviteLinksRouter.post('/:token/accept', async (req, res) => {
     /* with a mailer the user-create hook leaves the default workspace to
        verification, which this route did itself; joined after the invite so
        the invite's role stands when it is to the default workspace */
-    if (mailerConfigured) joinDefaultWorkspace(created.id, defaultWorkspaceId())
+    if (mailerConfigured) await joinDefaultWorkspace(created.id, defaultWorkspaceId())
     for (const cookie of signedIn.headers.getSetCookie()) res.append('Set-Cookie', cookie)
     res.json({ landing: found.landing })
   } catch (err) {

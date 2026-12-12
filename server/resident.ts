@@ -51,9 +51,9 @@ import {
   PROTOTYPES,
   SYSTEM_FIRST,
 } from './guide.ts'
-import { zodToJsonSchema } from 'zod-to-json-schema'
-import { TOOL_SHAPES, type SharedToolName } from './agentToolShapes.ts'
+import { TOOL_SHAPES, type SharedToolName, type ToolShape } from './agentToolShapes.ts'
 import { z } from 'zod'
+import { plainWording } from './zodWording.ts'
 import {
   catalog,
   compactFrameHtml,
@@ -89,9 +89,8 @@ import {
   libraryFeatureEvent,
   runComponentTool,
 } from './componentTools.ts'
-import { canvasRole } from './access.ts'
+import { canApproveCanvas, canvasRole, canvasesFor } from './access.ts'
 import { roleAllows } from '../shared/canvasRole.ts'
-import { canvasesFor } from './workspaces.ts'
 import {
   PreviewQueryError,
   previewCombinations,
@@ -210,13 +209,15 @@ async function sweep(canvasId: string) {
      model turn takes (store.evictIdle) */
   let release = () => {}
   try {
-    /* only a canvas with work is loaded: wake() sweeps every canvas a person
-       can edit, and loading them all would undo the per-canvas load */
-    if (!actions.pendingWorkAgents(canvasId).length) return
+    /* only a canvas with work is loaded (wake() asks the table which canvases have work before it
+       sweeps them). Its comments are read when one of them asks an agent for work; its tasks are
+       read by asking */
+    await actions.loadAgentComments(canvasId)
+    if (!(await actions.pendingWorkAgents(canvasId)).length) return
     await store.load(canvasId)
     release = store.hold(canvasId)
     for (let i = 0; i < MAX_SWEEP_RUNS; i++) {
-      const next = actions.pendingWorkAgents(canvasId).find((name) => !idle.has(name))
+      const next = (await actions.pendingWorkAgents(canvasId)).find((name) => !idle.has(name))
       if (!next) break
       const outcome = await runAgent(canvasId, next, stalled)
       if (outcome === 'idle') {
@@ -571,7 +572,7 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
   /* the default agent is never switched off, but the built-in one stands in
      should a team's roster lack it */
   const role = roleByAgentName(agentName, roster) ?? roleById(DEFAULT_ROLE_ID, roster) ?? AGENT_ROLES[0]!
-  const work = actions.nextWork(canvasId, role.name, stalled)
+  const work = await actions.nextWork(canvasId, role.name, stalled)
   if (work === undefined) return 'idle'
   const { payer, runner, key } = work
   /* the run claims only work that agrees on the connection: a card sent to
@@ -593,21 +594,21 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
   if (!model.userId && RESIDENT_TASK_LIMIT <= 0) {
     const reason =
       'The Doop Agent needs a connected account — connect your ChatGPT subscription or an OpenAI, OpenRouter, Gemini, DeepSeek, Kimi or Claude API key in Settings, then retry.'
-    for (const f of actions.takeResidentFeedbackFor(canvasId, role.name, payer, runnerFilter))
-      actions.failTaskFeedback(f.id, reason)
+    for (const f of await actions.takeResidentFeedbackFor(canvasId, role.name, payer, runnerFilter))
+      await actions.failTaskFeedback(canvasId, f.id, reason)
     for (const c of actions.takeAgentCommentsFor(canvasId, role.name, payer, runnerFilter))
       actions.failComment(c.id, reason)
-    for (const c of actions.takeQueuedCardsFor(canvasId, role.name, payer, runnerFilter))
-      actions.failCard(canvasId, c.id, reason)
+    for (const c of await actions.takeQueuedCardsFor(canvasId, role.name, payer, runnerFilter))
+      await actions.failCard(canvasId, c.id, reason)
     stalled.add(key)
     return 'no-model'
   }
   /* claim this agent's open work — the UI flips to "picked up" instantly.
      Claiming happens before the try so an agent with nothing to do never
      shows up in presence. */
-  const claimed = actions.takeResidentFeedbackFor(canvasId, role.name, payer, runnerFilter)
+  const claimed = await actions.takeResidentFeedbackFor(canvasId, role.name, payer, runnerFilter)
   const comments = actions.takeAgentCommentsFor(canvasId, role.name, payer, runnerFilter)
-  const allCards = actions.takeQueuedCardsFor(canvasId, role.name, payer, runnerFilter)
+  const allCards = await actions.takeQueuedCardsFor(canvasId, role.name, payer, runnerFilter)
   if (claimed.length === 0 && comments.length === 0 && allCards.length === 0) {
     /* nothing actually claimable for this payer — do not re-pick them */
     stalled.add(key)
@@ -638,11 +639,11 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
          failure outside any card, so none stays claimed forever */
       console.error('[resident] repo cards errored', err)
       for (const c of repoCards)
-        actions.failCard(canvasId, c.id, 'Doop hit a snag before finishing. Retry when you are ready.')
+        await actions.failCard(canvasId, c.id, 'Doop hit a snag before finishing. Retry when you are ready.')
     }
     if (claimed.length === 0 && comments.length === 0 && cards.length === 0) {
       clearInterval(heartbeat)
-      actions.setAgentStatus(canvasId, actor, '')
+      await actions.setAgentStatus(canvasId, actor, '')
       return 'ran'
     }
   }
@@ -650,14 +651,14 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
   const checks = stopChecks.get(canvasId) ?? new Set()
   stopChecks.set(canvasId, checks.add(stopCheck))
   try {
-    const tasks = actions.getTasks(canvasId)
+    const tasks = await actions.tasks(canvasId)
     const items: FeedbackItem[] = claimed.map((f) => ({
       from: f.from,
       text: f.text,
       about: tasks.find((t) => t.id === f.taskId)?.status ?? 'a task on this canvas',
     }))
 
-    actions.setAgentStatus(
+    await actions.setAgentStatus(
       canvasId,
       actor,
       items.length + comments.length > 0 ? 'Reading feedback…' : 'Picking up a card…',
@@ -986,6 +987,8 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
           /* the status showing when the connection dropped, so a recovered
              run picks its narration back up instead of staying "reconnecting" */
           let interruptedStatus: string | undefined
+          /* the retries' status lines, in the order they happen */
+          let retried = Promise.resolve()
           markChecksSeen(runState)
           const res = await retryModelTurn(
             () =>
@@ -1009,19 +1012,26 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
             {
               isCanceled: canceled,
               onRetry: (attempt) => {
-                interruptedStatus ??= currentStatus(canvasId, actor)
                 console.warn(
                   `[resident] model connection interrupted canvas=${canvasId} turn=${turn + 1} retry=${attempt}`,
                 )
-                actions.setAgentStatus(canvasId, actor, `Model connection interrupted — reconnecting (${attempt}/2)…`)
+                retried = retried.then(async () => {
+                  interruptedStatus ??= await currentStatus(canvasId, actor)
+                  await actions.setAgentStatus(
+                    canvasId,
+                    actor,
+                    `Model connection interrupted — reconnecting (${attempt}/2)…`,
+                  )
+                })
               },
             },
           )
-          if (interruptedStatus !== undefined) actions.setAgentStatus(canvasId, actor, interruptedStatus)
+          await retried
+          if (interruptedStatus !== undefined) await actions.setAgentStatus(canvasId, actor, interruptedStatus)
 
           if (canceled()) return 'ran'
           if (res.stop_reason === 'refusal') {
-            actions.setAgentStatus(canvasId, actor, "Couldn't address that feedback", { failed: true })
+            await actions.setAgentStatus(canvasId, actor, "Couldn't address that feedback", { failed: true })
             refused = true
             break
           }
@@ -1148,7 +1158,7 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
          account (its billing, its limits), not one they can act on */
       if (model.userId && err instanceof Error && connectionErrors.has(err)) crashDetail = err.message
       console.error('[resident] run errored', err)
-      actions.setAgentStatus(
+      await actions.setAgentStatus(
         canvasId,
         actor,
         accountError ??
@@ -1181,16 +1191,18 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
       uncheckedChanges(runState, canvasId, { seen: true }).length === 0
     if (cappedDone) finished = true
     const exhausted = capped && !cappedDone
-    if (exhausted) actions.setAgentStatus(canvasId, actor, 'Hit its limit — waiting for a retry', { failed: true })
+    if (exhausted)
+      await actions.setAgentStatus(canvasId, actor, 'Hit its limit — waiting for a retry', { failed: true })
     const noMutation = finished && requireMutation && !deliveredWork(runState) && !blockedWebsiteAccess
     const unverifiedMutation =
       finished && !blockedWebsiteAccess && cards.length > 0 && uncheckedChanges(runState, canvasId).length > 0
     if (blockedWebsiteAccess && !staleAccount) {
-      actions.setAgentStatus(canvasId, actor, 'Website blocked — needs screenshots', { failed: true })
+      await actions.setAgentStatus(canvasId, actor, 'Website blocked — needs screenshots', { failed: true })
     }
-    if (noMutation) actions.setAgentStatus(canvasId, actor, 'Nothing changed — waiting for a retry', { failed: true })
+    if (noMutation)
+      await actions.setAgentStatus(canvasId, actor, 'Nothing changed — waiting for a retry', { failed: true })
     if (unverifiedMutation)
-      actions.setAgentStatus(canvasId, actor, 'Change not verified — waiting for a retry', { failed: true })
+      await actions.setAgentStatus(canvasId, actor, 'Change not verified — waiting for a retry', { failed: true })
     console.log(
       `[resident] run end canvas=${canvasId} agent=${role.name} turns=${turnsUsed} finished=${finished} capped=${capped} refused=${refused} crashed=${crashed} mutations=${runState.mutatedFrames.size} sources=${runState.sourceFrames.size} deliverables=${deliverableFrames.length} tokenWrites=${runState.tokenWrites} arrangeWrites=${runState.arrangeWrites} componentWrites=${runState.componentWrites} verified=${runState.verifiedFrames.size}`,
     )
@@ -1201,7 +1213,7 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
       const last = messages[messages.length - 1]
       if (cappedDone || (last?.role === 'assistant' && Array.isArray(last.content))) {
         summary =
-          !cappedDone && last && Array.isArray(last.content)
+          !cappedDone && last?.role === 'assistant' && Array.isArray(last.content)
             ? last.content
                 .filter((b): b is Anthropic.TextBlock => b.type === 'text')
                 .map((b) => b.text)
@@ -1210,7 +1222,7 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
         console.log(`[resident] summary canvas=${canvasId} ${summary.replace(/\s+/g, ' ').trim().slice(0, 500)}`)
         actions.agentSummary(canvasId, actor, summary)
         /* the agent's answer in the Agents tab's chat, beside the prompt */
-        actions.recordWorkReply(
+        await actions.recordWorkReply(
           canvasId,
           { cardIds: cards.map((c) => c.id), feedbackIds: claimed.map((f) => f.id) },
           summary,
@@ -1219,10 +1231,10 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
     }
     if (canceled()) return 'ran'
     if (finished && !blockedWebsiteAccess && !noMutation && !unverifiedMutation) {
-      for (const f of claimed) actions.completeTaskFeedback(f.id)
-      settleComments(canvasId, comments, actor, { ok: true, summary }, runState)
+      for (const f of claimed) await actions.completeTaskFeedback(canvasId, f.id)
+      await settleComments(canvasId, comments, actor, { ok: true, summary }, runState)
       /* a card moves to the next agent in its pipeline, or finishes here */
-      for (const c of cards) actions.advanceCard(canvasId, c.id, actor)
+      for (const c of cards) await actions.advanceCard(canvasId, c.id, actor)
     } else {
       let reason: string
       if (staleAccount) {
@@ -1248,10 +1260,10 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
       } else {
         reason = `${role.name} changed a frame but could not verify it. Retry when you are ready.`
       }
-      for (const f of claimed) actions.failTaskFeedback(f.id, reason)
-      settleComments(canvasId, comments, actor, { ok: false, reason }, runState)
+      for (const f of claimed) await actions.failTaskFeedback(canvasId, f.id, reason)
+      await settleComments(canvasId, comments, actor, { ok: false, reason }, runState)
       for (const c of cards) {
-        actions.failCard(canvasId, c.id, reason)
+        await actions.failCard(canvasId, c.id, reason)
       }
     }
   } finally {
@@ -1259,7 +1271,7 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
     if (checks.size === 0) stopChecks.delete(canvasId)
     clearInterval(heartbeat)
     /* clear the status — this completes the agent's task in the panel */
-    actions.setAgentStatus(canvasId, actor, '')
+    await actions.setAgentStatus(canvasId, actor, '')
   }
   return 'ran'
 }
@@ -1271,7 +1283,7 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
  * the agent would otherwise be commanding itself (or a colleague) through
  * its own reply. `awaiting` marks the thread as waiting on the person.
  */
-export function replyInThread(
+export async function replyInThread(
   canvasId: string,
   commentId: string,
   text: string,
@@ -1280,15 +1292,15 @@ export function replyInThread(
   awaiting = false,
   /** the people it may tag (server/canvasPeople.ts commentPeople) */
   people: readonly Mentionable[] = [],
-): { ok: true; reply: ElementComment } | { ok: false; error: string } {
+): Promise<{ ok: true; reply: ElementComment } | { ok: false; error: string }> {
   /* agents' @mentions become plain names; people's stay, and are emailed */
   const clean = withoutAgentMentions(text, actions.canvasRoster(canvasId), people).trim()
   if (!clean) return { ok: false, error: 'empty reply' }
-  const found = actions.findComment(commentId)
+  const found = await actions.comment(commentId)
   if (!found || found.canvasId !== canvasId) return { ok: false, error: 'no such comment on this canvas' }
-  const open = actions.openThread(commentId)
+  const open = await actions.openThread(commentId)
   if (!open) return { ok: false, error: 'thread resolved, or its frame is gone' }
-  const reply = actions.replyToComment(
+  const reply = await actions.replyToComment(
     commentId,
     clean,
     actor.name,
@@ -1312,7 +1324,7 @@ export type CommentOutcome = { ok: true; summary: string } | { ok: false; reason
  * comment failed for a retry. A thread the agent is waiting on an answer in
  * is handed back to the person instead, open and unclaimed.
  */
-export function settleComments(
+export async function settleComments(
   canvasId: string,
   comments: ElementComment[],
   actor: Actor,
@@ -1330,17 +1342,17 @@ export function settleComments(
     const answered = outcome.ok && runState.repliedThreads.has(rootId)
     if (words && !answered && !told.has(rootId)) {
       told.add(rootId)
-      const posted = replyInThread(canvasId, c.id, words, actor, runState)
+      const posted = await replyInThread(canvasId, c.id, words, actor, runState)
       if (!posted.ok) console.warn(`[resident] could not reply in thread ${rootId}: ${posted.error}`)
     }
-    if (outcome.ok) actions.resolveComment(c.id, actor.name)
+    if (outcome.ok) await actions.resolveComment(c.id, actor.name)
     else actions.failComment(c.id, outcome.reason)
   }
 }
 
 /** What the agent's panel entry currently says, or '' when nothing is open. */
-function currentStatus(canvasId: string, actor: Actor): string {
-  return actions.getTasks(canvasId).find((t) => isAgentsTask(t, actor) && !t.endedAt && !t.queuedBy)?.status ?? ''
+async function currentStatus(canvasId: string, actor: Actor): Promise<string> {
+  return (await actions.tasks(canvasId)).find((t) => isAgentsTask(t, actor) && !t.endedAt && !t.queuedBy)?.status ?? ''
 }
 
 interface ResidentSchemaOptions<Key extends string> {
@@ -1351,7 +1363,7 @@ interface ResidentSchemaOptions<Key extends string> {
   /** parameters only an MCP agent can use (a file on its own machine) */
   omit?: Key[]
   /** parameters only a run has */
-  extend?: z.ZodRawShape
+  extend?: ToolShape
 }
 
 /**
@@ -1359,25 +1371,27 @@ interface ResidentSchemaOptions<Key extends string> {
  * componentTools.ts), with the run's own options. Its model is shown them (`jsonSchemaOf`) and its calls are
  * checked against them (`checkedInput`), so the two surfaces cannot drift apart.
  */
-function residentParameters<Shape extends z.ZodRawShape>(
+function residentParameters<Shape extends ToolShape>(
   shape: Shape,
   options: ResidentSchemaOptions<keyof Shape & string> = {},
-): z.AnyZodObject {
+): z.ZodObject {
   const { describe = {}, required = [], omit = [], extend = {} } = options
   const wording: Partial<Record<string, string>> = describe
-  const fields: z.ZodRawShape = {}
-  for (const [key, field] of Object.entries(shape)) {
+  const fields: ToolShape = {}
+  for (const [key, field] of Object.entries<z.ZodType>(shape)) {
     if ((omit as string[]).includes(key)) continue
-    const kept = (required as string[]).includes(key) && field instanceof z.ZodOptional ? field.unwrap() : field
+    const inner = field instanceof z.ZodOptional ? field.unwrap() : undefined
+    const kept = (required as string[]).includes(key) && inner instanceof z.ZodType ? inner : field
     const description = wording[key] ?? field.description
     fields[key] = description ? kept.describe(description) : kept
   }
   return z.object({ ...fields, ...extend })
 }
 
-/** Parameters as the model reads them: JSON Schema, converted with the options the MCP SDK converts with. */
-function jsonSchemaOf(parameters: z.AnyZodObject): Anthropic.Tool['input_schema'] {
-  return zodToJsonSchema(parameters, { strictUnions: true, pipeStrategy: 'input' }) as Anthropic.Tool['input_schema']
+/** Parameters as the model reads them: JSON Schema, converted with the options the MCP SDK converts with
+ *  (`toJsonSchemaCompat` there: zod's own converter, draft 7, the input side of a transform). */
+function jsonSchemaOf(parameters: z.ZodObject): Anthropic.Tool['input_schema'] {
+  return z.toJSONSchema(parameters, { target: 'draft-7', io: 'input' }) as Anthropic.Tool['input_schema']
 }
 
 /** canvas_id on the reads that may look past the run's canvas (READS_ELSEWHERE): MCP names a canvas on every call,
@@ -1477,11 +1491,12 @@ const SHARED_PARAMETERS = {
     describe: { expectedPages: 'The ordered pages as you last saw them' },
   }),
   get_prototype: residentParameters(TOOL_SHAPES.get_prototype),
+  set_canvas_thumbnail: residentParameters(TOOL_SHAPES.set_canvas_thumbnail),
   set_prototype_start: residentParameters(TOOL_SHAPES.set_prototype_start, {
     describe: { pageId: "The page; defaults to the start frame's page (the first page when clearing)" },
   }),
   export_layer: residentParameters(TOOL_SHAPES.export_layer),
-} satisfies Record<SharedToolName, z.AnyZodObject>
+} satisfies Record<SharedToolName, z.ZodObject>
 
 /* screenshot_component is the Doop Agent's preview of get_component_preview, which has no shared shape */
 const SCREENSHOT_COMPONENT_PARAMETERS = residentParameters({ component: z.string(), props: previewProps })
@@ -1738,6 +1753,12 @@ const TOOLS: Anthropic.Tool[] = [
     input_schema: jsonSchemaOf(SHARED_PARAMETERS.set_prototype_start),
   },
   {
+    name: 'set_canvas_thumbnail',
+    description:
+      'Pick the frame people see for this canvas on their dashboards and in search ("Set as thumbnail"): the strongest direction, the finished cover. Pass null as frame_id to go back to the default, the first frame of the first page.',
+    input_schema: jsonSchemaOf(SHARED_PARAMETERS.set_canvas_thumbnail),
+  },
+  {
     name: 'screenshot_frame',
     description:
       'Render a frame and SEE it as an image. Call this after every visual change to verify the feedback is actually addressed. It also shows a frame on another canvas the person you work for can view (get_canvas with its canvas_id lists them).',
@@ -1771,13 +1792,21 @@ TOOLS.push({
 
 /** What a call is checked against, by tool, keeping the parameters it does not list (a tool's old spellings, below)
  *  for its handler. The resident-only tools with a hand-written schema have none. */
-const TOOL_PARAMETERS = new Map<string, z.AnyZodObject>(
+const TOOL_PARAMETERS = new Map<string, z.ZodObject>(
   [
     ...Object.entries(SHARED_PARAMETERS),
     ...COMPONENT_TOOLS.map((tool) => [tool.name, residentParameters(tool.shape)] as const),
     ['screenshot_component', SCREENSHOT_COMPONENT_PARAMETERS] as const,
-  ].map(([name, parameters]) => [name, parameters.passthrough()]),
+  ].map(([name, parameters]) => [name, parameters.loose()]),
 )
+
+/** A value of the wrong type is said once: zod still checks its bounds (a list where text was due is also "too
+ *  short"), which says nothing more to the model that sent it. */
+function withoutBoundsOfWrongTypes(issues: z.core.$ZodIssue[]): z.core.$ZodIssue[] {
+  const at = (issue: z.core.$ZodIssue) => JSON.stringify(issue.path)
+  const wrongTypes = new Set(issues.filter((issue) => issue.code === 'invalid_type').map(at))
+  return issues.filter((issue) => issue.code === 'invalid_type' || !wrongTypes.has(at(issue)))
+}
 
 /** A tool's parameter names before it took MCP's: a model copying an earlier call keeps working. */
 const OLD_SPELLINGS: Partial<Record<string, Record<string, string>>> = {
@@ -1799,25 +1828,27 @@ function checkedInput(name: string, input: unknown): { ok: true; input: unknown 
       given[current] = given[old]
       delete given[old]
     }
-  const shape: z.ZodRawShape = parameters.shape
+  const shape: Partial<ToolShape> = parameters.shape
   for (const [key, value] of Object.entries(given)) {
     const field = shape[key]
     if (value === null && field?.isOptional() && !field.isNullable()) delete given[key]
   }
-  const checked = parameters.safeParse(given)
+  const checked = parameters.safeParse(given, { error: plainWording })
   if (checked.success) return { ok: true, input: checked.data }
-  const issues = checked.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`)
+  const issues = withoutBoundsOfWrongTypes(checked.error.issues).map(
+    (issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`,
+  )
   return { ok: false, error: `Invalid arguments for ${name}: ${issues.join('; ')}` }
 }
 
-function canReadCanvas(userId: string, canvasId: string): boolean {
+async function canReadCanvas(userId: string, canvasId: string): Promise<boolean> {
   const other = store.getCanvas(canvasId)
-  return !!other && roleAllows(canvasRole(userId, other), 'view')
+  return !!other && roleAllows(await canvasRole(userId, other), 'view')
 }
 
-function canEditCanvas(userId: string, canvasId: string): boolean {
+async function canEditCanvas(userId: string, canvasId: string): Promise<boolean> {
   const other = store.getCanvas(canvasId)
-  return !!other && roleAllows(canvasRole(userId, other), 'edit')
+  return !!other && roleAllows(await canvasRole(userId, other), 'edit')
 }
 
 /** Whose access a run reads other canvases with: the person who asked, else the account the run is billed to (an
@@ -1973,7 +2004,7 @@ export async function execTool(
   /* a read of another canvas goes only where the person the run works for can look */
   const elsewhere = checked.ok ? canvasReadElsewhere(block.name, block.input, canvasId) : undefined
   const reader = readerOf(runState)
-  const outOfReach = !!elsewhere && !(reader && canReadCanvas(reader, elsewhere))
+  const outOfReach = !!elsewhere && !(reader && (await canReadCanvas(reader, elsewhere)))
   /* one tool call is one operation, as over MCP: a work budget of its own (server/workBudget.ts) */
   const answered = !checked.ok
     ? fail(checked.error)
@@ -2578,10 +2609,19 @@ async function runResidentTool(
       case 'reply_to_comment': {
         const awaiting = (block.input as { awaiting_answer?: unknown }).awaiting_answer === true
         const commentId = String(input.comment_id ?? '')
-        const thread = actions.findComment(commentId)
+        /* a run about a card may answer a thread whose comments are not in memory yet: read here */
+        const thread = await actions.comment(commentId)
         const canvas = store.getCanvas(canvasId)
         const people = canvas && thread ? await commentPeople(canvas, threadAuthorIds(thread)) : []
-        const posted = replyInThread(canvasId, commentId, String(input.text ?? ''), actor, runState, awaiting, people)
+        const posted = await replyInThread(
+          canvasId,
+          commentId,
+          String(input.text ?? ''),
+          actor,
+          runState,
+          awaiting,
+          people,
+        )
         if (!posted.ok) return fail(posted.error)
         return ok(
           awaiting
@@ -2596,8 +2636,13 @@ async function runResidentTool(
         const frame = store.getFrame(input.frame_id)
         if (!frame || frame.canvasId !== canvasId) return fail('no such frame on this canvas')
         const requester = runState.requesterId
-        if (!requester || !canEditCanvas(requester, canvasId))
+        if (!requester || !(await canEditCanvas(requester, canvasId)))
           return fail('approval is set for the person who asked, and nobody who can edit this canvas asked')
+        const approving = store.getCanvas(canvasId)
+        if (!approving || !(await canApproveCanvas(requester, approving)))
+          return fail(
+            'only approvers may approve frames in this folder, and the person who asked is not one: ask an approver to sign it off',
+          )
         const name = await getUserName(requester)
         if (!name) return fail('the person who asked could not be found')
         const result = await runCanvasWrite(canvasId, {
@@ -2753,16 +2798,17 @@ async function runResidentTool(
         const canvas = store.getCanvas(canvasId)
         if (!canvas) return fail('canvas not found')
         const reader = readerOf(runState)
+        /* the other canvases a tool reaches are asked of the database as it reaches each */
         const outcome = await runComponentTool(block.name, block.input as Record<string, unknown>, {
           canvas,
           actor,
           /* libraries are read as the person who asked: their canvases, and no one else's */
-          canRead: (id) => id === canvasId || (!!reader && canReadCanvas(reader, id)),
+          canRead: async (id) => id === canvasId || (!!reader && (await canReadCanvas(reader, id))),
           /* other canvases are changed only where the person who asked may edit: a run nobody
              asked for (an automation, billed to its payer) changes none of them */
-          canEdit: (id) => id === canvasId || (!!runState.requesterId && canEditCanvas(runState.requesterId, id)),
-          readableCanvases: () =>
-            reader ? canvasesFor(reader).flatMap((meta) => store.getCanvas(meta.id) ?? []) : [canvas],
+          canEdit: async (id) =>
+            id === canvasId || (!!runState.requesterId && (await canEditCanvas(runState.requesterId, id))),
+          readableCanvases: async () => (reader ? await canvasesFor(reader) : [canvas]),
           /* publishing is the requester's to do; a run nobody asked for publishes only where everyone may */
           userId: runState.requesterId,
           surface: 'resident',

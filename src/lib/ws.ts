@@ -287,13 +287,14 @@ function handle(msg: ServerMessage) {
         s.setCanvas(msg.canvas, msg.loadedPageIds ?? canvasPages(msg.canvas).map((page) => page.id))
         /* drops a tool the role does not allow, e.g. on a rejoin after the
          owner turned the link to view-only */
-        s.setRole(msg.canvas.role ?? 'edit')
+        s.setRole(msg.canvas.role ?? 'edit', msg.canvas.approver ?? true)
         /* someone who can neither edit nor comment came to look: they start on the Hand tool,
          the way Figma opens a file for a viewer. A reconnect keeps their pick. */
         if (firstJoin && !roleAllows(msg.canvas.role ?? 'edit', 'comment')) s.setTool('hand')
       }
       s.setPresences(msg.presences)
-      s.setActivity(msg.activity)
+      /* the Activity tab reads the lines when it is shown; the room sends the ones that follow */
+      s.resetActivity()
       s.setTasks(msg.tasks)
       s.setFeedback(msg.feedback)
       s.setComments(msg.comments)
@@ -317,7 +318,7 @@ function handle(msg: ServerMessage) {
       }, PAGE_RETRY_MS)
       break
     case 'role':
-      s.setRole(msg.role)
+      s.setRole(msg.role, msg.approver)
       break
     case 'presence:join':
       if (msg.presence.clientId !== me) s.upsertPresence(msg.presence)
@@ -380,6 +381,9 @@ function handle(msg: ServerMessage) {
       break
     case 'canvas:renamed':
       s.renameCanvasLocal(msg.name)
+      break
+    case 'canvas:thumbnail':
+      s.setThumbnailLocal(msg.frameId)
       break
     case 'canvas:sharing-closed':
       s.closeSharingLocal()

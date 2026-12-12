@@ -32,7 +32,7 @@ export function ZoomControls({
   onFit,
   onFitSelection,
 }: {
-  labelRef: RefObject<HTMLSpanElement>
+  labelRef: RefObject<HTMLSpanElement | null>
   /** ⌘. has hidden the chrome: display:none, so the label ref stays mounted */
   hidden: boolean
   onZoomIn: () => void
