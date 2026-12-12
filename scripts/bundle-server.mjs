@@ -12,13 +12,18 @@ const root = path.resolve(import.meta.dirname, '..')
 /* under node_modules/.cache so git, prettier, the linters and docker already ignore it */
 const out = path.join(root, 'node_modules/.cache/server-bundle')
 
-/* `--without=<package>` leaves a package out of the output: imports of it (and of the bundled
-   modules that import it, `WITHOUT_ALSO`) resolve to a stub that throws when evaluated. esbuild
+/* `--without=<package>` leaves a package out of the output: imports of it, and of the
+   `WITHOUT_ALSO` packages listed under it, resolve to a stub that throws when evaluated. esbuild
    inlines `import()` targets, so leaving it external instead would put its static import at the
    bundle's top level, and node would fail to resolve it before any code ran */
 const without = process.argv.filter((arg) => arg.startsWith('--without=')).map((arg) => arg.slice('--without='.length))
-/* not external: a second drizzle-orm copy would fail drizzle's entityKind checks */
-const WITHOUT_ALSO = { '@electric-sql/pglite': ['drizzle-orm/pglite'] }
+/* drizzle-orm/pglite is not external: a second drizzle-orm copy would fail drizzle's entityKind
+   checks. pglite-pg18 and pglite-tools are what the upgrade of the embedded data directory
+   (server/db/pgliteUpgrade.ts) imports: esbuild would bundle them in, and a build without pglite
+   has no use for them */
+const WITHOUT_ALSO = {
+  '@electric-sql/pglite': ['drizzle-orm/pglite', '@electric-sql/pglite-pg18', '@electric-sql/pglite-tools'],
+}
 /* server/db/index.ts reaches pglite (via `await import()`) only when DATABASE_URL is unset */
 const needsDatabaseUrl = without.includes('@electric-sql/pglite')
 
