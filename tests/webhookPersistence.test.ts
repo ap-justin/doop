@@ -87,7 +87,7 @@ const delivered = async () => {
 }
 
 describe('webhook workspace limit persistence', () => {
-  it('asks for edit access to the canvas, and drops a hook whose owner’s answer comes back false later', async () => {
+  it('asks for edit access to the canvas, and drops a hook whose owner’s access check resolves false', async () => {
     await register(['ws-a'])
     mocks.access.mockImplementation(async () => false)
     eventOn(IN_A)

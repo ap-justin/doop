@@ -183,8 +183,8 @@ export async function canvasRoleWithin(
   return inLimit(limit, person, access?.workspaceId) ? roleFrom(person, access) : null
 }
 
-/** A filter for `canvasesFor`'s list: keeps the canvases the limit lets this person see (all of them with no
- *  limit), judged by the `workspaceId` the database gave each. */
+/** A filter for `canvasesFor`'s list: keeps the canvases the limit lets this person see
+ *  (all of them with no limit), judged by the `workspaceId` the database gave each. */
 export async function limitFilter(
   limit: WorkspaceLimit,
   userId: string | undefined,

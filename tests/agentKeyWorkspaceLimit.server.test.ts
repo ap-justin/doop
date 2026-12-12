@@ -1010,7 +1010,7 @@ describe('workspace folders and moves under a limited key', () => {
       expect(await folderNames(unlimited, { workspace_id: wsB })).not.toContain('Sneaky')
     })
 
-    it('lists only the folders of its workspaces, and nothing for another workspace as for an unknown one', async () => {
+    it('lists only its workspaces’ folders, and answers another workspace as it answers an unknown one', async () => {
       const all = await folderNames(limited)
       expect(all).toContain('Folder in A')
       expect(all).not.toContain('Folder in B')
