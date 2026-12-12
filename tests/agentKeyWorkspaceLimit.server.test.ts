@@ -1066,7 +1066,7 @@ describe('workspace folders and moves under a limited key', () => {
       expect(said(outside, inB)).toBe(said(missing, noFolder))
     })
 
-    it('files a canvas only in a folder of its workspaces', async () => {
+    it('move_canvas accepts only folders of the key’s workspaces', async () => {
       const own = await seedCanvas(owner, 'Filed in A', wsA)
       const outside = await callTool(limited, 'move_canvas', { canvas_id: own.canvasId, folder_id: inB })
       const missing = await callTool(limited, 'move_canvas', { canvas_id: own.canvasId, folder_id: noFolder })
@@ -1122,7 +1122,7 @@ describe('workspace folders and moves under a limited key', () => {
     })
   })
 
-  describe('a canvas that moves out of a limited key’s workspace', () => {
+  describe('a canvas its owner moves between workspaces under a limited key', () => {
     it.each([
       ['another workspace', () => wsB],
       ['a personal space', () => null],

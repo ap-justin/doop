@@ -2178,8 +2178,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   (`create_canvas`, `create_folder`, `list_folders`) are checked against the in-memory membership.
   The folder tools (`server/mcpFolders.ts`, and `list_folders` in `server/mcp.ts`) and
   `create_canvas`'s `folder_id` take the limit too: a workspace or folder outside it answers as an
-  unknown id. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same read) such a canvas or its
-  frame is a 404 `not_found`, and a read-and-comment key
+  unknown id. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same read) a canvas outside the
+  limit, or its frame, is a 404 `not_found`, and a read-and-comment key
   gets 403 `forbidden` on anything but a read; `list_canvases` lists only in-limit
   canvases and `create_canvas` defaults to the one workspace a key can still reach. A limited key gets no tools of an extension that reaches an account outside Doop (`reachesOutsideDoop`: Linear and Slack read the whole account, which a workspace cannot bound): `buildMcpServer` does not register them, so they are absent from `tools/list` and a call fails like any unknown tool. A limited hook
   hears only its workspaces' canvases, retries included. The API lists the limit as

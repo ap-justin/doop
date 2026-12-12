@@ -17,8 +17,9 @@ export interface LimitWorkspace {
 }
 
 /** The predicate the in-memory limit checks share: the workspace still exists
- *  and the owner is still a member there. A canvas id is checked from the
- *  database instead (`canvasRoleWithin` in server/access.ts). */
+ *  and the owner is still a member there. Over MCP and /api/v1 a canvas
+ *  id is checked from the database instead (`canvasRoleWithin` in server/access.ts); webhook
+ *  delivery still uses this one. */
 function reachable(workspaceId: string, userId: string | undefined) {
   const ws = getWorkspace(workspaceId)
   return ws && isWorkspaceMember(workspaceId, userId) ? ws : undefined
