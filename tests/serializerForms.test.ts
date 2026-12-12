@@ -26,7 +26,7 @@ vi.mock('../server/db/persist.ts', () => ({
   saveComment: () => {},
   saveFeedback: () => {},
 }))
-vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [] }))
+vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 
 const actions = await import('../server/actions.ts')
 const { store } = await import('../server/store.ts')
@@ -143,6 +143,18 @@ function keptCanvas() {
   return { canvas, frames, frame: (name: string) => frames.find((each) => each.kept.name === name)! }
 }
 
+/* a class a component's stylesheet styles is renamed `<name>__in-<id>` inside its instances
+   (server/componentClasses.ts), and a definition kept from before it gains a revision with them, so an
+   instance in a main is rendered again at the next one; these tests are about attribute escapes, so they
+   read natural names and no revision marks, and an instance rendered again is the same markup */
+const natural = (text: string) => text.replace(/__in-[a-z0-9]+/g, '').replace(/ data-doop-rev="\d+"/g, '')
+
+/* definitions kept from before class isolation take their renamed classes at the next write of a
+   frame, as a new revision (so the same write is a no-op afterwards): written once, as a boot would */
+function migrated(canvas: Canvas, frames: { kept: KeptFrame; id: string }[]) {
+  for (const { kept, id } of frames) written(canvas, id, kept.html)
+}
+
 const count = (text: string, part: string) => text.split(part).length - 1
 const dom = (source: string) => serialize(parse(source))
 
@@ -166,19 +178,22 @@ describe('a canvas parse5 8.0.1 wrote', () => {
 
   it('writes every frame again as it is: nothing rendered anew, no override gained, no revision made', () => {
     const { canvas, frames } = keptCanvas()
+    migrated(canvas, frames)
     const before = revs(canvas.id)
     for (const { kept, id } of frames) {
-      expect(written(canvas, id, kept.html), kept.name).toBe(kept.html)
+      expect(sameMarkup(dom(natural(written(canvas, id, kept.html))), dom(natural(kept.html))), kept.name).toBe(true)
       const edited = kept.html.replace('</body>', '<p>beside</p></body>')
       actions.updateFrame(id, { html: edited }, human)
-      expect(html(id), kept.name).toBe(edited)
+      expect(sameMarkup(dom(natural(html(id))), dom(natural(edited))), kept.name).toBe(true)
     }
     expect(revs(canvas.id)).toEqual(before)
-    for (const kept of KEPT.components) expect(def(canvas.id, kept.name).template).toBe(kept.template)
+    for (const kept of KEPT.components)
+      expect(sameMarkup(natural(def(canvas.id, kept.name).template), kept.template), kept.name).toBe(true)
   })
 
   it('takes the same frames from a browser, which escapes as parse5 does now, with no revision and no override', () => {
     const { canvas, frames } = keptCanvas()
+    migrated(canvas, frames)
     const before = revs(canvas.id)
     for (const { kept, id } of frames) {
       /* every element serialized again, as a save from the editor is */
@@ -200,7 +215,7 @@ describe('a canvas parse5 8.0.1 wrote', () => {
       const back = awake(canvas.id, kept.rest)
       /* as elements: outside an instance a frame is its author's text (a bare `&`), which the
          row keeps and a rendered instance does not */
-      expect(sameMarkup(dom(back), dom(kept.html)), kept.name).toBe(true)
+      expect(sameMarkup(dom(natural(back)), dom(natural(kept.html))), kept.name).toBe(true)
       expect(count(back, `${DOOP_ATTR.overrides}=`), kept.name).toBe(count(kept.html, `${DOOP_ATTR.overrides}=`))
       /* what was read is what a write of it holds, and rests as the same row */
       expect(written(canvas, id, back), kept.name).toBe(back)
@@ -238,13 +253,13 @@ describe('markup stored before parse5 8.1', () => {
     const { canvas, frame } = setup()
     const page = frame(PAGE)
     const now = html(page.id)
-    expect(now).toContain('class="btn [&amp;&gt;svg]:size-4"')
+    expect(natural(now)).toContain('class="btn [&amp;&gt;svg]:size-4"')
     expect(now).toContain('data-rule="{&quot;if&quot;:&quot;a&gt;b&quot;,&quot;then&quot;:&quot;&lt;i&gt;&quot;}"')
     /* outside an instance the frame is its author's text, byte for byte */
     expect(now).toContain('<main class="[&>section]:p-4" x-show="n > 1">')
     expect(def(canvas.id, 'Button').template).toContain('[&amp;&gt;svg]')
     asStoredBefore(canvas)
-    expect(html(page.id)).toContain('class="btn [&amp;>svg]:size-4"')
+    expect(natural(html(page.id))).toContain('class="btn [&amp;>svg]:size-4"')
     expect(html(page.id)).toContain('data-rule="{&quot;if&quot;:&quot;a>b&quot;,&quot;then&quot;:&quot;<i>&quot;}"')
     expect(def(canvas.id, 'Button').template).toContain('[&amp;>svg]')
     expect(def(canvas.id, 'Card').template).toContain('group-data-[state=open]>p:block')

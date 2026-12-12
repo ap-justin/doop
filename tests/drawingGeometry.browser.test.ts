@@ -604,11 +604,14 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       await page.waitForSelector(threadReply(title))
     }
     const savedTexts = () => saved.filter((f) => f.id !== 'plain').map((f) => f.html)
+    /* a Text tool click on a text already drawn edits that text, so each new one goes on a spot of its own (a drawn text takes about 80px of the column) */
+    let spots = 0
+    const nextTextSpot = () => [1000, 420 + 110 * spots++] as const
     let typed = 0
     for (const title of ['Alice: On canvas', 'Alice: On frame']) {
       typed += 1
       await page.keyboard.press('t')
-      await page.mouse.click(1000, 500)
+      await page.mouse.click(...nextTextSpot())
       await page.waitForSelector('textarea[data-drawing-input]')
       await page.keyboard.type(`typed ${typed}`)
       await pressPin(title)
@@ -622,7 +625,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     }
     /* an empty draft still vanishes */
     await page.keyboard.press('t')
-    await page.mouse.click(1000, 500)
+    await page.mouse.click(...nextTextSpot())
     await page.waitForSelector('textarea[data-drawing-input]')
     await pressPin('Alice: On canvas')
     expect(await page.$('textarea[data-drawing-input]')).toBeNull()
@@ -632,7 +635,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
        so this one also waits out any late save from the presses before it */
     typed += 1
     await page.keyboard.press('t')
-    await page.mouse.click(1000, 500)
+    await page.mouse.click(...nextTextSpot())
     await page.waitForSelector('textarea[data-drawing-input]')
     await page.keyboard.type(`typed ${typed}`)
     const pinBox = (await (await settledPin('Alice: On canvas')).boundingBox())!

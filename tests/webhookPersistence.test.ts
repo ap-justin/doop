@@ -24,7 +24,11 @@ vi.mock('../server/db/index.ts', async () => {
   await migrate(database, { migrationsFolder: 'server/db/migrations' })
   return { db: database }
 })
-vi.mock('../server/access.ts', () => ({ hasDurableCanvasAccess: mocks.access }))
+vi.mock('../server/access.ts', () => ({
+  hasDurableCanvasAccess: mocks.access,
+  durableHolders: async (userIds: readonly string[], canvas: unknown) =>
+    userIds.filter((userId) => mocks.access(userId, canvas)),
+}))
 vi.mock('../server/store.ts', () => ({
   store: { getCanvas: (id: string) => CANVASES.find((c) => c.id === id) },
 }))
