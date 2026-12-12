@@ -1057,6 +1057,15 @@ describe('workspace folders and moves under a limited key', () => {
       expect(await folderNames(unlimited)).not.toContain('Mixed')
     })
 
+    it('answers create_canvas into a folder of another workspace as into an unknown folder', async () => {
+      const make = (folder_id: string) =>
+        callTool(limited, 'create_canvas', { name: 'Sneaky canvas', workspace_id: wsA, folder_id, ...bot })
+      const outside = await make(inB)
+      const missing = await make(noFolder)
+      expect(outside.isError).toBe(true)
+      expect(said(outside, inB)).toBe(said(missing, noFolder))
+    })
+
     it('files a canvas only in a folder of its workspaces', async () => {
       const own = await seedCanvas(owner, 'Filed in A', wsA)
       const outside = await callTool(limited, 'move_canvas', { canvas_id: own.canvasId, folder_id: inB })
