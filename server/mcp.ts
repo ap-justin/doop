@@ -24,13 +24,21 @@ import { MAX_FONT_BYTES } from '../shared/fonts.ts'
 import { addCanvasFont, uploadedFontResult } from './canvasFontUpload.ts'
 import * as actions from './actions.ts'
 import { deliverRepoCard, readRepoFilesFor, repoCardBrief, repoCardTask } from './githubRecon.ts'
-import { canApproveCanvas, canvasRole, canvasesFor, folderAccess, folderRoleFor, mayFileIn } from './access.ts'
+import {
+  canApproveCanvas,
+  canvasRoleWithin,
+  canvasesFor,
+  folderAccess,
+  folderRoleFor,
+  limitFilter,
+  mayFileIn,
+} from './access.ts'
 import { roleAllows, type CanvasRole } from '../shared/canvasRole.ts'
 import { isAgentKeySecret, verifyAgentKey, type AgentKeyScope } from './agentKeys.ts'
 import { touchMcpToken } from './mcpConnections.ts'
 import { MCP_SCOPES, mcpGrant } from './mcpOAuth.ts'
 import * as workspaces from './workspaces.ts'
-import { describeWorkspaceLimit, withinWorkspaceLimit, type WorkspaceLimit } from './workspaceLimit.ts'
+import { describeWorkspaceLimit, limitIncludes, type WorkspaceLimit } from './workspaceLimit.ts'
 import * as folders from './folders.ts'
 import { getUserName, isBanned } from './auth.ts'
 import { capture, captureThrottled } from './analytics.ts'
@@ -413,7 +421,7 @@ export function buildMcpServer(
   const roles = new Map<string, CanvasRole | null>()
   const roleOn = async (canvasId: string) => {
     const c = store.getCanvas(canvasId)
-    const role = c && withinWorkspaceLimit(workspaceLimit, ownerId, c) ? await canvasRole(ownerId, c) : null
+    const role = c ? await canvasRoleWithin(workspaceLimit, ownerId, c) : null
     roles.set(canvasId, role)
     return role
   }
@@ -604,21 +612,21 @@ export function buildMcpServer(
       inputSchema: {},
     },
     /* '' matches no ownerId: a session without a user sees nothing */
-    async () =>
-      text(
-        (await canvasesFor(ownerId ?? ''))
-          .filter((m) => withinWorkspaceLimit(workspaceLimit, ownerId, m))
-          .map((m) => ({
-            ...m,
-            ...(m.workspaceId
-              ? { workspace_id: m.workspaceId, workspace_name: workspaces.getWorkspace(m.workspaceId)?.name }
-              : {}),
-            /* count what get_canvas will actually return — demo frames are hidden from agents */
-            frameCount: store.getCanvas(m.id)?.frames.filter((f) => !f.demo).length ?? m.frameCount,
-            ...(m.folderId ? { folder_id: m.folderId, folder_name: folders.getFolder(m.folderId)?.name } : {}),
-            guidelinesCount: store.getGuidelines(m.id).length,
-          })),
-      ),
+    async () => {
+      const inLimit = await limitFilter(workspaceLimit, ownerId)
+      return text(
+        (await canvasesFor(ownerId ?? '')).filter(inLimit).map((m) => ({
+          ...m,
+          ...(m.workspaceId
+            ? { workspace_id: m.workspaceId, workspace_name: workspaces.getWorkspace(m.workspaceId)?.name }
+            : {}),
+          /* count what get_canvas will actually return — demo frames are hidden from agents */
+          frameCount: store.getCanvas(m.id)?.frames.filter((f) => !f.demo).length ?? m.frameCount,
+          ...(m.folderId ? { folder_id: m.folderId, folder_name: folders.getFolder(m.folderId)?.name } : {}),
+          guidelinesCount: store.getGuidelines(m.id).length,
+        })),
+      )
+    },
   )
 
   server.registerTool(
@@ -633,7 +641,9 @@ export function buildMcpServer(
       },
     },
     async ({ workspace_id }) => {
-      const ids = workspaces.workspaceIdsFor(ownerId ?? '').filter((id) => !workspace_id || id === workspace_id)
+      const ids = workspaces
+        .workspaceIdsFor(ownerId ?? '')
+        .filter((id) => limitIncludes(workspaceLimit, id) && (!workspace_id || id === workspace_id))
       const theirs = await folderAccess(ownerId)
       return text(
         ids.flatMap((id) =>
@@ -697,7 +707,10 @@ export function buildMcpServer(
       const workspace_id = workspaceArg || undefined
       const folder_id = folderArg || undefined
       const folder = folder_id ? folders.getFolder(folder_id) : undefined
-      if (folder_id && (!folder || !(await folderRoleFor(ownerId, folder.id))))
+      if (
+        folder_id &&
+        (!folder || !limitIncludes(workspaceLimit, folder.workspaceId) || !(await folderRoleFor(ownerId, folder.id)))
+      )
         return err(`no folder with id ${folder_id}`)
       if (folder && workspace_id && folder.workspaceId !== workspace_id)
         return err(`folder ${folder.id} is not in workspace ${workspace_id}`)
@@ -722,7 +735,7 @@ export function buildMcpServer(
       }
       if (workspaceId) {
         const ws = workspaces.getWorkspace(workspaceId)
-        if (!ws || !workspaces.isWorkspaceMember(ws.id, ownerId) || (workspaceLimit && !workspaceLimit.includes(ws.id)))
+        if (!ws || !workspaces.isWorkspaceMember(ws.id, ownerId) || !limitIncludes(workspaceLimit, ws.id))
           return err(`no workspace with id ${workspaceId}`)
         if (!workspaces.isActive(ws))
           return err(`workspace "${ws.name}" needs a Team plan before canvases can be added`)
@@ -1325,7 +1338,7 @@ export function buildMcpServer(
   )
 
   registerWebhookTools(server, { ownerId, workspaceLimit, canvasFor, noCanvas, arrive, text, err })
-  registerFolderTools(server, { ownerId, canvasFor, noCanvas, text, err })
+  registerFolderTools(server, { ownerId, workspaceLimit, canvasFor, noCanvas, text, err })
 
   server.registerTool(
     'set_canvas_pages',
@@ -2220,7 +2233,7 @@ export function buildMcpServer(
           canRead: async (id) => roleAllows(await roleOn(id), 'view'),
           canEdit: async (id) => roleAllows(await roleOn(id), 'edit'),
           readableCanvases: async () =>
-            ownerId ? (await canvasesFor(ownerId)).filter((m) => withinWorkspaceLimit(workspaceLimit, ownerId, m)) : [],
+            ownerId ? (await canvasesFor(ownerId)).filter(await limitFilter(workspaceLimit, ownerId)) : [],
           userId: ownerId,
         })
         if (!outcome.ok) return err(outcome.error)

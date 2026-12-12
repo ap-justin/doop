@@ -16,8 +16,9 @@ export interface LimitWorkspace {
   name: string
 }
 
-/** The one predicate every limit check shares: the workspace still exists
- *  and the owner is still a member there. */
+/** The predicate the in-memory limit checks share: the workspace still exists and the owner is
+ *  still a member there. A canvas id over MCP or /api/v1 is checked from the database instead
+ *  (`canvasRoleWithin` in server/access.ts); webhook delivery still uses this one. */
 function reachable(workspaceId: string, userId: string | undefined) {
   const ws = getWorkspace(workspaceId)
   return ws && isWorkspaceMember(workspaceId, userId) ? ws : undefined
@@ -44,6 +45,11 @@ export function parseWorkspaceLimit(
   if (current?.includes(unreachable) && getWorkspace(unreachable))
     return { ok: false, error: `this account is no longer a member of workspace ${unreachable}` }
   return { ok: false, error: `no workspace with id ${unreachable}` }
+}
+
+/** Does the limit name this workspace (no limit names them all)? Membership is the caller's check. */
+export function limitIncludes(limit: WorkspaceLimit, workspaceId: string): boolean {
+  return !limit || limit.includes(workspaceId)
 }
 
 export function withinWorkspaceLimit(

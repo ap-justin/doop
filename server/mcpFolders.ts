@@ -9,6 +9,7 @@ import { countFolderCanvases } from './canvasRows.ts'
 import * as folders from './folders.ts'
 import { afterCommit, checkpoint } from './journal.ts'
 import { store } from './store.ts'
+import { limitIncludes, type WorkspaceLimit } from './workspaceLimit.ts'
 import * as workspaces from './workspaces.ts'
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean }
@@ -17,6 +18,8 @@ type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean
  *  gate and the result shapes every other tool answers with. */
 export interface FolderToolContext {
   ownerId: string | undefined
+  /** the key's workspace limit: a workspace or folder outside it answers as one that is not there */
+  workspaceLimit: WorkspaceLimit
   canvasFor: (canvasId: string, need: CanvasRole) => Promise<Canvas | undefined>
   noCanvas: (canvasId: string) => ToolResult
   text: (data: unknown) => ToolResult
@@ -40,14 +43,15 @@ const NOT_SIGNED_IN = 'this connection is not signed in to a Doop account'
  *  and delete routes in server/index.ts). Who a folder is shared with, and the
  *  workspace's groups, stay in the app. */
 export function registerFolderTools(server: McpServer, ctx: FolderToolContext): void {
-  const { ownerId, canvasFor, noCanvas, text, err } = ctx
+  const { ownerId, workspaceLimit, canvasFor, noCanvas, text, err } = ctx
   const folderName = z.string().trim().min(1).max(MAX_FOLDER_NAME)
   const noFolder = (id: string) => err(`no folder with id ${id} accessible to this account`)
 
-  /** The folder, when this account may see it. */
+  /** The folder, when this account may see it and its workspace is inside the key's limit. */
   const visibleFolder = async (folderId: string) => {
     const found = folders.getFolder(folderId)
-    if (!found || !(await folderRoleFor(ownerId, found.id))) return undefined
+    if (!found || !limitIncludes(workspaceLimit, found.workspaceId) || !(await folderRoleFor(ownerId, found.id)))
+      return undefined
     /* the folder as it is once access was read */
     return folders.getFolder(folderId)
   }
@@ -87,7 +91,8 @@ export function registerFolderTools(server: McpServer, ctx: FolderToolContext): 
       const workspaceId = workspaceArg || parent?.workspaceId
       if (!workspaceId) return err('pass workspace_id for a top-level folder, or parent_id for a subfolder')
       const ws = workspaces.getWorkspace(workspaceId)
-      if (!ws || !workspaces.isWorkspaceMember(ws.id, ownerId)) return err(`no workspace with id ${workspaceId}`)
+      if (!ws || !workspaces.isWorkspaceMember(ws.id, ownerId) || !limitIncludes(workspaceLimit, ws.id))
+        return err(`no workspace with id ${workspaceId}`)
       if (parent) {
         if (parent.workspaceId !== ws.id) return err(`folder ${parent.id} is not in workspace ${ws.id}`)
         if (!folderRoleAllows(await folderRoleFor(ownerId, parent.id), 'edit'))

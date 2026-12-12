@@ -15,7 +15,7 @@ import type { Canvas } from '../shared/types.ts'
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
-  access: vi.fn((_userId: string, _canvas: unknown) => true),
+  access: vi.fn((_userId: string, _canvas: unknown, _need: string): boolean | Promise<boolean> => true),
   aliceIn: new Set<string>(),
 }))
 vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: '93.184.216.34', family: 4 }] }))
@@ -25,9 +25,12 @@ vi.mock('../server/db/index.ts', async () => {
   return { db: database }
 })
 vi.mock('../server/access.ts', () => ({
-  hasDurableCanvasAccess: mocks.access,
-  durableHolders: async (userIds: readonly string[], canvas: unknown) =>
-    userIds.filter((userId) => mocks.access(userId, canvas)),
+  hasDurableCanvasAccess: (userId: string, canvas: unknown, need = 'edit') => mocks.access(userId, canvas, need),
+  /* what the real one does: each person's access at `need`, awaited, and only those who hold it */
+  durableHolders: async (userIds: readonly string[], canvas: unknown, need = 'edit') => {
+    const holds = await Promise.all(userIds.map(async (userId) => await mocks.access(userId, canvas, need)))
+    return userIds.filter((_userId, i) => holds[i])
+  },
 }))
 vi.mock('../server/store.ts', () => ({
   store: { getCanvas: (id: string) => CANVASES.find((c) => c.id === id) },
@@ -84,6 +87,15 @@ const delivered = async () => {
 }
 
 describe('webhook workspace limit persistence', () => {
+  it('checks edit access, and drops a hook whose access check resolves false', async () => {
+    await register(['ws-a'])
+    mocks.access.mockImplementation(async () => false)
+    eventOn(IN_A)
+    for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setImmediate(resolve))
+    expect(mocks.access).toHaveBeenCalledWith('alice', IN_A, 'edit')
+    expect(mocks.fetch).not.toHaveBeenCalled()
+  })
+
   it('writes the limit on create and null for an unlimited hook', async () => {
     const { info: limited } = await register(['ws-a', 'ws-a'])
     const { info: open } = await register()

@@ -19,6 +19,7 @@ import {
   type PersonAccess,
 } from './accessReads.ts'
 import { store } from './store.ts'
+import type { WorkspaceLimit } from './workspaceLimit.ts'
 
 /**
  * Canvas access, Figma-style: private by default. A personal canvas is its
@@ -161,6 +162,36 @@ async function both(
  *  canvas this server does not hold is decided from its row like any other. */
 export async function canvasRole(userId: string | undefined, canvas: Pick<Canvas, 'id'>): Promise<CanvasRole | null> {
   return roleFrom(...(await both(userId, canvas)))
+}
+
+/** Is a canvas of this workspace inside the limit for this person: the workspace is listed and they
+ *  are still a member of it (server/workspaceLimit.ts). Both come from the caller's database read. */
+function inLimit(limit: WorkspaceLimit, person: PersonAccess | undefined, workspaceId: string | undefined): boolean {
+  if (!limit) return true
+  return !!workspaceId && limit.includes(workspaceId) && !!person?.workspaces.has(workspaceId)
+}
+
+/** `canvasRole` for an agent key with a workspace limit: null for a canvas outside it, decided from
+ *  the canvas's row and the person's memberships in the same read as the role, so a canvas that
+ *  was just moved is judged by where it is now. */
+export async function canvasRoleWithin(
+  limit: WorkspaceLimit,
+  userId: string | undefined,
+  canvas: Pick<Canvas, 'id'>,
+): Promise<CanvasRole | null> {
+  const [person, access] = await both(userId, canvas)
+  return inLimit(limit, person, access?.workspaceId) ? roleFrom(person, access) : null
+}
+
+/** A filter for `canvasesFor`'s list: keeps the canvases the limit lets this person see
+ *  (all of them with no limit), judged by the `workspaceId` the database gave each. */
+export async function limitFilter(
+  limit: WorkspaceLimit,
+  userId: string | undefined,
+): Promise<(canvas: Pick<CanvasMeta, 'workspaceId'>) => boolean> {
+  if (!limit) return () => true
+  const person = userId ? await personAccess(userId) : undefined
+  return (canvas) => inLimit(limit, person, canvas.workspaceId)
 }
 
 /** The role and whether they may approve, from one read: what a room connection and the canvas

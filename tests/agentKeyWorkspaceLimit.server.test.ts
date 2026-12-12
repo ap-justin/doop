@@ -474,7 +474,9 @@ describe('a key limited to one workspace over /mcp', () => {
     update_library_everywhere: /has not published a library/,
     test_webhook: /no webhook none on canvas/,
     delete_webhook: /no webhook none on canvas/,
-    delete_canvas: /Nothing was deleted/,
+    /* the wrong-name refusal only: the owner-or-admin refusal also says nothing was deleted, and a
+       control refused for permission has not reached the name check */
+    delete_canvas: /is named ".*", not "Not its name"\. Nothing was deleted/,
     read_repo_files: /you hold no open repo import card/,
     finish_repo_card: /you hold no open repo import card/,
   }
@@ -953,5 +955,204 @@ describe('extension tools under a workspace limit', () => {
   it('keeps them for an unlimited key', async () => {
     const names = await toolNames(await mint({ name: 'all' }))
     for (const tool of [...outsideTools, ...storybookTools]) expect(names).toContain(tool)
+  })
+})
+
+/* the account above has used up its agent keys, so what follows has an account and two workspaces of its own */
+describe('workspace folders and moves under a limited key', () => {
+  let owner: Client
+  let wsA: string
+  let wsB: string
+  const mint = async (body: Record<string, unknown>) =>
+    ((await (await owner.post('/api/agent-keys', body)).json()) as { secret: string }).secret
+
+  beforeAll(async () => {
+    owner = await new Client(server).signUp('folder-owner@test.dev', 'Folder Owner')
+    wsA = (await (await owner.post('/api/workspaces', { name: 'Folders Alpha' })).json()).id
+    wsB = (await (await owner.post('/api/workspaces', { name: 'Folders Beta' })).json()).id
+  }, 30_000)
+
+  describe('the folder tools under a workspace limit', () => {
+    const bot = { agent_name: 'Folder Bot' }
+    const noWorkspace = 'zz-no-workspace'
+    const noFolder = 'zz-no-folder'
+    let limited: string
+    let limitedComment: string
+    let unlimited: string
+    let inA: string
+    let inB: string
+
+    const folderOf = async (secret: string, name: string, workspace: string) => {
+      const made = await callTool(secret, 'create_folder', { name, workspace_id: workspace })
+      expect(made.isError, made.text).toBe(false)
+      return (JSON.parse(made.text) as { id: string }).id
+    }
+    const folderNames = async (secret: string, args: Record<string, unknown> = {}) =>
+      (JSON.parse((await callTool(secret, 'list_folders', args)).text) as { name: string }[]).map((f) => f.name)
+    /** a refusal with the ids it names masked, so two ids compare as one */
+    const said = (res: { isError: boolean; text: string }, ...ids: string[]) =>
+      ids.reduce((text, id, i) => text.replaceAll(id, `<id${i}>`), res.text)
+
+    beforeAll(async () => {
+      limited = await mint({ name: 'folders-a', workspaceIds: [wsA] })
+      limitedComment = await mint({ name: 'folders-a-comment', scope: 'comment', workspaceIds: [wsA] })
+      unlimited = await mint({ name: 'folders-all' })
+      inA = await folderOf(unlimited, 'Folder in A', wsA)
+      inB = await folderOf(unlimited, 'Folder in B', wsB)
+    }, 30_000)
+
+    it('answers create_folder in another workspace as it answers an unknown workspace', async () => {
+      const outside = await callTool(limited, 'create_folder', { name: 'Sneaky', workspace_id: wsB })
+      const missing = await callTool(limited, 'create_folder', { name: 'Sneaky', workspace_id: noWorkspace })
+      expect(outside.isError).toBe(true)
+      expect(said(outside, wsB)).toBe(said(missing, noWorkspace))
+      expect(outside.text).toContain(`no workspace with id ${wsB}`)
+      expect(await folderNames(unlimited, { workspace_id: wsB })).not.toContain('Sneaky')
+    })
+
+    it('lists only its workspaces’ folders, and answers another workspace as it answers an unknown one', async () => {
+      const all = await folderNames(limited)
+      expect(all).toContain('Folder in A')
+      expect(all).not.toContain('Folder in B')
+      const outside = await callTool(limited, 'list_folders', { workspace_id: wsB })
+      const missing = await callTool(limited, 'list_folders', { workspace_id: noWorkspace })
+      expect(outside).toEqual(missing)
+      expect(await folderNames(unlimited, { workspace_id: wsB })).toContain('Folder in B')
+    })
+
+    it('answers update_folder and delete_folder on another workspace’s folder as on an unknown folder', async () => {
+      const rename = (folder_id: string) => callTool(limited, 'update_folder', { folder_id, name: 'Taken over' })
+      const remove = (folder_id: string) => callTool(limited, 'delete_folder', { folder_id })
+      for (const call of [rename, remove]) {
+        const outside = await call(inB)
+        const missing = await call(noFolder)
+        expect(outside.isError).toBe(true)
+        expect(said(outside, inB)).toBe(said(missing, noFolder))
+      }
+      expect(await folderNames(unlimited, { workspace_id: wsB })).toContain('Folder in B')
+    })
+
+    it.each([
+      [
+        'a parent in another workspace under its own workspace',
+        () => [
+          { parent_id: inB, workspace_id: wsA },
+          { parent_id: noFolder, workspace_id: wsA },
+        ],
+      ],
+      [
+        'a parent in its workspace under another workspace',
+        () => [
+          { parent_id: inA, workspace_id: wsB },
+          { parent_id: inA, workspace_id: noWorkspace },
+        ],
+      ],
+      ['a parent in another workspace with no workspace named', () => [{ parent_id: inB }, { parent_id: noFolder }]],
+    ])('refuses create_folder with %s as it refuses made-up ids', async (_label, args) => {
+      const [call, madeUp] = args()
+      const outside = await callTool(limited, 'create_folder', { name: 'Mixed', ...call })
+      const missing = await callTool(limited, 'create_folder', { name: 'Mixed', ...madeUp })
+      expect(outside.isError).toBe(true)
+      expect(said(outside, inB, wsB)).toBe(said(missing, noFolder, noWorkspace))
+      expect(await folderNames(unlimited)).not.toContain('Mixed')
+    })
+
+    it('answers create_canvas into a folder of another workspace as into an unknown folder', async () => {
+      const make = (folder_id: string) =>
+        callTool(limited, 'create_canvas', { name: 'Sneaky canvas', workspace_id: wsA, folder_id, ...bot })
+      const outside = await make(inB)
+      const missing = await make(noFolder)
+      expect(outside.isError).toBe(true)
+      expect(said(outside, inB)).toBe(said(missing, noFolder))
+    })
+
+    it('move_canvas accepts only folders of the key’s workspaces', async () => {
+      const own = await seedCanvas(owner, 'Filed in A', wsA)
+      const outside = await callTool(limited, 'move_canvas', { canvas_id: own.canvasId, folder_id: inB })
+      const missing = await callTool(limited, 'move_canvas', { canvas_id: own.canvasId, folder_id: noFolder })
+      expect(outside.isError).toBe(true)
+      expect(said(outside, inB)).toBe(said(missing, noFolder))
+      const inside = await callTool(limited, 'move_canvas', { canvas_id: own.canvasId, folder_id: inA })
+      expect(inside.isError, inside.text).toBe(false)
+    })
+
+    it('still creates, lists, renames and deletes folders in its workspace, and creates and lists in every workspace with no limit', async () => {
+      const made = await callTool(limited, 'create_folder', { name: 'Made by key', workspace_id: wsA })
+      expect(made.isError, made.text).toBe(false)
+      const id = (JSON.parse(made.text) as { id: string }).id
+      const child = await callTool(limited, 'create_folder', { name: 'Child', parent_id: id })
+      expect(child.isError, child.text).toBe(false)
+      expect(await folderNames(limited, { workspace_id: wsA })).toEqual(
+        expect.arrayContaining(['Made by key', 'Child']),
+      )
+      const renamed = await callTool(limited, 'update_folder', { folder_id: id, name: 'Renamed by key' })
+      expect(renamed.isError, renamed.text).toBe(false)
+      const childId = (JSON.parse(child.text) as { id: string }).id
+      for (const folder_id of [childId, id]) {
+        const gone = await callTool(limited, 'delete_folder', { folder_id })
+        expect(gone.isError, gone.text).toBe(false)
+      }
+      const everywhere = await callTool(unlimited, 'create_folder', { name: 'Unlimited in B', workspace_id: wsB })
+      expect(everywhere.isError, everywhere.text).toBe(false)
+      expect(await folderNames(unlimited)).toEqual(expect.arrayContaining(['Folder in A', 'Folder in B']))
+    })
+
+    it('refuses a comment key every folder tool, inside its workspace and outside it', async () => {
+      const own = await seedCanvas(owner, 'Comment key folders', wsA)
+      const calls: [string, Record<string, unknown>][] = [
+        ['list_folders', {}],
+        ['list_folders', { workspace_id: wsB }],
+        ['create_folder', { name: 'No', workspace_id: wsA }],
+        ['create_folder', { name: 'No', workspace_id: wsB }],
+        ['update_folder', { folder_id: inA, name: 'No' }],
+        ['update_folder', { folder_id: inB, name: 'No' }],
+        ['delete_folder', { folder_id: inA }],
+        ['delete_folder', { folder_id: inB }],
+        ['move_canvas', { canvas_id: own.canvasId, folder_id: inA }],
+        ['delete_canvas', { canvas_id: own.canvasId, name: 'Comment key folders' }],
+        ['set_canvas_thumbnail', { canvas_id: own.canvasId, frame_id: own.frameId, ...bot }],
+      ]
+      for (const [tool, args] of calls) {
+        const res = await callTool(limitedComment, tool, args)
+        expect(res.isError, tool).toBe(true)
+        expect(res.text, tool).toContain('limited to reading and comments')
+      }
+      expect(await folderNames(unlimited)).toEqual(expect.arrayContaining(['Folder in A', 'Folder in B']))
+      expect((await callTool(unlimited, 'get_canvas', { canvas_id: own.canvasId, ...bot })).isError).toBe(false)
+    })
+  })
+
+  describe('a canvas its owner moves between workspaces under a limited key', () => {
+    it.each([
+      ['another workspace', () => wsB],
+      ['a personal space', () => null],
+    ])('is lost to the key at once when moved to %s', async (_label, target) => {
+      const key = await mint({ name: 'moves-a', workspaceIds: [wsA] })
+      const own = await seedCanvas(owner, 'About to move', wsA)
+      const call = (canvas_id: string) => callTool(key, 'get_canvas', { canvas_id, agent_name: 'Mover' })
+      expect((await call(own.canvasId)).isError).toBe(false)
+      const moved = await owner.put(`/api/canvases/${own.canvasId}/workspace`, { workspaceId: target() })
+      expect(moved.status).toBe(200)
+      const after = await call(own.canvasId)
+      const missing = await call('zz-no-canvas')
+      expect(after.isError).toBe(true)
+      expect(after.text.replaceAll(own.canvasId, '<id>')).toBe(missing.text.replaceAll('zz-no-canvas', '<id>'))
+      const listed = JSON.parse((await callTool(key, 'list_canvases', {})).text) as { id: string }[]
+      expect(listed.map((c) => c.id)).not.toContain(own.canvasId)
+      const write = await callTool(key, 'update_canvas', {
+        canvas_id: own.canvasId,
+        name: 'Taken',
+        agent_name: 'Mover',
+      })
+      expect(write.isError).toBe(true)
+    })
+
+    it('stays with the key when moved to another workspace the key lists', async () => {
+      const key = await mint({ name: 'moves-both', workspaceIds: [wsA, wsB] })
+      const own = await seedCanvas(owner, 'Moves within', wsA)
+      expect((await owner.put(`/api/canvases/${own.canvasId}/workspace`, { workspaceId: wsB })).status).toBe(200)
+      const after = await callTool(key, 'get_canvas', { canvas_id: own.canvasId, agent_name: 'Mover' })
+      expect(after.isError, after.text).toBe(false)
+    })
   })
 })
