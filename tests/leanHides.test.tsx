@@ -116,7 +116,7 @@ describe("a workspace's panes", () => {
   })
 
   it('leave Agents out when lean is on, for every role', () => {
-    expect(workspacePanesFor('owner', true)).toEqual(['members', 'fonts', 'libraries', 'billing', 'general'])
+    expect(workspacePanesFor('owner', true)).toEqual(['members', 'groups', 'fonts', 'libraries', 'billing', 'general'])
     expect(workspacePanesFor('member', true)).toEqual(['members', 'fonts', 'libraries'])
   })
 })
@@ -124,7 +124,10 @@ describe("a workspace's panes", () => {
 describe('Settings opened on the Doop Agent pane', () => {
   const heading = () => container.querySelector('h1')?.textContent
 
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
   it('falls back to General when lean turns on after it opened', async () => {
+    window.history.replaceState(null, '', '/settings?pane=agent')
     await act(async () => root.render(<Settings />))
     expect(heading()).toBe('Doop Agent')
 

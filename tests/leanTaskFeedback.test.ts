@@ -4,6 +4,7 @@ import { stubEnv, unstubAllEnvs } from './envStub.ts'
 /* Who a human reply to a task is addressed to. Lean runs no resident agent, so
    a reply addressed to a resident role would wait for a claim that never comes. */
 vi.mock('../server/db/persist.ts', () => ({
+  readTasks: async () => ({ tasks: [], feedback: [] }),
   saveTask: () => {},
   saveFeedback: () => {},
   saveComment: () => {},

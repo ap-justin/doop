@@ -331,6 +331,9 @@ describe('a key limited to one workspace over /mcp', () => {
     ['publish_library', (t) => ({ canvas_id: t.canvasId, dry_run: true, ...bot })],
     ['update_library_everywhere', (t) => ({ canvas_id: t.canvasId, dry_run: true, ...bot })],
     ['update_canvas', (t) => ({ canvas_id: t.canvasId, name: 'Renamed canvas', ...bot })],
+    ['set_canvas_thumbnail', (t) => ({ canvas_id: t.canvasId, frame_id: t.frameId, ...bot })],
+    ['move_canvas', (t) => ({ canvas_id: t.canvasId, folder_id: null })],
+    ['delete_canvas', (t) => ({ canvas_id: t.canvasId, name: 'Not its name' })],
     [
       'create_webhook',
       (t) => ({ canvas_id: t.canvasId, url: 'https://8.8.8.8/doop-hook', events: ['comment.created'], ...bot }),
@@ -453,6 +456,8 @@ describe('a key limited to one workspace over /mcp', () => {
       /* there is no webhook to ping or remove on a fresh canvas */
       'test_webhook',
       'delete_webhook',
+      /* a wrong name deletes nothing, so the control stops at the name check */
+      'delete_canvas',
     ].includes(tool) || args.format === 'pdf'
 
   /* what each of those answers when it gets past the access check but cannot finish here; any other
@@ -469,6 +474,7 @@ describe('a key limited to one workspace over /mcp', () => {
     update_library_everywhere: /has not published a library/,
     test_webhook: /no webhook none on canvas/,
     delete_webhook: /no webhook none on canvas/,
+    delete_canvas: /Nothing was deleted/,
     read_repo_files: /you hold no open repo import card/,
     finish_repo_card: /you hold no open repo import card/,
   }
