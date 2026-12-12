@@ -3,7 +3,7 @@ import { resolveAgentBrand } from '../shared/agentBrand.ts'
 import { roleAllows, type CanvasRole } from '../shared/canvasRole.ts'
 import { canvasPages } from '../shared/pages.ts'
 import type { Actor, Frame } from '../shared/types.ts'
-import { canvasRole } from './access.ts'
+import { canvasRoleWithin } from './access.ts'
 import * as actions from './actions.ts'
 import { isAgentKeySecret, verifyAgentKey, type AgentKeyScope } from './agentKeys.ts'
 import { captureThrottled } from './analytics.ts'
@@ -17,7 +17,7 @@ import { store } from './store.ts'
 import { withArgsCanvases } from './toolLoads.ts'
 import { WorkBudgetError } from './workBudget.ts'
 import { WriteRefusedError } from './writeRefusal.ts'
-import { withinWorkspaceLimit, type WorkspaceLimit } from './workspaceLimit.ts'
+import type { WorkspaceLimit } from './workspaceLimit.ts'
 
 /**
  * The agent API (`/api/v1`): frames as files over plain HTTP, for a process that holds an agent
@@ -192,10 +192,7 @@ export function mountAgentApi(app: express.Express): void {
   ): Promise<boolean> => {
     const canvas = canvasId ? store.getCanvas(canvasId) : undefined
     const agent = agentOf(res)
-    const role =
-      canvas && withinWorkspaceLimit(agent.workspaceIds, agent.userId, canvas)
-        ? await canvasRole(agent.userId, canvas)
-        : null
+    const role = canvas ? await canvasRoleWithin(agent.workspaceIds, agent.userId, canvas) : null
     if (role && need !== 'view' && agent.scope === 'comment') {
       fail(res, 403, 'forbidden', 'this agent key is limited to reading and comments')
       return false

@@ -46,6 +46,11 @@ export function parseWorkspaceLimit(
   return { ok: false, error: `no workspace with id ${unreachable}` }
 }
 
+/** Does the limit name this workspace (no limit names them all)? Membership is the caller's check. */
+export function limitIncludes(limit: WorkspaceLimit, workspaceId: string): boolean {
+  return !limit || limit.includes(workspaceId)
+}
+
 export function withinWorkspaceLimit(
   limit: WorkspaceLimit,
   userId: string | undefined,
