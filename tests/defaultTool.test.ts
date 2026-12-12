@@ -31,14 +31,14 @@ describe('default tool', () => {
 
   it('a role that arrives after the canvas switches Select to Comment', () => {
     useStore.getState().setCanvas(canvas('a', 'view'))
-    useStore.getState().setRole('comment')
+    useStore.getState().setRole('comment', true)
     expect(useStore.getState().tool).toBe('comment')
   })
 
   it('a deliberate Edit (V) survives a repeated role update', () => {
     useStore.getState().setCanvas(canvas('a', 'edit'))
     useStore.getState().setTool('select')
-    useStore.getState().setRole('edit')
+    useStore.getState().setRole('edit', true)
     expect(useStore.getState().tool).toBe('select')
   })
 
@@ -53,21 +53,21 @@ describe('default tool', () => {
   it('an editor holding a drawing tool who is demoted to commenter lands on Comment', () => {
     useStore.getState().setCanvas(canvas('a', 'edit'))
     useStore.getState().setTool('rectangle')
-    useStore.getState().setRole('comment')
+    useStore.getState().setRole('comment', true)
     expect(useStore.getState().tool).toBe('comment')
   })
 
   it('an editor holding a drawing tool who is demoted to viewer lands on Select', () => {
     useStore.getState().setCanvas(canvas('a', 'edit'))
     useStore.getState().setTool('rectangle')
-    useStore.getState().setRole('view')
+    useStore.getState().setRole('view', true)
     expect(useStore.getState().tool).toBe('select')
   })
 
   it('a commenter keeps Hand through a role update', () => {
     useStore.getState().setCanvas(canvas('a', 'comment'))
     useStore.getState().setTool('hand')
-    useStore.getState().setRole('comment')
+    useStore.getState().setRole('comment', true)
     expect(useStore.getState().tool).toBe('hand')
   })
 

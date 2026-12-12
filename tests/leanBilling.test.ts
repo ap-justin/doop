@@ -41,7 +41,7 @@ async function paidWorkspace(env: { lean?: string; stripeKey?: string }) {
   vi.stubEnv('DOOP_LEAN', env.lean)
   vi.stubEnv('STRIPE_SECRET_KEY', env.stripeKey)
   const workspaces = await import('../server/workspaces.ts')
-  const ws = workspaces.createWorkspace('Paid team', 'owner')
+  const ws = await workspaces.createWorkspace('Paid team', 'owner')
   ws.stripeSubscriptionId = 'sub_paid'
   return { workspaces, ws }
 }
@@ -58,14 +58,14 @@ describe.each([
 
   it('keeps the billed seats equal to the members', async () => {
     const { workspaces, ws } = await paidWorkspace({ lean, stripeKey: 'sk_test_doop_fake' })
-    workspaces.addMember(ws.id, 'second', 'member', 'owner')
+    await workspaces.addMember(ws.id, 'second', 'member', 'owner')
     await vi.waitFor(() => expect(stripeCalls.quantity).toEqual([2]))
   })
 })
 
 it('touches nothing on Stripe without a key', async () => {
   const { workspaces, ws } = await paidWorkspace({ lean: '1' })
-  workspaces.addMember(ws.id, 'second', 'member', 'owner')
+  await workspaces.addMember(ws.id, 'second', 'member', 'owner')
   await workspaces.deleteWorkspace(ws.id)
   expect(stripeCalls).toEqual({ cancel: [], quantity: [] })
 })

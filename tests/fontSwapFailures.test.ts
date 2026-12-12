@@ -30,6 +30,7 @@ vi.mock('../server/db/persist.ts', () => ({
   saveComponent: () => {},
   saveLibraryComponent: () => {},
   frameWritePending: () => false,
+  componentWritePending: () => false,
   retryFrameWrite: () => {},
   loadFrameHtml: async (frameIds: readonly string[]) => {
     const html = new Map<string, string>()

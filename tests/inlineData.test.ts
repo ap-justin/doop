@@ -5,7 +5,10 @@ import type { CustomFont } from '../shared/fonts'
 import { ttf } from './fontFiles.ts'
 import type { FontOverride } from '../server/fontFile.ts'
 
+/* access reads from the server's memory: there is no database here */
+vi.mock('../server/accessReads.ts', () => import('./memoryAccess.ts'))
 vi.mock('../server/db/persist.ts', () => ({
+  readTasks: async () => ({ tasks: [], feedback: [] }),
   refreshAssetRefs: () => {},
   saveFrame: () => {},
   saveFrameNow: async () => {},
@@ -13,6 +16,8 @@ vi.mock('../server/db/persist.ts', () => ({
   saveTask: () => {},
   saveFeedback: () => {},
   saveComment: () => {},
+  readComments: async () => [],
+  hasOpenAgentComments: async () => false,
   saveActivity: () => {},
   saveDecision: () => {},
   saveProposal: () => {},

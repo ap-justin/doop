@@ -7,7 +7,7 @@ import { nanoid } from 'nanoid'
 import { db } from './db/index.ts'
 import { webhooks as table } from './db/schema.ts'
 import { store } from './store.ts'
-import { hasDurableCanvasAccess } from './access.ts'
+import { durableHolders, hasDurableCanvasAccess } from './access.ts'
 import {
   describeWorkspaceLimit,
   parseWorkspaceLimit,
@@ -475,11 +475,22 @@ export function sign(secret: string, timestamp: number, body: string): string {
 async function post(
   hook: WebhookRecord,
   payload: Record<string, unknown>,
-  stillWanted: () => boolean = () => true,
+  stillWanted: () => boolean | Promise<boolean> = () => true,
 ): Promise<WebhookDeliveryResult | null> {
   const problem = await targetProblem(hook.url)
   if (problem) return { ok: false, status: null, error: problem }
-  if (!stillWanted()) return null
+  let wanted: boolean
+  try {
+    wanted = await stillWanted()
+  } catch (error) {
+    /* access could not be read just now: a failed attempt, retried like any other */
+    return {
+      ok: false,
+      status: null,
+      error: `could not check access: ${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+  if (!wanted) return null
   const body = JSON.stringify(payload)
   const timestamp = Date.now()
   try {
@@ -542,13 +553,12 @@ function record(hook: WebhookRecord, ticket: number, result: WebhookDeliveryResu
   )
 }
 
-/** Whether this hook hears about this canvas at all: its owner has durable
- *  access, the canvas is the hook's own when it is scoped to one, and the
- *  canvas is inside the hook's workspace limit. */
-function covers(hook: WebhookRecord, canvas: Canvas): boolean {
+/** Whether this hook's scope takes in the canvas: the canvas is the hook's own
+ *  when it is scoped to one, and it is inside the hook's workspace limit. Its
+ *  owner's durable access is read separately (the database decides it). */
+function inScope(hook: WebhookRecord, canvas: Canvas): boolean {
   return (
     (hook.canvasId === null || hook.canvasId === canvas.id) &&
-    hasDurableCanvasAccess(hook.userId, canvas) &&
     withinWorkspaceLimit(hook.workspaceIds, hook.userId, canvas)
   )
 }
@@ -557,10 +567,16 @@ function covers(hook: WebhookRecord, canvas: Canvas): boolean {
  *  deleted or paused meanwhile, and the canvas is still one it covers.
  *  Asked right before every POST, first attempt included, and before every
  *  retry — access can go away during a DNS lookup or a back-off. */
-function stillDeliverable(hook: WebhookRecord, canvasId: string): boolean {
+async function stillDeliverable(hook: WebhookRecord, canvasId: string): Promise<boolean> {
   if (hooks.get(hook.id) !== hook || !hook.enabled) return false
   const canvas = store.getCanvas(canvasId)
-  return !!canvas && covers(hook, canvas)
+  return (
+    !!canvas &&
+    inScope(hook, canvas) &&
+    (await hasDurableCanvasAccess(hook.userId, canvas)) &&
+    hooks.get(hook.id) === hook &&
+    hook.enabled
+  )
 }
 
 async function send(
@@ -576,7 +592,11 @@ async function send(
   if (result.ok || attempt >= RETRY_DELAYS_MS.length) return
   const delay = RETRY_DELAYS_MS[attempt] ?? 0
   const timer = setTimeout(() => {
-    if (stillDeliverable(hook, canvasId)) void send(hook, canvasId, payload, attempt + 1)
+    void stillDeliverable(hook, canvasId).then(
+      (deliverable) => (deliverable ? send(hook, canvasId, payload, attempt + 1) : undefined),
+      /* access could not be read: the attempt reads it again, and records it if it still cannot */
+      () => send(hook, canvasId, payload, attempt + 1),
+    )
   }, delay)
   timer.unref?.()
 }
@@ -587,10 +607,22 @@ export function onCanvasEvent(canvasId: string, event: CanvasEvent): void {
   if (!hooks.size || event.type === 'asset.stored') return
   const canvas = store.getCanvas(canvasId)
   if (!canvas) return
-  const targets = [...hooks.values()].filter((h) => h.enabled && h.events.includes(event.type) && covers(h, canvas))
-  if (!targets.length) return
+  const subscribed = [...hooks.values()].filter((h) => h.enabled && h.events.includes(event.type) && inScope(h, canvas))
+  if (!subscribed.length) return
   const body = deliveryBody(canvas, event)
-  for (const hook of targets) void send(hook, canvasId, body, 0)
+  /* their owners' access, in one read whatever their number */
+  durableHolders(
+    subscribed.map((h) => h.userId),
+    canvas,
+  )
+    .then((holders) => {
+      for (const hook of subscribed) if (holders.includes(hook.userId)) void send(hook, canvasId, body, 0)
+    })
+    .catch((error: unknown) => {
+      /* each hook's attempt reads its owner's access itself, and records a failure to */
+      console.error('[webhooks] could not read who may hear an event; each hook checks on its own', error)
+      for (const hook of subscribed) void send(hook, canvasId, body, 0)
+    })
 }
 
 /** A synchronous `ping`, so the settings page can show whether the other

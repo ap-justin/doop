@@ -5,6 +5,7 @@ import { sortByStack } from '../../shared/frameStack'
 import { sourceOf, type SharedComponent } from '../../shared/frameCompose'
 import type { DesignToken } from '../../shared/designTokens'
 import type { AgentRole } from '../../shared/agents'
+import { ACTIVITY_SHOWN } from '../../shared/types'
 import type {
   ActivityItem,
   AgentTask,
@@ -56,6 +57,10 @@ export interface State {
    *  everything that reads the roster (every FrameView among them). */
   peerViewports: Record<string, PeerViewport>
   activity: ActivityItem[]
+  /** the Activity tab has read the canvas's lines since the room last joined */
+  activityRead: boolean
+  /** counts the room's joins: a read answered for an earlier one is dropped */
+  activityJoin: number
   /** agent task history (newest first) — every set_status becomes a task */
   tasks: AgentTask[]
   /** human feedback on tasks (newest first) */
@@ -174,6 +179,8 @@ export interface State {
   /** a request for the frame holding this comment thread to open its pin —
    *  the Comments panel raises it; the FrameView that owns the root consumes it */
   threadRequest: { id: string; at: number } | null
+  /** a request for a frame to enter image crop mode on one of its layers (from the Image popover) */
+  cropRequest: { frameId: string; selector: string; at: number } | null
   /** when the "Design it" composer in the Agents tab was last asked to take
    *  focus (⌘/) — a timestamp, so a composer that mounts long after an old
    *  request does not grab the keyboard */
@@ -229,7 +236,10 @@ export interface State {
   /** camera write that keeps the follow alive — only the follow loop uses it */
   setViewportFollowing(v: Viewport): void
   setStatus(clientId: string, status: string | null): void
-  setActivity(items: ActivityItem[]): void
+  /** the room (re)joined: the Activity tab reads the canvas's lines again when shown */
+  resetActivity(): void
+  /** the lines the Activity tab read during join `join`, joined to those the room sent meanwhile */
+  takeActivity(items: ActivityItem[], join: number): void
   pushActivity(item: ActivityItem): void
   setTasks(tasks: AgentTask[]): void
   upsertTask(task: AgentTask): void
@@ -241,8 +251,12 @@ export interface State {
    *  loaded page it lands on is loaded no more until it is read again */
   upsertFrame(f: Frame | WireFrame): void
   patchFrameLocal(frameId: string, patch: Partial<Frame>): void
+  /** several frames patched (keyed by id) and, when given, the snap guides set, in one store
+   *  update: a drag step moves its whole group without every subscriber checking once per frame */
+  patchFramesLocal(patches: Readonly<Record<string, Partial<Frame>>>, snapGuides?: SnapGuide[]): void
   removeFrame(frameId: string): void
   renameCanvasLocal(name: string): void
+  setThumbnailLocal(frameId: string | null): void
   closeSharingLocal(): void
   /** upsert (doc set) or remove (doc null) a style guide on the open canvas */
   setGuidelineLocal(name: string, doc: GuidelineDoc | null): void
@@ -275,6 +289,9 @@ export interface State {
   requestOpenThread(commentId: string): void
   /** the owning frame has opened the thread */
   clearThreadRequest(): void
+  /** open crop mode on an image layer in its owning frame */
+  requestImageCrop(frameId: string, selector: string): void
+  clearCropRequest(): void
   /** put the keyboard in the Agents tab's composer (the page opens the panel
    *  on that tab first) */
   requestComposerFocus(): void
@@ -288,8 +305,9 @@ export interface State {
   /** picks a tool the caller's role allows; drawing needs edit, the
    *  Comment tool needs comment — anything else is ignored */
   setTool(tool: Tool): void
-  /** the share link changed under an open canvas: the caller's role now */
-  setRole(role: CanvasRole): void
+  /** the share link, a folder or a setting changed under an open canvas: the
+   *  caller's role now, and whether they may approve frames */
+  setRole(role: CanvasRole, approver: boolean): void
   setPanMode(v: boolean): void
   setFileDragging(v: boolean): void
   setInspectorOpen(v: boolean): void
@@ -399,6 +417,8 @@ export const useStore = create<State>((set, get) => ({
   cursors: {},
   peerViewports: {},
   activity: [],
+  activityRead: false,
+  activityJoin: 0,
   tasks: [],
   feedback: [],
   comments: [],
@@ -410,6 +430,7 @@ export const useStore = create<State>((set, get) => ({
   flyTo: null,
   followedAgent: null,
   threadRequest: null,
+  cropRequest: null,
   composerFocusAt: 0,
   composerDrafts: {},
   composerSend: null,
@@ -621,9 +642,19 @@ export const useStore = create<State>((set, get) => ({
       if (!p) return {}
       return { presences: { ...s.presences, [clientId]: { ...p, status: status ?? undefined } } }
     }),
-  setActivity: (activity) => set({ activity }),
+  resetActivity: () => set((s) => ({ activity: [], activityRead: false, activityJoin: s.activityJoin + 1 })),
+  takeActivity: (items, join) =>
+    set((s) => {
+      /* asked before the room joined again: lines sent while it was away may be missing */
+      if (join !== s.activityJoin) return {}
+      const known = new Set(s.activity.map((a) => a.id))
+      const joined = [...s.activity, ...items.filter((a) => !known.has(a.id))].sort((a, b) => b.at - a.at)
+      return { activity: joined.slice(0, ACTIVITY_SHOWN), activityRead: true }
+    }),
   pushActivity: (item) =>
-    set((s) => (s.activity.some((a) => a.id === item.id) ? {} : { activity: [item, ...s.activity].slice(0, 100) })),
+    set((s) =>
+      s.activity.some((a) => a.id === item.id) ? {} : { activity: [item, ...s.activity].slice(0, ACTIVITY_SHOWN) },
+    ),
   setTasks: (tasks) => set({ tasks }),
   upsertTask: (task) =>
     set((s) => {
@@ -679,12 +710,23 @@ export const useStore = create<State>((set, get) => ({
           : {}),
       }
     }),
-  patchFrameLocal: (frameId, patch) =>
+  patchFrameLocal: (frameId, patch) => get().patchFramesLocal({ [frameId]: patch }),
+  patchFramesLocal: (patches, snapGuides) =>
     set((s) => {
-      if (!s.canvas) return {}
-      const local = asSource(patch, s.canvas.components)
-      const frames = s.canvas.frames.map((f) => (f.id === frameId ? { ...f, ...local } : f))
-      return { canvas: { ...s.canvas, frames: 'z' in patch ? sortByStack(frames) : frames } }
+      /* no guides before and none now keeps the array, so the guide layer does not render again */
+      const guides = snapGuides && (snapGuides.length || s.snapGuides.length) ? { snapGuides } : {}
+      const { canvas } = s
+      if (!canvas) return guides
+      const locals = new Map<string, Partial<Frame>>()
+      for (const [frameId, patch] of Object.entries(patches)) {
+        locals.set(frameId, asSource(patch, canvas.components))
+      }
+      const frames = canvas.frames.map((f) => {
+        const local = locals.get(f.id)
+        return local ? { ...f, ...local } : f
+      })
+      const restack = Object.values(patches).some((patch) => 'z' in patch)
+      return { canvas: { ...canvas, frames: restack ? sortByStack(frames) : frames }, ...guides }
     }),
   removeFrame: (frameId) =>
     set((s) => {
@@ -702,6 +744,8 @@ export const useStore = create<State>((set, get) => ({
       }
     }),
   renameCanvasLocal: (name) => set((s) => (s.canvas ? { canvas: { ...s.canvas, name } } : {})),
+  setThumbnailLocal: (frameId) =>
+    set((s) => (s.canvas ? { canvas: { ...s.canvas, thumbnailFrameId: frameId ?? undefined } } : {})),
   closeSharingLocal: () =>
     set((s) =>
       s.canvas
@@ -792,6 +836,8 @@ export const useStore = create<State>((set, get) => ({
   requestFlyToPoint: (x, y) => set({ flyTo: { point: { x, y }, at: Date.now() } }),
   requestOpenThread: (id) => set({ threadRequest: { id, at: Date.now() } }),
   clearThreadRequest: () => set({ threadRequest: null }),
+  requestImageCrop: (frameId, selector) => set({ cropRequest: { frameId, selector, at: Date.now() } }),
+  clearCropRequest: () => set({ cropRequest: null }),
   requestComposerFocus: () => set({ composerFocusAt: Date.now() }),
   setComposerDraft: (canvasId, text) =>
     set((s) => ({
@@ -836,12 +882,12 @@ export const useStore = create<State>((set, get) => ({
     })
   },
   setTool: (tool) => set((s) => (toolAllowed(tool, roleOf(s)) ? { tool, toolIsDefault: false } : {})),
-  setRole: (role) =>
+  setRole: (role, approver) =>
     set((s) => {
       if (!s.canvas) return {}
       const demoted = !roleAllows(role, 'edit')
       return {
-        canvas: { ...s.canvas, role },
+        canvas: { ...s.canvas, role, approver },
         ...(!toolAllowed(s.tool, role) || (s.tool === 'select' && !roleAllows(roleOf(s), 'comment'))
           ? /* a role change that takes the tool away, or a promotion from view (Select was all it had) */
             { tool: defaultTool(role), toolIsDefault: true }
@@ -1029,6 +1075,12 @@ export function canCommentOpenCanvas(s: Pick<State, 'canvas'>): boolean {
 /** The tool a canvas opens with: Comment for anyone who may comment, else Select. */
 export function defaultTool(role: CanvasRole): Tool {
   return toolAllowed('comment', role) ? 'comment' : 'select'
+}
+
+/** May the caller mark the open canvas's frames approved? Editors may, unless
+ *  the workspace keeps approval to approvers (server/access.ts canApproveCanvas). */
+export function canApproveOpenCanvas(s: Pick<State, 'canvas'>): boolean {
+  return canEditOpenCanvas(s) && s.canvas?.approver !== false
 }
 
 /** Select, Hand and the Comment tool for commenters; every tool for editors. */

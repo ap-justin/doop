@@ -47,7 +47,7 @@ const frame = (id: string, pageId?: string): Frame => ({
 })
 
 beforeEach(() => {
-  for (const canvas of store.allCanvases()) store.deleteCanvas(canvas.id)
+  for (const canvas of [...store.canvases.values()]) store.deleteCanvas(canvas.id)
   rig.savedFrames = []
   rig.duringCopy = null
 })

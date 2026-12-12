@@ -1,6 +1,7 @@
 import type { AgentBrand } from './agentBrand.ts'
 import type { BillingInterval, WorkspaceStatus } from './billing.ts'
 import type { CanvasRole, LinkAccess } from './canvasRole.ts'
+import type { ApprovalPolicy, PersonalCanvasPolicy } from './folders.ts'
 import type { ComponentDef, WireComponentDef } from './components.ts'
 import type { AgentRole } from './agents.ts'
 import type { DesignToken } from './designTokens.ts'
@@ -85,6 +86,8 @@ export interface CanvasMeta {
   shared?: boolean
   /** the shared workspace it lives in; unset = a personal canvas */
   workspaceId?: string
+  /** the workspace folder it is filed in; unset = the workspace's top level */
+  folderId?: string
   createdAt: number
   updatedAt: number
   frameCount: number
@@ -158,10 +161,20 @@ export interface Canvas {
   /** what the share link grants people who are not the owner or invited:
    *  'view', 'comment' or 'edit', or 'none' (private — the default; unset
    *  means 'none'). See shared/canvasRole.ts. */
+  /** the frame someone picked as the canvas's thumbnail ("Set as thumbnail");
+   *  unset = none picked, the default rule applies (shared/canvasPreview.ts) */
+  thumbnailFrameId?: string
+  /** the frame dashboards preview, worked out by the server whenever the
+   *  canvas is loaded and changes (shared/canvasPreview.ts); '' = worked out,
+   *  nothing to show; unset = not worked out yet */
+  previewFrameId?: string
   linkAccess?: LinkAccess
   /** the caller's own role, set on the copy a canvas GET or a room `init`
    *  hands one person; never stored */
   role?: CanvasRole
+  /** may the caller mark this canvas's frames approved (server/access.ts
+   *  `canApproveCanvas`); set beside `role`, never stored */
+  approver?: boolean
   /** on a canvas that publishes a workspace library, the page its component
    *  mains are on, where a link naming no page opens (shared/pages.ts). Set on
    *  the copy a canvas GET or a room `init` hands out; never stored */
@@ -174,12 +187,18 @@ export interface Canvas {
   team?: AgentRole[]
   /** user ids invited to collaborate (the owner is not listed) */
   memberIds?: string[]
+  /** the invites that grant less than edit, by user id; an invited member
+   *  missing here edits */
+  memberRoles?: Record<string, Exclude<CanvasRole, 'edit'>>
   /** reusable designs on this canvas; unset = none. See shared/components.ts. */
   components?: ComponentDef[]
   /** the shared workspace this canvas belongs to — every workspace member
    *  can open it, on top of the owner and invited members. Unset = the
    *  owner's personal space. */
   workspaceId?: string
+  /** the folder of its workspace it is filed in (shared/folders.ts); unset =
+   *  the workspace's top level, which every member edits */
+  folderId?: string
   /** set while the owner lists this canvas in the community gallery. The
    *  gallery shows previews and hands out copies — it never opens the
    *  canvas itself, so publishing does not change who can edit it. */
@@ -260,6 +279,10 @@ export interface WorkspaceSummary {
   libraryPublish: LibraryPublishPolicy
   /** may its canvases be shared by link or listed in the Community gallery */
   linkSharing: LinkSharingPolicy
+  /** who may mark frames approved in it */
+  approvals: ApprovalPolicy
+  /** may its members keep canvases in their personal space */
+  personalCanvases: PersonalCanvasPolicy
   createdAt: number
   updatedAt: number
 }
@@ -508,7 +531,7 @@ export interface RepoCardPayload {
 }
 
 /** Who carries out a repo import's cards: the Doop Agent on a model account,
- *  the Claude Plan on the person's desktop, or their own MCP agent (`client`
+ *  the Claude Plan or a CLI agent on the person's desktop, or their own MCP agent (`client`
  *  is its OAuth application's name, for opening it with a prompt). */
 export type GithubImportRunner =
   { kind: 'doop' } | { kind: 'plan'; online: boolean } | { kind: 'agent'; client?: string }
@@ -597,6 +620,9 @@ export interface ElementComment {
    *  root's anchor and are listed under its pin instead of getting their own */
   parentId?: string
 }
+
+/** how many of a canvas's newest activity lines its Activity tab shows */
+export const ACTIVITY_SHOWN = 100
 
 export interface ActivityItem {
   id: string
@@ -689,7 +715,7 @@ export type ServerMessage =
       serverBuild: string
     }
   /** the share link changed: the receiver's role on this canvas now */
-  | { type: 'role'; role: CanvasRole }
+  | { type: 'role'; role: CanvasRole; approver: boolean }
   | { type: 'presence:join'; presence: Presence }
   | { type: 'presence:leave'; clientId: string }
   | { type: 'cursor'; clientId: string; x: number; y: number }
@@ -724,6 +750,7 @@ export type ServerMessage =
   | { type: 'frame:deleted'; frameId: string; actor: Actor }
   | { type: 'frame:streaming'; frameId: string; active: boolean; actor: Actor }
   | { type: 'canvas:renamed'; name: string; actor: Actor }
+  | { type: 'canvas:thumbnail'; frameId: string | null; actor: Actor }
   /** the workspace's admins switched link sharing off: the canvas is private
    *  and out of the Community gallery (an owner's Share modal follows) */
   | { type: 'canvas:sharing-closed' }

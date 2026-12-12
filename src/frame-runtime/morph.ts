@@ -1,3 +1,4 @@
+import { syncCropVisibility } from './images'
 import { syncPathVisibility } from './paths'
 import { replayScript } from './replay'
 import { holdStill, releaseStill } from './sheets'
@@ -94,6 +95,7 @@ function morph(html: string): void {
     morphChildren(document.body, doc.body)
     activateScripts()
     syncPathVisibility()
+    syncCropVisibility(true)
   } catch {
     if (doc) document.documentElement.innerHTML = doc.documentElement.innerHTML
   }

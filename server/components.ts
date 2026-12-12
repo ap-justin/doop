@@ -1,6 +1,7 @@
 import { rendersWhole } from './frameRest.ts'
 import { customAlphabet } from 'nanoid'
 import { serializeOuter } from 'parse5'
+import { sameMarkup, sameMarkupList } from '../shared/attrAngles.ts'
 import {
   MAX_COMPONENT_HISTORY,
   USE_TAG,
@@ -309,10 +310,12 @@ function prepareMains(
     const lost = newlyRenamedRootClasses(def.template, template, id)
     if (lost.length) warnOwnRootRules(canvas, frameId, def, lost, ctx)
     const same =
-      /* a definition saved before frames were rewritten still holds Iconify hotlinks: the same icons */
-      withHostedIcons(def.template) === template &&
+      /* a definition saved before frames were rewritten still holds Iconify hotlinks: the same icons.
+         And one saved by an older serializer writes `<` and `>` in attribute values its own way
+         (shared/attrAngles.ts): the same markup, never a revision */
+      sameMarkup(withHostedIcons(def.template), template) &&
       withHostedIcons(def.css) === css &&
-      JSON.stringify(def.head) === JSON.stringify(head) &&
+      sameMarkupList(def.head, head) &&
       JSON.stringify(def.props) === JSON.stringify(props) &&
       JSON.stringify(def.slots) === JSON.stringify(slots)
     if (same && def.mainFrameId === frameId) continue
@@ -393,26 +396,6 @@ function warnOwnRootRules(canvas: Canvas, mainFrameId: string, def: ComponentDef
     code: 'root_class_renamed',
     message: `“${def.name}”'s root class is now renamed per component, so ${found}${notChecked} ${advice}`,
   })
-}
-
-/**
- * Re-derive these definitions from their mains in this frame, as a write of the frame would,
- * and nothing else: no other main is looked at and no instance is rendered again. `html` is
- * the frame as the pass would leave it; it differs only where a main needed part keys, wore
- * the component's renamed class names (put back to natural ones, in its own stylesheets too), gained the
- * `data-<name>` marks of its booleans that default to on, or had its block of nested-root rules
- * (`data-doop-main-css`) change.
- */
-export function rederiveFromMains(
-  canvas: Canvas,
-  frameId: string,
-  ids: ReadonlySet<string>,
-  by: string,
-): { html: string; saved: ComponentDef[] } {
-  const frame = store.getFrame(frameId)
-  if (!frame) return { html: '', saved: [] }
-  const mains = prepareMains(canvas, frameId, frame.html, by, contextFor(canvas.id), ids)
-  return { html: mains.html, saved: [...mains.changed, ...mains.moved] }
 }
 
 export interface PreparedHtml {

@@ -13,7 +13,7 @@ import type { Frame } from '../../shared/types'
 import type { WireComponentDef } from '../../shared/components'
 import { canEditOpenCanvas, pickedSelectors, useStore } from '../lib/store'
 import { layerPlacement } from '../lib/frameBridge'
-import { currentPageCanvas, usePageCanvas } from '../lib/pages'
+import { currentPageCanvas, usePageFramesIgnoringBoxes } from '../lib/pages'
 import { PagesPanel, sectionHeading } from './PagesPanel'
 import { getIdentity } from '../lib/identity'
 import { renameComponent, rootPartKey } from '../lib/components'
@@ -259,11 +259,12 @@ export function LayersPanel({
   const readOnly = useStore((s) => !canEditOpenCanvas(s))
   /* the Components tab wears a dot while its library waits on someone: changes
      not yet published, or published updates not yet taken */
-  const libraryStatus = useLibraryStatus(useStore((s) => s.canvas?.id))
+  const canvasId = useStore((s) => s.canvas?.id)
+  const libraryStatus = useLibraryStatus(canvasId)
   const attention = libraryAttention(libraryStatus)
   const libraryWaits = !readOnly && attention.unpublished + attention.updates > 0
-  const pageCanvas = usePageCanvas()
-  const frames = useMemo(() => pageCanvas?.frames ?? [], [pageCanvas])
+  /* the rows show no frame's box, so a drag or a resize does not draw the rail again */
+  const frames = usePageFramesIgnoringBoxes()
   const selectedId = useStore((s) => s.selectedId)
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElement = useStore((s) => s.selectedElement)
@@ -819,7 +820,7 @@ export function LayersPanel({
         <>
           {/* Figma's order: the pages at the top, the frames of the active page
           under them, the search at the bottom within thumb's reach */}
-          {pageCanvas && <PagesPanel key={pageCanvas.id} canvasId={pageCanvas.id} />}
+          {canvasId && <PagesPanel key={canvasId} canvasId={canvasId} />}
           <div className={cn('mt-1.5 flex h-6 flex-none items-center justify-between pr-2.5 pl-3.5', sectionHeading)}>
             <span data-slot="frame-section-heading" className={sectionHeading}>
               {t('panels.layersTitle')}
@@ -916,7 +917,7 @@ export function LayersPanel({
  *  control and the Layers mark. The frame count lives in the tooltip only. */
 export function LayersRailToggle({ docked = false }: { docked?: boolean }) {
   const setLayersOpen = useStore((s) => s.setLayersOpen)
-  const count = usePageCanvas()?.frames.length ?? 0
+  const count = usePageFramesIgnoringBoxes().length
   const t = useT()
   return (
     <Toolbar
