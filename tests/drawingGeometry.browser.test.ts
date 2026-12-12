@@ -604,7 +604,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       await page.waitForSelector(threadReply(title))
     }
     const savedTexts = () => saved.filter((f) => f.id !== 'plain').map((f) => f.html)
-    /* a Text tool click on a text already drawn edits that text, so each new one goes on a spot of its own (a drawn text takes about 80px of the column) */
+    /* a Text tool click on a text already drawn edits that text, so each new one goes on a spot of its own
+       (a drawn text takes about 80px of the column) */
     let spots = 0
     const nextTextSpot = () => [1000, 420 + 110 * spots++] as const
     let typed = 0

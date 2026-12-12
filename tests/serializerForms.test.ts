@@ -144,8 +144,8 @@ function keptCanvas() {
 }
 
 /* a class a component's stylesheet styles is renamed `<name>__in-<id>` inside its instances
-   (server/componentClasses.ts), and a definition kept from before it gains a revision with them, so an
-   instance in a main is rendered again at the next one; these tests are about attribute escapes, so they
+   (server/componentClasses.ts), and a definition kept from before gains a revision with them, so an
+   instance in a main is rendered again at the next write. These tests are about attribute escapes: they
    read natural names and no revision marks, and an instance rendered again is the same markup */
 const natural = (text: string) => text.replace(/__in-[a-z0-9]+/g, '').replace(/ data-doop-rev="\d+"/g, '')
 
