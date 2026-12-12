@@ -13,7 +13,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const out = path.join(root, 'node_modules/.cache/server-bundle')
 
 /* `--without=<package>` leaves a package out of the output: imports of it (and of the bundled
-   modules that import it, `WITHOUT_ALSO`) resolve to a stub that throws when evaluated. esbuild
+   modules that import it and the packages that only serve it, `WITHOUT_ALSO`) resolve to a stub that throws when evaluated. esbuild
    inlines `import()` targets, so leaving it external instead would put its static import at the
    bundle's top level, and node would fail to resolve it before any code ran */
 const without = process.argv.filter((arg) => arg.startsWith('--without=')).map((arg) => arg.slice('--without='.length))
