@@ -17,8 +17,13 @@ const out = path.join(root, 'node_modules/.cache/server-bundle')
    inlines `import()` targets, so leaving it external instead would put its static import at the
    bundle's top level, and node would fail to resolve it before any code ran */
 const without = process.argv.filter((arg) => arg.startsWith('--without=')).map((arg) => arg.slice('--without='.length))
-/* not external: a second drizzle-orm copy would fail drizzle's entityKind checks */
-const WITHOUT_ALSO = { '@electric-sql/pglite': ['drizzle-orm/pglite'] }
+/* drizzle-orm/pglite is not external: a second drizzle-orm copy would fail drizzle's entityKind
+   checks. The other two are the packages of the embedded data directory upgrade
+   (server/db/pgliteUpgrade.ts), inlined by esbuild like any `import()` target, and no more
+   use to a build without pglite than pglite itself */
+const WITHOUT_ALSO = {
+  '@electric-sql/pglite': ['drizzle-orm/pglite', '@electric-sql/pglite-pg18', '@electric-sql/pglite-tools'],
+}
 /* server/db/index.ts reaches pglite (via `await import()`) only when DATABASE_URL is unset */
 const needsDatabaseUrl = without.includes('@electric-sql/pglite')
 
