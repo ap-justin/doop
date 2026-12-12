@@ -1076,7 +1076,7 @@ describe('workspace folders and moves under a limited key', () => {
       expect(inside.isError, inside.text).toBe(false)
     })
 
-    it('still creates, lists, renames and deletes folders in its workspace, and everywhere with no limit', async () => {
+    it('still creates, lists, renames and deletes folders in its workspace, and creates and lists in every workspace with no limit', async () => {
       const made = await callTool(limited, 'create_folder', { name: 'Made by key', workspace_id: wsA })
       expect(made.isError, made.text).toBe(false)
       const id = (JSON.parse(made.text) as { id: string }).id
