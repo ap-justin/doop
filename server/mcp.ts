@@ -735,7 +735,7 @@ export function buildMcpServer(
       }
       if (workspaceId) {
         const ws = workspaces.getWorkspace(workspaceId)
-        if (!ws || !workspaces.isWorkspaceMember(ws.id, ownerId) || (workspaceLimit && !workspaceLimit.includes(ws.id)))
+        if (!ws || !workspaces.isWorkspaceMember(ws.id, ownerId) || !limitIncludes(workspaceLimit, ws.id))
           return err(`no workspace with id ${workspaceId}`)
         if (!workspaces.isActive(ws))
           return err(`workspace "${ws.name}" needs a Team plan before canvases can be added`)

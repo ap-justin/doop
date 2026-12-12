@@ -1139,6 +1139,20 @@ describe('workspace folders and moves under a limited key', () => {
       expect(after.text.replaceAll(own.canvasId, '<id>')).toBe(missing.text.replaceAll('zz-no-canvas', '<id>'))
       const listed = JSON.parse((await callTool(key, 'list_canvases', {})).text) as { id: string }[]
       expect(listed.map((c) => c.id)).not.toContain(own.canvasId)
+      const write = await callTool(key, 'update_canvas', {
+        canvas_id: own.canvasId,
+        name: 'Taken',
+        agent_name: 'Mover',
+      })
+      expect(write.isError).toBe(true)
+    })
+
+    it('stays with the key when moved to another workspace the key lists', async () => {
+      const key = await mint({ name: 'moves-both', workspaceIds: [wsA, wsB] })
+      const own = await seedCanvas(owner, 'Moves within', wsA)
+      expect((await owner.put(`/api/canvases/${own.canvasId}/workspace`, { workspaceId: wsB })).status).toBe(200)
+      const after = await callTool(key, 'get_canvas', { canvas_id: own.canvasId, agent_name: 'Mover' })
+      expect(after.isError, after.text).toBe(false)
     })
   })
 })

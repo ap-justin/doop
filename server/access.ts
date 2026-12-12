@@ -171,7 +171,7 @@ function inLimit(limit: WorkspaceLimit, person: PersonAccess | undefined, worksp
   return !!workspaceId && limit.includes(workspaceId) && !!person?.workspaces.has(workspaceId)
 }
 
-/** `canvasRole` for a key or hook with a workspace limit: null for a canvas outside it, decided from
+/** `canvasRole` for an agent key with a workspace limit: null for a canvas outside it, decided from
  *  the canvas's row and the person's memberships in the same read as the role, so a canvas that
  *  was just moved is judged by where it is now. */
 export async function canvasRoleWithin(
