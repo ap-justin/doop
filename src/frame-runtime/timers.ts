@@ -15,3 +15,7 @@ export function clearTimeout(id: number | null | undefined): void {
 export function requestAnimationFrame(callback: FrameRequestCallback): number {
   return window.requestAnimationFrame(callback)
 }
+
+export function cancelAnimationFrame(id: number): void {
+  window.cancelAnimationFrame(id)
+}

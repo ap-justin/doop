@@ -1,0 +1,43 @@
+import type { Catalog } from '..'
+
+export const invite: Catalog['invite'] = {
+  linkLine: '请把此链接发给 {email}。链接仅可使用一次，7 天后失效。',
+  sent: '已向 {email} 发送邀请',
+  linkAria: '发给 {email} 的邀请链接',
+  copyLink: '复制链接',
+  linkCopied: '链接已复制',
+  copyFailed: '无法复制。请选中链接后手动复制。',
+  waiting: '等待注册',
+  revoke: '撤销',
+  revokeAria: '撤销发给 {email} 的邀请',
+  revokeFailed: '无法撤销邀请',
+
+  titleWorkspace: '加入 {name}',
+  titleCanvas: '打开 {name}',
+  ledeWorkspace: '{inviter} 邀请你加入工作区“{name}”。',
+  ledeCanvas: '{inviter} 邀请你协作编辑“{name}”。',
+  email: '邮箱',
+  name: '你的姓名',
+  password: '密码',
+  passwordHint: '至少 8 个字符',
+  create: '创建账号并加入',
+  creating: '正在创建你的账号…',
+  failed: '无法接受邀请',
+  tooManyAttempts: '尝试次数过多。请稍候再试。',
+  stillWorking: '此邀请仍在处理中。请稍后再试。',
+  passwordRejected: '无法使用该密码。请选择 8 到 128 个字符的密码。',
+
+  existsTitle: '你已有账号',
+  existsText: '使用 {email} 的账号已存在。请登录后加入。',
+  signIn: '登录',
+  joining: '正在加入…',
+  joinFailed: '暂时无法加入。该链接仍然有效。',
+  wrongAccount: '你当前登录的是 {current}，但此邀请发给 {email}。',
+  signOut: '退出登录',
+  wrongAccountHint: '退出登录后即可以 {email} 的身份继续。',
+
+  invalidTitle: '此邀请链接已失效',
+  invalidText: '请向邀请你的人索取新的链接。',
+  loadFailedTitle: '无法加载此邀请',
+  loadFailed: '请检查网络连接后重试。',
+}

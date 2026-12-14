@@ -33,10 +33,17 @@ White system (Doop UI v2, canvas guideline `doop-ui-system`): neutral greys, no 
   aliases). `--font-mono`: `'Geist Mono', ui-monospace, monospace` - values only (ids, sizes,
   numbers, key caps, code); the mono-uppercase caption voice is retired, captions and field labels
   are `text-caption` / `text-label` in sentence case. `--font-hero`: `'Hanken Grotesk'` Light - the
-  home greeting, and nothing else (loaded in `index.html`). Every font stack lists `'Doop Keys'`
+  home greeting, and nothing else. The three faces are served from Doop's origin (`src/fonts.css`,
+  the woff2 files of the `@fontsource` packages, split by `unicode-range`, `font-display: swap`),
+  never from Google Fonts, and the build preloads Inter's latin file from `index.html`
+  (`scripts/vite/fontPreload.ts`, which finds its hashed name in the bundle). Text drawn before a face
+  arrives uses `'Inter Fallback'` / `'Geist Mono Fallback'`, local Arial and Menlo / Courier New
+  scaled to the face's width and line metrics (the numbers and how they were worked out are in
+  `src/fonts.css`), so the swap does not move the layout. Every font stack lists `'Doop Keys'`
   after its face: a 5 KB cut of the full Inter, inlined in `src/styles.css`, carrying only
   the key symbols (⌘ ⌥ ⇧ ⌃ ⌫ ↩ ⇥ ⎋, arrows) the Google Fonts builds of Inter and Geist Mono drop, so
-  shortcut hints never fall back to the OS font's undersized glyphs. A new symbol in a hint goes
+  shortcut hints never fall back to the OS font's undersized glyphs; it sits before the fallback face,
+  which would otherwise draw those symbols for good. A new symbol in a hint goes
   into its `unicode-range` and the subset (rebuild steps in `src/styles.css`). There is no
   serif: Instrument Serif was retired, and page-level headings outside the dashboard (sign-in,
   not-found, the desktop handoff) use `DashTitle` like every other page title.
@@ -88,7 +95,7 @@ White system (Doop UI v2, canvas guideline `doop-ui-system`): neutral greys, no 
   browser. `index.html` paints it before the bundle loads; `src/lib/theme.ts` owns it after that
   (`initTheme()` in `main.tsx`, `useTheme()` in components). Controls: Settings -> Appearance and
   the account menu.
-- `--success` / `--success-ink` and `--warning` / `--warning-ink` are the status colours; use
+- `--success` / `--success-ink` and `--warning` / `--warning-ink` are the status colors; use
   them (`bg-success`, `text-success-ink`) rather than literal greens. Text on an ink fill is
   `text-paper`, never `text-white`, so it flips with the theme. `text-white` is for brand and
   accent fills and for dark overlays, which stay dark in both themes.
@@ -99,18 +106,18 @@ White system (Doop UI v2, canvas guideline `doop-ui-system`): neutral greys, no 
   `storybook-static/`. Config in `.storybook/`, stories in `src/stories/` (CSF3, `*.stories.tsx`).
   It rides on the app's own `vite.config.ts`, so Tailwind, the `@` alias and the fonts need no second
   setup, and the toolbar's theme switch flips `.dark` the way `src/lib/theme.ts` does.
-- Foundations (colours, the type scale, radii, shadows, every icon) render from the live tokens;
+- Foundations (colors, the type scale, radii, shadows, every icon) render from the live tokens;
   Primitives cover `src/components/ui`; Marks is the one page every logo and avatar comes from;
   Shell shows the rail and the search palette with sample data. A new primitive is not done until it
   has a story, and a new screen starts from this catalogue rather than from a blank file.
 
 ## Component index (`src/components/ui`)
 
-Screens compose these; they do not draw their own buttons, fields, sizes, weights or colours (a
+Screens compose these; they do not draw their own buttons, fields, sizes, weights or colors (a
 `no-restricted-syntax` rule in `.oxlintrc.json` holds `src/pages/**`, `src/components/**`
 and `src/integrations/**` to it, banning raw elements and `role="button"` divs, arbitrary and
 stock Tailwind type sizes and radii, `leading-[…]` / `tracking-[…]`, weights past `font-semibold`
-and hex colours; nothing outside `src/components/ui` is exempt).
+and hex colors; nothing outside `src/components/ui` is exempt).
 Each has a story.
 
 - `Button` - the ring button, one black `primary` per screen (`variant="brand"` is the accent
@@ -188,7 +195,7 @@ Each has a story.
   `error`, and the `manual` steps in a `Disclosure`.
 - `Avatar` - the one presence face: a disc on a 2px surface collar, any px `size` (24 in the
   presence pill, 18 on a canvas card, 28-32 in menus and rows); a person is initials on a 22% tint
-  of their colour, an agent its brand mark on the surface, `glaze` for an agent at work, `stacked`
+  of their color, an agent its brand mark on the surface, `glaze` for an agent at work, `stacked`
   to overlap, `children` replaces the initials. `PresenceFace` in `PeerAvatars.tsx` is the same
   component under the canvas chrome's name. `AvatarStack` (the first `max` people plus a "+N"
   disc), `tone="ink"` (the account's own face: initials on an ink disc, no collar), `initials()`

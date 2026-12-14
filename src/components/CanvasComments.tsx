@@ -4,7 +4,7 @@ import { colorFor } from '../../shared/types'
 import { canvasPages } from '../../shared/pages'
 import { isCanvasComment, type CanvasComment } from '../../shared/comments'
 import { pinsShown as pinsVisible, useStore } from '../lib/store'
-import { api } from '../lib/api'
+import { api, noticeFailure } from '../lib/api'
 import { getIdentity } from '../lib/identity'
 import type { ComposerPlacement } from '../lib/composerPlacement'
 import { posthog } from '../lib/posthog'
@@ -159,7 +159,7 @@ export function CanvasComments({
                 api
                   .resolveComment(c.id)
                   .then(() => posthog.capture('element_comment_resolved'))
-                  .catch(console.error)
+                  .catch(noticeFailure(t('stage.resolveFailed')))
                 setOpenThread(null)
               }}
               onRetry={(id) => api.retryComment(id).catch(reportLimit)}

@@ -29,7 +29,7 @@ const { componentSystemPlan } = await import('../server/reuseNotes.ts')
 
 /**
  * What an agent hears right after a whole-frame write or a component write: blocks it wrote out
- * three times, colours the canvas has as tokens, a palette of its own on :root, and repeats
+ * three times, colors the canvas has as tokens, a palette of its own on :root, and repeats
  * inside a component's main. An agent told us it skipped tokens and components because nothing
  * said so at the moment it mattered.
  */
@@ -84,7 +84,7 @@ describe('reuse notes on frame writes', () => {
     expect(write(canvasId, repeated, false)).toEqual([])
   })
 
-  it('maps hardcoded colours to the tokens that hold them, aliases resolved', () => {
+  it('maps hardcoded colors to the tokens that hold them, aliases resolved', () => {
     const canvasId = canvasWithTokens()
     const notes = write(canvasId, page(`<h1 style="color:#111;border-color:#e5533c">Hi</h1>`))
     expect(notes).toHaveLength(1)
@@ -115,9 +115,9 @@ describe('reuse notes on frame writes', () => {
       canvasWithTokens(),
       page('<p>x</p>', '<style>:root{--ground:#f4f1ea;--ink:#1a1a1a;--lime:rgb(200 255 0)}</style>'),
     )
-    expect(
-      own.some((note) => note.includes('declares its own colour palette on :root (--ground, --ink, --lime)')),
-    ).toBe(true)
+    expect(own.some((note) => note.includes('declares its own color palette on :root (--ground, --ink, --lime)'))).toBe(
+      true,
+    )
     const clash = write(
       canvasWithTokens(),
       page('<p>x</p>', '<style>:root{--color-ink:#000;--color-accent:#f00;--x:#0f0}</style>'),
@@ -167,7 +167,7 @@ describe('reuse notes stay accurate', () => {
     expect(notes).toEqual([expect.stringContaining('redefines canvas tokens on :root (--color-ink)')])
   })
 
-  it('reads colours from declarations only, not selectors, urls, strings or comments', () => {
+  it('reads colors from declarations only, not selectors, urls, strings or comments', () => {
     const canvasId = canvasWithTokens()
     const css =
       '<style>#e5533c{display:block} /* color:#111 */ .x{fill:url(#111);content:"#111"} a[href="#111"]{color:red}</style>'

@@ -1,8 +1,11 @@
+import { DEFAULT_FRAME_STATUSES } from '../shared/frameStatuses.ts'
 import { activityOf, saveActivity } from './support/activityLog.ts'
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { FrameRunner } from '../server/propagation.ts'
 import type { Actor, Frame, ServerMessage } from '../shared/types'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
+
+const APPROVED = DEFAULT_FRAME_STATUSES.find((s) => s.category === 'approved')!
 
 /* persistence is not under test: what the entry does with an operation is */
 vi.mock('../server/db/persist.ts', () => ({
@@ -160,7 +163,7 @@ describe('the canvas write entry, on its local host', () => {
     const approved = await runCanvasWrite(canvasId, {
       type: 'set-approval',
       frameId: id,
-      ready: true,
+      status: APPROVED,
       user: { id: 'u1', name: 'Ada' },
     })
     expect(approved?.approval).toMatchObject({ status: 'ready_for_dev', approvedBy: 'Ada' })
@@ -223,7 +226,13 @@ describe('the canvas write entry, on its local host', () => {
     for (const command of [
       { type: 'write-frame', frameId: frame.id, patch: { name: 'stale' }, actor: user, ifUpdatedAt: version },
       { type: 'delete-frame', frameId: frame.id, actor: user, ifUpdatedAt: version },
-      { type: 'set-approval', frameId: frame.id, ready: true, user: { id: 'u1', name: 'Ada' }, ifUpdatedAt: version },
+      {
+        type: 'set-approval',
+        frameId: frame.id,
+        status: APPROVED,
+        user: { id: 'u1', name: 'Ada' },
+        ifUpdatedAt: version,
+      },
     ] as const) {
       const refused = await runCanvasWrite(canvasId, command).catch((error: unknown) => error)
       expect(refused).toBeInstanceOf(FrameVersionConflict)

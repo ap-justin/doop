@@ -221,14 +221,14 @@ describe('importing a Storybook from captures', () => {
     expect(assetUpload).toHaveBeenCalledTimes(1)
     expect(findComponent(canvas.id, 'Button')!.rev).toBe(rev)
 
-    /* a new brand colour is a token change: the component reads var(--primary) and is not touched */
-    const recoloured = await call('import_storybook', {
+    /* a new brand color is a token change: the component reads var(--primary) and is not touched */
+    const recolored = await call('import_storybook', {
       canvas_id: canvas.id,
       url,
       captures: [capture('oklch(0.4 0.1 250)')],
     })
-    expect(recoloured.data.result.components[0].outcome).toBe('unchanged')
-    expect(recoloured.data.result.tokens.updated).toEqual(['--primary'])
+    expect(recolored.data.result.components[0].outcome).toBe('unchanged')
+    expect(recolored.data.result.tokens.updated).toEqual(['--primary'])
     expect(store.getTokens(canvas.id).find((t) => t.name === '--primary')?.value).toBe('oklch(0.4 0.1 250)')
 
     /* new padding in code is a new revision of the component, which its instances follow */

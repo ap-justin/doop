@@ -1,3 +1,5 @@
+import path from 'node:path'
+import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { Canvas, CanvasMeta, Frame } from '../shared/types'
 import { Client, startServer, type Server } from './harness.ts'
@@ -111,4 +113,45 @@ it('moves the preview on when its frame is hidden while the next page is not in 
   /* hiding the cover reads its own page only: the next page's frame is read for the preview */
   expect((await owner.patch(`/api/frames/${cover.id}`, { hidden: true })).status).toBe(200)
   await expect.poll(async () => (await listed(owner, canvas.id))?.previewFrameId, { timeout: 10_000 }).toBe(next.id)
+}, 60_000)
+
+it('upgrades a stored automatic banner on listing and fits a manually picked one', async () => {
+  const canvas: Canvas = await (await owner.post('/api/canvases', { name: 'Banner' })).json()
+  const banner: Frame = await (
+    await owner.post(`/api/canvases/${canvas.id}/frames`, {
+      name: 'Read me',
+      width: 4520,
+      height: 120,
+      x: 0,
+      y: 0,
+    })
+  ).json()
+  const screen: Frame = await (
+    await owner.post(`/api/canvases/${canvas.id}/frames`, {
+      name: 'Screen',
+      width: 1440,
+      height: 900,
+      x: 0,
+      y: 200,
+    })
+  ).json()
+  expect((await listed(owner, canvas.id))?.previewFrameId).toBe(screen.id)
+  await server.settleWrites()
+  const dataDir = server.dataDir
+  await server.stop({ keepData: true })
+  const db = new PGlite(path.join(dataDir, 'data', 'pg'))
+  try {
+    await db.query('UPDATE canvases SET preview_frame_id = $1 WHERE id = $2', [banner.id, canvas.id])
+  } finally {
+    await db.close()
+  }
+  server = await startServer({}, dataDir)
+  owner = new Client(server)
+  expect(
+    (await owner.post('/api/auth/sign-in/email', { email: 'thumb@test.dev', password: 'password12345' })).status,
+  ).toBe(200)
+  await expect.poll(async () => (await listed(owner, canvas.id))?.previewFrameId, { timeout: 10_000 }).toBe(screen.id)
+  expect((await listed(owner, canvas.id))?.fitPreview).toBeUndefined()
+  await owner.put(`/api/canvases/${canvas.id}/thumbnail`, { frameId: banner.id })
+  expect(await listed(owner, canvas.id)).toMatchObject({ previewFrameId: banner.id, fitPreview: true })
 }, 60_000)

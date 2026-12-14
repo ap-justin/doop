@@ -115,7 +115,10 @@ const HANDLERS: { [Name in SharedToolName]?: SharedToolHandler<Name> } = {
       const result = setPrototypeStart(canvas, pageId || undefined, frameId, actor)
       if (!result.ok) return result
       captureFeature(userId, 'prototype_start_set', surface, { canvas_id: canvas.id, cleared: frameId === null })
-      return { ok: true, data: { ok: true, pages: result.pages, prototype_url: prototypeUrl(canvas.id) } }
+      return {
+        ok: true,
+        data: { ok: true, pages: result.pages, prototype_url: prototypeUrl(canvas.id, result.pageId) },
+      }
     },
   },
   set_status: {

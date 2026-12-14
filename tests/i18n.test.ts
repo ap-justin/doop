@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { en } from '../src/lib/i18n/en'
 import { ptBR } from '../src/lib/i18n/pt-BR'
+import { zhCN } from '../src/lib/i18n/zh-CN'
 import type { Catalog, MessageKey } from '../src/lib/i18n'
 
 /* the test runtime has no localStorage; the module only needs get and set */
@@ -52,16 +53,22 @@ function placeholders(message: Message): string[] {
 
 describe('catalogs', () => {
   /* the type already demands every key; this catches what it cannot see */
-  it('gives pt-BR the same keys, the same plural shape and the same placeholders as English', () => {
-    const translated = new Map(entries(ptBR))
-    for (const [key, source] of entries(en)) {
-      const message = translated.get(key)
-      expect(message, key).toBeDefined()
-      expect(typeof message, key).toBe(typeof source)
-      expect(placeholders(message!), key).toEqual(placeholders(source))
-    }
-    expect(translated.size).toBe(entries(en).length)
-  })
+  it.each([
+    ['pt-BR', ptBR],
+    ['zh-CN', zhCN],
+  ] as const)(
+    'gives %s the same keys, the same plural shape and the same placeholders as English',
+    (_locale, catalog) => {
+      const translated = new Map(entries(catalog))
+      for (const [key, source] of entries(en)) {
+        const message = translated.get(key)
+        expect(message, key).toBeDefined()
+        expect(typeof message, key).toBe(typeof source)
+        expect(placeholders(message!), key).toEqual(placeholders(source))
+      }
+      expect(translated.size).toBe(entries(en).length)
+    },
+  )
 })
 
 describe('translateIn', () => {
@@ -71,11 +78,14 @@ describe('translateIn', () => {
     expect(i18n.translateIn('pt-BR', 'settings.meterLeft', { left: 1, count: 1 })).toBe(
       '1 de 1 tarefa gratuita restante.',
     )
+    expect(i18n.translateIn('zh-CN', 'settings.meterLeft', { left: 2, count: 5 })).toBe('剩余 2 / 5 次免费任务。')
+    expect(i18n.translateIn('zh-CN', 'settings.meterLeft', { left: 1, count: 1 })).toBe('剩余 1 / 1 次免费任务。')
   })
 
   it('falls back to English, then to the key, instead of rendering a blank', () => {
     const missing = 'settings.notThere' as MessageKey
     expect(i18n.translateIn('pt-BR', missing)).toBe('settings.notThere')
+    expect(i18n.translateIn('zh-CN', missing)).toBe('settings.notThere')
   })
 })
 
@@ -98,6 +108,14 @@ describe('locale', () => {
     serverSays({ defaultLocale: 'en' })
     await i18n.initLocale()
     expect(i18n.getLocale()).toBe('pt-BR')
+  })
+
+  it('applies zh-CN when the server sets it as default', async () => {
+    serverSays({ defaultLocale: 'zh-CN' })
+    await i18n.initLocale()
+    expect(i18n.getLocale()).toBe('zh-CN')
+    expect(document.documentElement.lang).toBe('zh-CN')
+    expect(i18n.t('shell.logOut')).toBe('退出登录')
   })
 
   it('falls back to English when the server is unreachable or answers nonsense', async () => {

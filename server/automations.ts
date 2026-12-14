@@ -28,7 +28,9 @@ import {
   type Automation,
   type AutomationRun,
   type Step,
+  triggerMatchesStatus,
 } from '../shared/automations.ts'
+import { frameStatusOf, isReopened } from '../shared/frameStatuses.ts'
 
 /** Workflows share one durable runner for schedules and design approvals.
  * Approval receipts prevent duplicate dispatch after restarts or log pruning.
@@ -352,10 +354,16 @@ function sourceIsCurrent(source: ApprovedSource): boolean {
   const frame = store.getFrame(source.id)
   return (
     frame?.canvasId === source.canvasId &&
-    frame.approval?.status === 'ready_for_dev' &&
+    !!frame.approval &&
+    !isReopened(frame.approval) &&
     frame.approval.approvedAt === source.approval.approvedAt &&
     frame.approval.approvedFrameUpdatedAt === source.approval.approvedFrameUpdatedAt
   )
+}
+
+/** The status a source entered, as its canvas names it now. */
+function statusName(source: ApprovedSource): string {
+  return frameStatusOf(source.approval, actions.frameStatusesFor(source.canvasId)).name
 }
 
 function runContext(state: AutomationRunState, canvasId: string): string {
@@ -363,7 +371,7 @@ function runContext(state: AutomationRunState, canvasId: string): string {
     state.sources.length ? 'Approved designs:' : 'Design canvas:',
     ...state.sources.map(
       (s) =>
-        `${s.name.slice(0, 100)} — approved by ${s.approval.approvedBy.slice(0, 100)}\n${frameUrl(s.canvasId, s.id)}`,
+        `${s.name.slice(0, 100)} — ${statusName(s).slice(0, 60)}, set by ${s.approval.approvedBy.slice(0, 100)}\n${frameUrl(s.canvasId, s.id)}`,
     ),
     canvasUrl(canvasId),
     ...(state.links.length ? ['Workflow results:', ...state.links] : []),
@@ -385,7 +393,7 @@ async function queueAgent(
       ? [
           'Approved original source frames (IDs):',
           ...state.sources.map((s) => `${s.id} (approved revision ${s.approval.approvedFrameUpdatedAt})`),
-          'Read each original with inspect_frame and get_frame_html first. If its approval is no longer ready_for_dev, stop. Keep approved originals untouched. Create new draft frames; do not approve generated designs.',
+          'Read each original with inspect_frame and get_frame_html first. If its status has changed since (or its design changed and it went back to review), stop. Keep the originals untouched. Create new draft frames; do not approve generated designs or change any frame status.',
           '',
         ].join('\n')
       : ''
@@ -609,9 +617,11 @@ export async function runAutomation(
         .from(automationApprovals)
         .where(eq(automationApprovals.automationId, id))
       const handled = new Set(receipts.map((receipt) => `${receipt.frameId}:${receipt.approvedAt}`))
+      const statuses = actions.frameStatusesFor(canvas.id)
       for (const frame of canvas.frames) {
         if (
-          frame.approval?.status !== 'ready_for_dev' ||
+          !frame.approval ||
+          !triggerMatchesStatus(row.trigger, frame.approval, statuses) ||
           (opts.approved && frame.approval.approvedAt < row.approvalSince)
         )
           continue

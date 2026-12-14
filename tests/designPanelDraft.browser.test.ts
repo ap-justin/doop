@@ -2,7 +2,7 @@ import type { Page } from 'puppeteer-core'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Frame } from '../shared/types'
 import { findBrowserPath } from '../server/screenshot'
-import { pagePerTest } from './browser'
+import { pagePerTest, waitForFrameZoom } from './browser'
 import { canvasFrame, openCanvasPage } from './canvasPageFixture'
 
 function captureFrameUpdates(page: Page) {
@@ -28,6 +28,7 @@ describe.skipIf(!findBrowserPath())('Design panel drafts', () => {
     board.html =
       '<body><div id="a" style="height:60px;background:red">A</div><div id="b" style="height:80px;background:blue">B</div></body>'
     await openCanvasPage(page, [board])
+    await waitForFrameZoom(page, 'iframe[title="Board"]')
     await page.click('[data-row-key="f"]')
     await page.click('[data-row-key="f|#a"]')
     const fill = 'input[aria-label="Fill color"]'
@@ -38,6 +39,8 @@ describe.skipIf(!findBrowserPath())('Design panel drafts', () => {
 
     if (route === 'canvas') {
       const frame = (await (await page.waitForSelector('iframe[title="Board"]'))!.contentFrame())!
+      await frame.waitForSelector('#b')
+      await page.waitForSelector('[data-element-outline]')
       await frame.click('#b')
     } else {
       await page.click('[data-row-key="f|#b"]')

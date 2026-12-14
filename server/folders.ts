@@ -4,6 +4,7 @@ import { db } from './db/index.ts'
 import * as t from './db/schema.ts'
 import { afterCommit, recordUndo } from './journal.ts'
 import { accessWrite } from './accessReads.ts'
+import { swallow } from './db/persist.ts'
 import {
   MAX_FOLDER_DEPTH,
   higherFolderRole,
@@ -70,11 +71,6 @@ const groupRecords = new Map<string, GroupRecord>()
 const groupMembers = new Map<string, Set<string>>()
 /** user id -> the groups they are in */
 const groupsByUser = new Map<string, Set<string>>()
-
-/* a rename, written through once the operation commits and not awaited */
-function swallow(p: Promise<unknown>) {
-  p.catch((err) => console.error('[folders] write failed', err))
-}
 
 const grantKey = (type: PrincipalType, id: string) => `${type}:${id}`
 

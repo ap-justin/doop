@@ -1,7 +1,7 @@
 import { createServer, type Server as HttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { COMMENT_SCOPE_TOOLS } from '../server/mcp.ts'
+import { COMMENT_SCOPE_TOOLS } from '../server/mcp/scope.ts'
 import { Client, startServer, type Server } from './harness.ts'
 
 /**

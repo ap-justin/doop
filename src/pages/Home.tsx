@@ -6,7 +6,7 @@ import { MAX_CANVAS_NAME } from '../../shared/pages'
 import { api, errorMessage, paywalledWorkspace } from '../lib/api'
 import { authClient } from '../lib/auth'
 import { useUserEvents } from '../hooks/use-user-events'
-import { navigate } from '../App'
+import { navigate } from '../lib/navigate'
 import { timeAgo } from '../lib/time'
 import { useStore } from '../lib/store'
 import { isResidentLimit } from '../components/TeamAllowance'
@@ -654,7 +654,7 @@ export function Home() {
                   <Tile key={c.id}>
                     <Pressable onClick={() => open(c.id, c.name)}>
                       <TileCover aspect="5/3">
-                        <FramePreview frameId={c.previewFrameId} />
+                        <FramePreview frameId={c.previewFrameId} fit={c.fitPreview} />
                         <AgentStack canvas={c} />
                       </TileCover>
                       <TileBody className="flex items-center gap-2.5">
@@ -705,7 +705,7 @@ export function Home() {
                       className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2.5 md:gap-[13px] md:px-3.5 md:py-[9px]"
                       onClick={() => open(c.id, c.name)}
                     >
-                      <FrameThumb frameId={c.previewFrameId} />
+                      <FrameThumb frameId={c.previewFrameId} fit={c.fitPreview} />
                       <span className="min-w-0 flex-1 truncate text-body font-medium">{c.name}</span>
                       <span className="hidden w-[82px] flex-none text-caption text-ink-faint sm:block">
                         {t('home.frames', { count: c.frameCount })}

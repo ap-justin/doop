@@ -6,7 +6,7 @@ import {
   type CommunityItem,
 } from '../../shared/types'
 import { api } from '../lib/api'
-import { navigate } from '../App'
+import { navigate } from '../lib/navigate'
 import { timeAgo } from '../lib/time'
 import { AppRail, railLayout } from '../components/AppRail'
 import { FramePreview } from '../components/FramePreview'

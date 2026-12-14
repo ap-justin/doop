@@ -1,17 +1,19 @@
-import { CAPTURE_PREFIX, pasteWebCapture } from '../lib/webCapture'
+import { useCanvasKeyboard } from '../hooks/use-canvas-keyboard'
+import { useCanvasClipboard } from '../hooks/use-canvas-clipboard'
+import { useCanvasDrop } from '../hooks/use-canvas-drop'
+import { clearCaptureStyles } from '../lib/captureStyleAssets'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { canEditOpenCanvas, defaultTool, pickedSelectors, roleOf, useStore } from '../lib/store'
+import { canEditOpenCanvas, defaultTool, roleOf, useStore } from '../lib/store'
 import { followPageInUrl } from '../lib/pageUrl'
 import { useCanvasDocumentTitle } from '../lib/canvasDocumentTitle'
 import { takeSideButtons } from '../lib/sideButtons'
-import { MOD_KEY, PRESENT_SHORTCUT_HINT, isControlTarget, isMenuTarget, isTypingTarget, pressedKey } from '../lib/keys'
-import { enterSelection, exitSelection, selectSibling } from '../lib/selectionKeys'
-import { dispatchActionKey, isCanvasChord, setActionHost, type ActionHost } from '../lib/actions/registry'
+import { MOD_KEY, PRESENT_SHORTCUT_HINT } from '../lib/keys'
+import { setActionHost, type ActionHost } from '../lib/actions/registry'
 import { presentStartFrame } from '../lib/present'
 import { canHideUi, hideUiHinted } from '../lib/hideUi'
 import { connect, disconnect, sendWs } from '../lib/ws'
 import { api, createCanvasBeside } from '../lib/api'
-import { navigate } from '../App'
+import { navigate } from '../lib/navigate'
 import { DoopMark } from '../components/Logo'
 import {
   BarDivider,
@@ -27,13 +29,6 @@ import {
 import { LivePresence } from '../components/LivePresence'
 import { claimNewCanvas, ensureTab, openExternal } from '../lib/desktop'
 import { Stage } from '../components/Stage'
-import {
-  COMPONENT_DRAG_TYPE,
-  LIBRARY_COMPONENT_DRAG_TYPE,
-  dropComponent,
-  dropLibraryComponent,
-  parseLibraryDrag,
-} from '../lib/components'
 import { Inspector } from '../components/Inspector'
 import { PagePanel } from '../components/PagePanel'
 import { ElementPanel } from '../components/ElementPanel'
@@ -52,8 +47,8 @@ import { AccessBanner } from '../components/AccessBanner'
 import { ShareModal } from '../components/ShareModal'
 import { ExportModal } from '../components/ExportModal'
 import { CardFailureNotices } from '../components/CardFailureNotices'
-import { pageFrames } from '../../shared/pages'
 import type { Frame } from '../../shared/types'
+import { pageFrames } from '../../shared/pages'
 import { PresentMode } from '../components/PresentMode'
 import { CommandPalette } from '../components/CommandPalette'
 import { MainMenu } from '../components/MainMenu'
@@ -62,21 +57,9 @@ import { FindBar } from '../components/FindBar'
 import { LinkDialog } from '../components/LinkDialog'
 import { FrameHistoryModal } from '../components/FrameHistoryModal'
 import { getIdentity, setName } from '../lib/identity'
-import {
-  copyFrames,
-  dropFiles,
-  hasFrameClip,
-  hasIncoming,
-  pasteFrameCentered,
-  pasteFilesCentered,
-  splitIncoming,
-  svgMarkupOf,
-} from '../lib/frameClipboard'
-import { clearHistory } from '../lib/history'
-import { deleteSelection, nudgeSelection } from '../lib/layerEdits'
+import { hasIncoming, pasteFilesCentered, splitIncoming } from '../lib/frameClipboard'
+import { openEditorSession } from '../lib/editorSession'
 import { libraryResumeWaits } from '../lib/libraryResume'
-import { copyPicked, hasElementClip, pasteLayer } from '../lib/elementClipboard'
-import { isCanvasClipboard, writeCanvasClipboard } from '../lib/canvasClipboard'
 import { authClient } from '../lib/auth'
 import { avatarUrl } from '../../shared/avatar'
 import { openSupportChat, posthog } from '../lib/posthog'
@@ -137,12 +120,6 @@ import { ImportModal } from '../components/import/ImportModal'
    columns flush with each other and the window's edges, and the stage
    itself fills the gap between them, rulers and all. */
 const EDGE = 14
-const ARROW_NUDGE: Record<string, [number, number]> = {
-  ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0],
-  ArrowUp: [0, -1],
-  ArrowDown: [0, 1],
-}
 const LAYERS_W = 264
 const RAIL_W = 40
 const INSPECTOR_W = 244
@@ -380,16 +357,18 @@ export function CanvasPage({
   useEffect(() => takeSideButtons(), [])
 
   useEffect(() => {
+    const session = openEditorSession(canvasId)
     connect(canvasId, guest)
     return () => {
       disconnect()
       const leavingTool = defaultTool(roleOf(useStore.getState()))
+      clearCaptureStyles()
       useStore.getState().setCanvas(null)
       useStore.getState().setPresences([])
       useStore.getState().setCanvasNotFound(false)
       select(null)
       useStore.getState().setTool(leavingTool)
-      clearHistory()
+      session.dispose()
     }
   }, [canvasId, guest, select])
 
@@ -412,215 +391,9 @@ export function CanvasPage({
     sendWs({ type: 'editing', frameId: selectedId })
   }, [selectedId])
 
-  /* the canvas's keyboard: every chord in the action registry (the ⌘K
-     palette's commands), then the keys with rules of their own — ⌫, the
-     selection walk on ↩ and Tab, the arrow nudge and Esc */
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const typing = isTypingTarget(e.target)
-      /* an open menu has the keyboard, as in Figma: a letter is its
-         typeahead and no shortcut runs. The canvas's own chords are still
-         kept from the browser, and Backspace, "back" to some engines (below) */
-      if (isMenuTarget(e.target)) {
-        if (e.key === 'Backspace' || isCanvasChord(e)) e.preventDefault()
-        return
-      }
-      if (dispatchActionKey(e, typing)) return
-      if (typing) return
-      /* a held ⌘X cuts once: the auto-repeat would cut the frame left
-         selected around a cut element next, as a held ⌫ would */
-      if ((e.metaKey || e.ctrlKey) && e.repeat && pressedKey(e) === 'x') {
-        e.preventDefault()
-        return
-      }
-      /* a picked element (from the canvas or the layers tree) is what ⌫
-         removes — the frame it lives in only goes when nothing inside it is
-         selected. Auto-repeat is ignored: a held key must not take the
-         element and then, on the next repeat, the frame under it. The key is
-         always claimed, deleted something or not: an unhandled Backspace is
-         "back" to some engines (WebKitGTK, the Linux desktop app), and a
-         canvas must never leave the page for it. */
-      const canEdit = canEditOpenCanvas(useStore.getState())
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        e.preventDefault()
-        if (canEdit && !e.repeat) deleteSelection()
-      }
-      /* Figma's walk of the selection: ↩ into it, ⇧↩ out to the parent, Tab
-         and ⇧Tab along the siblings. Only the bare keys, and only when no
-         control (a button, a menu, the Layers tree) has the keyboard — there
-         ↩ presses and Tab moves focus, as they must. An unhandled key is left
-         alone, so Tab still walks the chrome when nothing is selected. */
-      const bare = !e.metaKey && !e.ctrlKey && !e.altKey
-      if (bare && !presenting && (e.key === 'Enter' || e.key === 'Tab') && !isControlTarget(e.target)) {
-        const moved =
-          e.key === 'Enter' ? (e.shiftKey ? exitSelection() : enterSelection()) : selectSibling(e.shiftKey ? -1 : 1)
-        if (moved) {
-          e.preventDefault()
-          return
-        }
-      }
-      const nudge = ARROW_NUDGE[e.key]
-      if (canEdit && nudge && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const step = e.shiftKey ? 10 : 1
-        if (nudgeSelection(nudge[0] * step, nudge[1] * step)) e.preventDefault()
-        return
-      }
-      if (e.key === 'Escape') {
-        select(null)
-        useStore.getState().setFollowing(null)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [canvasId, presenting]) // oxlint-disable-line react-hooks/exhaustive-deps
-
-  /* Native copy/cut/paste events let us write the selection's token and read
-     clipboard images without asking for clipboard-read permission. */
-  useEffect(() => {
-    /* the picked elements, else the selected frames, onto the clipboard;
-       false when there is nothing of the canvas's to take (text selected on
-       the page, a field focused, nothing selected) */
-    function writeSelection(e: ClipboardEvent, onWritten?: () => void): boolean {
-      if (isTypingTarget(e.target) || isMenuTarget(e.target) || window.getSelection()?.toString() || !e.clipboardData)
-        return false
-      const state = useStore.getState()
-      const picked = state.selectedElement
-      const frame = state.canvas?.frames.find((f) => f.id === picked?.frameId)
-      let copy: () => boolean | void
-      if (picked) {
-        if (!frame) return false
-        const selectors = pickedSelectors(state)
-        copy = () => copyPicked(frame, selectors)
-      } else {
-        const frames = state.canvas?.frames.filter((f) => state.selectedIds.includes(f.id)) ?? []
-        if (!frames.length) return false
-        copy = () => copyFrames(frames)
-      }
-      return writeCanvasClipboard(copy, e.clipboardData, onWritten)
-    }
-    function onCopy(e: ClipboardEvent) {
-      if (writeSelection(e)) e.preventDefault()
-    }
-    /* ⌘X: copy, then remove what ⌫ would. Locked frames and layers stay put,
-       as they do on ⌫, so cutting one only copies it; a reader's cut copies. */
-    function onCut(e: ClipboardEvent) {
-      const remove = canEditOpenCanvas(useStore.getState()) ? () => void deleteSelection() : undefined
-      if (writeSelection(e, remove)) e.preventDefault()
-    }
-    function onPaste(e: ClipboardEvent) {
-      if (isTypingTarget(e.target) || isMenuTarget(e.target)) return
-      /* every paste lands a frame or a layer */
-      if (!canEditOpenCanvas(useStore.getState())) return
-      const captureText = e.clipboardData?.getData('text/plain') ?? ''
-      if (captureText.startsWith(CAPTURE_PREFIX)) {
-        e.preventDefault()
-        void pasteWebCapture(canvasId, captureText).catch((error: Error) => {
-          setToast(error.message)
-          window.setTimeout(() => setToast(null), 4000)
-        })
-        return
-      }
-      /* bitmaps land as pictures, SVGs as editable shapes and PDFs as pages, in one row */
-      const incoming = splitIncoming([...(e.clipboardData?.files ?? [])], svgMarkupOf(e.clipboardData))
-      if (hasIncoming(incoming)) {
-        e.preventDefault()
-        pasteFilesCentered(canvasId, incoming).catch((err: Error) => {
-          setToast(translate('canvas.pasteImageFailed', { error: err.message }))
-          window.setTimeout(() => setToast(null), 4000)
-        })
-      } else if (isCanvasClipboard(e.clipboardData) && hasElementClip()) {
-        e.preventDefault()
-        const state = useStore.getState()
-        const picked = state.selectedElement
-        const frame = state.canvas?.frames.find((f) => f.id === (picked?.frameId ?? state.selectedId))
-        if (frame) pasteLayer(frame, picked?.selector ?? null)
-      } else if (isCanvasClipboard(e.clipboardData) && hasFrameClip()) {
-        e.preventDefault()
-        pasteFrameCentered(canvasId)
-      }
-    }
-    window.addEventListener('copy', onCopy)
-    window.addEventListener('cut', onCut)
-    window.addEventListener('paste', onPaste)
-    return () => {
-      window.removeEventListener('copy', onCopy)
-      window.removeEventListener('cut', onCut)
-      window.removeEventListener('paste', onPaste)
-    }
-  }, [canvasId])
-
-  /* Image, SVG and PDF files dragged in from the desktop land as frames
-     centered on the drop point. Every file drag is claimed, so a drop the
-     canvas cannot take (a viewer, a spreadsheet) is refused instead of the browser opening the file in
-     place of the canvas; a drop the composer already took is left to it.
-     While a file is over the page every frame keeps its shield up, or a
-     frame being edited would swallow the drop in its iframe. Enter and leave
-     fire for every element crossed, so a count tells when the drag is gone. */
-  useEffect(() => {
-    /* files from outside, or a component card from the Components panel; both
-       need the frames' shields up so the drop reaches the window */
-    const carriesComponent = (e: DragEvent) =>
-      [COMPONENT_DRAG_TYPE, LIBRARY_COMPONENT_DRAG_TYPE].some((type) => e.dataTransfer?.types.includes(type))
-    const carriesFiles = (e: DragEvent) => (e.dataTransfer?.types.includes('Files') ?? false) || carriesComponent(e)
-    let depth = 0
-    const setDragging = useStore.getState().setFileDragging
-    function onDragEnter(e: DragEvent) {
-      if (!carriesFiles(e)) return
-      depth += 1
-      setDragging(true)
-    }
-    function onDragLeave(e: DragEvent) {
-      if (!carriesFiles(e)) return
-      depth = Math.max(0, depth - 1)
-      if (!depth) setDragging(false)
-    }
-    function endDrag() {
-      depth = 0
-      setDragging(false)
-    }
-    function onDragOver(e: DragEvent) {
-      if (!carriesFiles(e) || e.defaultPrevented) return
-      e.preventDefault()
-      if (e.dataTransfer) e.dataTransfer.dropEffect = canEditOpenCanvas(useStore.getState()) ? 'copy' : 'none'
-    }
-    function onDrop(e: DragEvent) {
-      endDrag()
-      if (!carriesFiles(e) || e.defaultPrevented) return
-      e.preventDefault()
-      if (!canEditOpenCanvas(useStore.getState())) return
-      const componentId = e.dataTransfer?.getData(COMPONENT_DRAG_TYPE)
-      if (componentId) {
-        void dropComponent(componentId, { x: e.clientX, y: e.clientY })
-        return
-      }
-      /* a library's card: this canvas takes the component up on the drop, then places it */
-      const libraryData = e.dataTransfer?.getData(LIBRARY_COMPONENT_DRAG_TYPE)
-      if (libraryData) {
-        const drag = parseLibraryDrag(libraryData)
-        if (drag) void dropLibraryComponent(drag, { x: e.clientX, y: e.clientY })
-        return
-      }
-      const incoming = splitIncoming([...(e.dataTransfer?.files ?? [])])
-      if (!hasIncoming(incoming)) return
-      dropFiles(canvasId, incoming, { x: e.clientX, y: e.clientY }).catch((err: Error) => {
-        setToast(translate('canvas.dropImageFailed', { error: err.message }))
-        window.setTimeout(() => setToast(null), 4000)
-      })
-    }
-    window.addEventListener('dragenter', onDragEnter)
-    window.addEventListener('dragleave', onDragLeave)
-    window.addEventListener('dragover', onDragOver)
-    window.addEventListener('drop', onDrop)
-    window.addEventListener('dragend', endDrag)
-    return () => {
-      window.removeEventListener('dragenter', onDragEnter)
-      window.removeEventListener('dragleave', onDragLeave)
-      window.removeEventListener('dragover', onDragOver)
-      window.removeEventListener('drop', onDrop)
-      window.removeEventListener('dragend', endDrag)
-      endDrag()
-    }
-  }, [canvasId])
+  useCanvasKeyboard(!!presenting)
+  useCanvasClipboard(canvasId, setToast)
+  useCanvasDrop(canvasId, setToast)
 
   function showToast(msg: string) {
     setToast(msg)

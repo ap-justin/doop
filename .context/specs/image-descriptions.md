@@ -87,7 +87,7 @@ user without a specific canvas; another canvas owner's eligible account may prec
   already-running agent's context or show a description tooltip in the editor.
 
 Descriptions never modify frame HTML, alt text, versions or activity. Historical backfilling,
-frame summaries, human-facing descriptions and re-describing crops/recolours are out of scope.
+frame summaries, human-facing descriptions and re-describing crops/recolors are out of scope.
 
 ## Validation
 

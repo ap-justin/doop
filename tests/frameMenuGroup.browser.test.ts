@@ -20,9 +20,9 @@ const ready: Frame['approval'] = {
   approvedFrameUpdatedAt: 0,
 }
 
-/* A frame's right-click menu names what Hide, Lock and Ready for dev will do to its group: the selection when the
+/* A frame's right-click menu names what Hide, Lock and Set status will do to its group: the selection when the
    frame is in it, otherwise the frame alone. */
-describe.skipIf(!findBrowserPath())("a frame menu's Hide, Lock and Ready for dev items", () => {
+describe.skipIf(!findBrowserPath())("a frame menu's Hide, Lock and Set status items", () => {
   const pages = pagePerTest()
   let page: Page
   beforeEach(async () => {
@@ -57,23 +57,23 @@ describe.skipIf(!findBrowserPath())("a frame menu's Hide, Lock and Ready for dev
   }
 
   it('acts on the frame alone when nothing is selected', async () => {
-    expect(await menuLabels(title('One'))).toEqual(expect.arrayContaining(['Hide', 'Lock', 'Move to draft']))
-    expect(await menuLabels(title('Three'))).toEqual(expect.arrayContaining(['Hide', 'Unlock', 'Mark ready for dev']))
+    expect(await menuLabels(title('One'))).toEqual(expect.arrayContaining(['Hide', 'Lock', 'Set status']))
+    expect(await menuLabels(title('Three'))).toEqual(expect.arrayContaining(['Hide', 'Unlock', 'Set status']))
   })
 
   it('acts on the whole selection from a frame in it, and on the frame alone from one outside it', async () => {
     await selectOneAndTwo()
     expect(await menuLabels(title('One'))).toEqual(
-      expect.arrayContaining(['Hide 2 frames', 'Lock 2 frames', 'Mark ready for dev']),
+      expect.arrayContaining(['Hide 2 frames', 'Lock 2 frames', 'Set status of 2 frames']),
     )
-    expect(await menuLabels(title('Three'))).toEqual(expect.arrayContaining(['Hide', 'Unlock', 'Mark ready for dev']))
+    expect(await menuLabels(title('Three'))).toEqual(expect.arrayContaining(['Hide', 'Unlock', 'Set status']))
   })
 
   it('acts on the same groups from a Layers row', async () => {
     expect(await menuLabels('[data-row-key="four"]')).toEqual(expect.arrayContaining(['Show', 'Lock']))
     await selectOneAndTwo()
     expect(await menuLabels('[data-row-key="two"]')).toEqual(
-      expect.arrayContaining(['Hide 2 frames', 'Lock 2 frames', 'Mark ready for dev']),
+      expect.arrayContaining(['Hide 2 frames', 'Lock 2 frames', 'Set status of 2 frames']),
     )
   })
 })
@@ -123,8 +123,8 @@ async function countFrameMenuRenders(page: Page): Promise<void> {
   })
 }
 
-/* every frame keeps its menu mounted while closed: a closed menu reads
-   nothing from the store, so a change elsewhere does not render it */
+/* no frame keeps a menu mounted while closed (one host draws the open one), so
+   a change elsewhere renders none */
 describe.skipIf(!findBrowserPath())('a closed frame menu', () => {
   const pages = pagePerTest()
   let page: Page
@@ -151,9 +151,13 @@ describe.skipIf(!findBrowserPath())('a closed frame menu', () => {
     await nextFrames()
     await page.evaluate(() => (window.frameMenuRenders = []))
     await page.click('div:has(iframe[title="One"]) > [data-frame-title]')
-    /* the count does see a render: the selected frame's own view renders, its menu with it */
-    await page.waitForFunction(() => window.frameMenuRenders.includes('one'))
+    await page.waitForSelector('div:has(iframe[title="One"])[data-frame-box] [data-frame-title]')
     await nextFrames()
-    expect(await page.evaluate(() => window.frameMenuRenders.filter((id) => id !== 'one'))).toEqual([])
+    /* no frame menu is mounted until one is opened (useContextMenu) */
+    expect(await page.evaluate(() => window.frameMenuRenders)).toEqual([])
+    /* the count does see one once it opens */
+    await page.click('div:has(iframe[title="Two"]) > [data-frame-title]', { button: 'right' })
+    await page.waitForSelector('[role="menu"]')
+    expect(await page.evaluate(() => window.frameMenuRenders)).toContain('two')
   })
 })

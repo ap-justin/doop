@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { navigate } from '../App'
+import { navigate } from '../lib/navigate'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { useLean } from '../lib/lean'
 import { ModelAccountPanel } from '../components/ModelAccount'

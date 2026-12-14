@@ -1,6 +1,6 @@
 /** The languages the interface is written in. The server validates its
  *  DEFAULT_LOCALE against this list; the client offers it in Settings. */
-export const LOCALES = ['en', 'pt-BR'] as const
+export const LOCALES = ['en', 'pt-BR', 'zh-CN'] as const
 export type Locale = (typeof LOCALES)[number]
 
 /** What everyone reads when neither they nor the server picked a language. */
@@ -10,6 +10,7 @@ export const FALLBACK_LOCALE: Locale = 'en'
 export const LOCALE_NAMES: Record<Locale, string> = {
   en: 'English',
   'pt-BR': 'Português (Brasil)',
+  'zh-CN': '简体中文',
 }
 
 export function isLocale(value: unknown): value is Locale {

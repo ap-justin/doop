@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type { Frame } from '../../shared/types'
 import { useStore } from '../lib/store'
+import { useCamera } from '../lib/camera'
 import { currentPageCanvas } from '../lib/pages'
 import { commentsVerdict, htmlVerdict, shapesInside } from '../lib/canvasGroups'
 import { isDrawingTool, resolvePointerAction, type DrawingTool } from '../lib/tools'
@@ -141,14 +142,14 @@ export function useCanvasDrawing(stage: RefObject<HTMLDivElement | null>) {
 
   function toWorld(clientX: number, clientY: number): Point {
     const rect = stage.current!.getBoundingClientRect()
-    const vp = useStore.getState().viewport
+    const vp = useCamera.getState().viewport
     return { x: (clientX - rect.left - vp.x) / vp.zoom, y: (clientY - rect.top - vp.y) / vp.zoom }
   }
   /** The world point under the pointer, pulled onto the ruler guides unless
    *  Alt is held — the same bypass as the pen's anchor snapping. */
   function snappedWorld(ev: { clientX: number; clientY: number; altKey: boolean }): Point {
     const at = toWorld(ev.clientX, ev.clientY)
-    return ev.altKey ? at : snapPointToGuides(at, visibleGuides(), useStore.getState().viewport.zoom)
+    return ev.altKey ? at : snapPointToGuides(at, visibleGuides(), useCamera.getState().viewport.zoom)
   }
 
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
@@ -193,7 +194,7 @@ export function useCanvasDrawing(stage: RefObject<HTMLDivElement | null>) {
     s.setFollowing(null)
     if (tool === 'path') {
       const points = draftRef.current?.drawing.points ?? []
-      const zoom = s.viewport.zoom
+      const zoom = useCamera.getState().viewport.zoom
       /* the path's own anchors pull harder than the guides do */
       const snapped = e.altKey ? null : nearestPathAnchor(points, toWorld(e.clientX, e.clientY), zoom)
       const placed = snapped === null ? start : { x: points[snapped]!.x, y: points[snapped]!.y }
@@ -222,7 +223,7 @@ export function useCanvasDrawing(stage: RefObject<HTMLDivElement | null>) {
         const at = toWorld(ev.clientX, ev.clientY)
         let dx = at.x - start.x
         let dy = at.y - start.y
-        if (Math.hypot(dx, dy) * useStore.getState().viewport.zoom < 3) return
+        if (Math.hypot(dx, dy) * useCamera.getState().viewport.zoom < 3) return
         if (ev.shiftKey) {
           const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4)
           const length = Math.hypot(dx, dy)
@@ -285,7 +286,7 @@ export function useCanvasDrawing(stage: RefObject<HTMLDivElement | null>) {
       if (ev.pointerId !== pointerId) return
       if (gesture.pinching) return cancel()
       const end = snappedWorld(ev)
-      const clicked = Math.hypot(end.x - start.x, end.y - start.y) * useStore.getState().viewport.zoom < 3
+      const clicked = Math.hypot(end.x - start.x, end.y - start.y) * useCamera.getState().viewport.zoom < 3
       const drawing = clicked ? defaultDrawing(drawTool, start) : drawingBounds(drawTool, start, end, ev.shiftKey)
       cleanup.current?.()
       cleanup.current = null
@@ -358,7 +359,7 @@ export function useCanvasDrawing(stage: RefObject<HTMLDivElement | null>) {
      calls this hook, renders again only when the badge changes, never on a
      zoom step alone */
   const penPoints = draft?.drawing.tool === 'path' ? (draft.drawing.points ?? []) : []
-  const penCursor = useStore((s) => {
+  const penCursor = useCamera((s) => {
     const snapped =
       hover && !hover.unsnapped && penPoints.length ? nearestPathAnchor(penPoints, hover, s.viewport.zoom) : null
     if (snapped === null) return 'pen' as const
@@ -402,7 +403,7 @@ function DrawingPreview({
   const d = draft.drawing
   /* the anchor the pointer snaps to depends on the zoom, so it is worked out
      inside the selector: a zoom step renders this only when the anchor changes */
-  const snapped = useStore((s) =>
+  const snapped = useCamera((s) =>
     d.tool === 'path' && hover && !hover.unsnapped ? nearestPathAnchor(d.points ?? [], hover, s.viewport.zoom) : null,
   )
   const t = useT()

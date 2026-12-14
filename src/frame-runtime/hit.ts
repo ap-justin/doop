@@ -1,8 +1,9 @@
+import { candidate } from './textCandidate'
 import type { ElementMeasure } from '../lib/frameBridge'
-import { viewX } from './bleed'
+import { designRect, viewX } from './bleed'
 import { isLocked, styleTarget } from './dom'
-import { candidate, editing } from './edit'
-import { cssPath, designRect, elementGeometry, ownRotation, parentBounds, renderedBox, sizable } from './geometry'
+import { editing } from './textSelection'
+import { cssPath, elementGeometry, ownRotation, parentBounds, renderedBox, sizable } from './geometry'
 import type { Rect, Size } from './types'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
 
