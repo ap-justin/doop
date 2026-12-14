@@ -467,7 +467,7 @@ const ASSET_PATH = /^\/a\/[^/]+\.[^/.]+$/
 /**
  * An upload (`/a/<id>.<ext>`) on another origin as the same path and query
  * on `origin`, else null. Frame HTML names uploads by the server's
- * `BETTER_AUTH_URL`, and the `/a/` route in `server/index.ts` serves only
+ * `BETTER_AUTH_URL`, and the `/a/` route in `server/routes/assets.ts` serves only
  * fonts cross-origin, so an editor on any other origin cannot read an image
  * upload from there. Fonts are rewritten too: this origin's copy needs no
  * CORS header, whatever the upload is. Assets are immutable under an

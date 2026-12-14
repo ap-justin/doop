@@ -279,7 +279,7 @@ export function saveDrawing(
             const newest = frameConflict(err)
             if (!newest || attempt >= 2) throw err
             if (newest.locked || newest.hidden) {
-              if (!session.disposed) s.pushNotice('Couldn’t add the drawing: its frame was deleted, locked, or hidden.')
+              if (!session.disposed) s.pushNotice('Couldn’t add the drawing: its frame was locked or hidden.')
               return
             }
             base = newest

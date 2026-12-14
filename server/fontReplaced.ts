@@ -2,7 +2,7 @@ import type { FaceReplacement, FontScope } from '../shared/fonts.ts'
 
 /**
  * A font library's faces were replaced by an upload. The library module only
- * announces it; whoever owns frame writes listens (server/actions.ts), so the
+ * announces it; whoever owns frame writes listens (server/actions/fonts.ts), so the
  * library needs no import of the frame store.
  */
 export interface FacesReplaced {

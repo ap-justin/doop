@@ -1900,8 +1900,7 @@
   it belongs now (a class on `<doop-use class>`); a frame whose rule still styles its own elements
   with the class is told so, and to keep the rule and style the instance's class too; frames on
   pages not loaded cannot be read then, so the note counts them as not checked (and is given even
-  when no loaded frame is named); nothing is migrated. `update_component`'s find/replace reads the template with natural names when the stored
-  text has no match. Classes a nested
+  when no loaded frame is named); nothing is migrated. Classes a nested
   `<doop-use>` or instance root wears, classes the stylesheet never names (utilities), classes a script, style, inline `on*`
   handler or prototype attribute inside the template reads, and nested instances (their own
   component's) stay. The renamed names live in the definition and its instances only: a main in its
@@ -1910,7 +1909,8 @@
   `naturalCss`) and writes the main and the frame's own `<style>` blocks back that way
   (`withNaturalFrameStyles`; the component, detached-copy, token and font blocks, `MANAGED_STYLE_ATTRS`, keep their names; carried and imported ones are read as the definition reads them), and every write of a main from stored or agent text (`update_component`'s `html`,
   find/replace and `css`, restores, `writeNewMain`, library import) writes natural names, so either
-  vocabulary derives the same definition and a re-save makes no new revision.
+  vocabulary derives the same definition and a re-save makes no new revision. `update_component`'s
+  find/replace reads the template with natural names when the stored text has no match.
   It is the one derivation point: library snapshots, imports, `sync_component`,
   `update_library_everywhere` and detached copies (`withDetachedCss` keeps the renamed classes; its
   `__<id>` keyframe rewrite does not match the `__in-` suffix) all copy the renamed fields.
@@ -2200,7 +2200,11 @@
   unknown id. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same database read) a canvas outside the
   limit, or its frame, is a 404 `not_found`, and a read-and-comment key
   gets 403 `forbidden` on anything but a read; `list_canvases` lists only in-limit
-  canvases and `create_canvas` defaults to the one workspace a key can still reach. A limited key gets no tools of an extension that reaches an account outside Doop (`reachesOutsideDoop`: Linear and Slack read the whole account, which a workspace cannot bound): `buildMcpServer` does not register them, so they are absent from `tools/list` and a call fails like any unknown tool. A limited hook
+  canvases and `create_canvas` defaults to the one workspace a key can still reach. A limited key
+  gets no tools of an extension that reaches an account outside Doop (`reachesOutsideDoop`: Linear
+  and Slack read the whole account, which a workspace cannot bound): `registerExtensionsTools`
+  (`server/mcp/tools/extensions.ts`) does not register them, so they are absent from `tools/list`
+  and a call fails like any unknown tool. A limited hook
   hears only its workspaces' canvases, retries included. The API lists the limit as
   `workspaces` (id and name of each workspace the owner can still reach, `[]` when none is left,
   null for no limit); both create routes and the webhook PATCH refuse an unknown body field.
@@ -2355,7 +2359,8 @@
   a canvas's newest `ACTIVITY_SHOWN` from the table when it is shown (`GET /api/canvases/:id/activity`, view role;
   index `activity_canvas_at_idx`, migration 0072) and the room sends the lines that follow; the home feed reads the
   newest lines of the person's canvases in one query. Tests: `activityOnDemand.server.test.ts`.
-- Comments, agent tasks and feedback follow the open canvas (`server/actions/comments.ts`, `taskLog.ts`, `feedback.ts`): boot reads none of them. A
+- Comments, agent tasks and feedback follow the open canvas (`server/actions/commentLog.ts`, `taskLog.ts`):
+  boot reads none of them. A
   canvas's comments are read the first time something asks (`actions.comments`, the room join, the comment routes)
   and its tasks and feedback with the canvas itself (`store.keepPerCanvas`, read by `store.loadContent`, which
   every frame load, the join and the routes that read no frame HTML await); both leave memory once the canvas is
@@ -2560,7 +2565,10 @@ Migrations 0040 (agent feedback) and 0041 (custom fonts) retain their shared tim
 snapshots omit the deferred Figma `integrations.refresh_token` column, as does the credential
 encryption backfill. Migrations 0049 to 0051 (agent key scope, workspace limits, invite links) are this repository's own and were already applied
 in production; upstream's v0.15.0 migrations 0049 to 0059 are numbered 0052 to 0062 here, in the same order and with later `when`
-values, because drizzle's migrator skips a journal entry dated at or before the newest one a database has run. Upstream's v0.16.0 migrations 0060 to 0065 are 0063 to 0068, upstream's v0.17.0 migration 0066 (agent webhooks) is 0069, and upstream's v0.18.0 migrations 0067 to 0073 are 0070 to 0076. A later
+values, because drizzle's migrator skips a journal entry dated at or before the newest one a
+database has run. Upstream's v0.16.0 migrations 0060 to 0065 are 0063 to 0068, upstream's v0.17.0
+migration 0066 (agent webhooks) is 0069, upstream's v0.18.0 migrations 0067 to 0073 are 0070 to
+0076, and upstream's v0.19.0 migration 0074 (frame statuses) is 0077. A later
 upstream migration takes the next free number the same way. The local Chromium is closed after 120 s without a page
 (`RENDER_IDLE_CLOSE_MS`, `0` keeps it) through the renderer's `idleCloseMs` tuning in
 `server/screenshot.ts`. Desktop downloads use the platform-neutral `https://doop.design/download` page.

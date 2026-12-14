@@ -870,8 +870,8 @@ export function Stage({
 
   /* Bare shortcut keys pick a tool, Esc returns to Select (the Comment tool
      stays) — bare keys only (no modifiers), and never while typing in a field.
-     Esc is the one exception for canvas composers: it drops their draft, and
-     leaves the tool as it would anywhere else.
+     Esc is the one exception for canvas composers: it drops their draft, then
+     changes the tool as Esc does anywhere else.
      Other fields keep Escape for their own editing behavior. Z is the Zoom
      tool only while it is held: letting go returns to the tool
      before it. The key-up is read by `code` too, since ⌥ held for a zoom-out
