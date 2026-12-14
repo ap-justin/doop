@@ -372,7 +372,7 @@
   got in their way; `share_feedback` (kind `feedback`: `idea`, `improvement`, `praise`, `other`) is
   for what would help or what worked. Each takes a message and optionally the tool and canvas
   involved. Both land in `agent_feedback` with the account and the MCP client's name. `/mcp` is
-  stateless (a fresh server per request), so `handleMcpRequest` remembers the `initialize`
+  stateless (a fresh server per request), so `serveMcpRequest` (`server/mcp/http.ts`) remembers the `initialize`
   clientInfo name per credential (a hash of the bearer) and falls back to the OAuth application's
   name. Reports go to PostHog as `agent_feedback_reported` with `kind` and share a cap of 20 an hour
   per account. Instance admins read them at `GET /api/admin/agent-feedback` (Admin → Agent
@@ -2188,13 +2188,14 @@
   webhook (changeable, `null` lifts it) may carry `workspace_ids` (migration 0050; null is no
   limit, `[]` is refused by a CHECK). A canvas is inside a limit only when it lives in a listed
   workspace the owner still belongs to, so personal, invited and share-link canvases are outside
-  every limit. Over /mcp the gate is `roleOn` in `buildMcpServer`: an out-of-limit canvas has no
+  every limit. Over /mcp the gate is `roleOn` in `createToolContext` (`server/mcp/context.ts`; a `comment` key's tool
+  allowlist, `COMMENT_SCOPE_TOOLS`, is in `server/mcp/scope.ts`): an out-of-limit canvas has no
   role, so every tool answers it exactly as a made-up id. For a canvas id the role and the limit
   are read together from Postgres (`canvasRoleWithin`, `limitFilter` in `server/access.ts`), so a
   canvas that was just moved is judged by where it is now; workspace ids named directly
   (`create_canvas`, `create_folder`, `list_folders`) are checked against the in-memory membership,
   and so is a webhook's limit at delivery.
-  The folder tools (`server/mcpFolders.ts`, and `list_folders` in `server/mcp.ts`) and
+  The folder tools (`server/mcp/tools/folders.ts`, and `list_folders` in `server/mcp/tools/canvases.ts`) and
   `create_canvas`'s `folder_id` take the limit too: a workspace or folder outside it answers as an
   unknown id. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same database read) a canvas outside the
   limit, or its frame, is a 404 `not_found`, and a read-and-comment key
