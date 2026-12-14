@@ -68,7 +68,7 @@ let canvasId: string
 beforeEach(() => {
   sent = []
   /* a test hears only the canvases it makes. An earlier test's canvas can still be talking:
-     an agent's frame plays back as a reveal for seconds after it is made (actions.ts ticks
+     an agent's frame plays back as a reveal for seconds after it is made (actions/playback.ts ticks
      every 80 ms), so on a slow run a tick lands inside a later test's window */
   const earlier = new Set([...store.canvases.values()].map((canvas) => canvas.id))
   actions.wire(
@@ -771,7 +771,7 @@ describe('design tokens through the canvas write entry', () => {
 
   it('a rejected token command inside a request is undone, and tells nobody', async () => {
     const fails = refuseNextTokens()
-    /* what the HTTP middleware and undoRequest do with a request (server/index.ts) */
+    /* what the HTTP middleware and undoRequest do with a request (server/index.ts, server/middleware/errors.ts) */
     const request = openTransaction()
     await expect(
       request.run(async () => {
