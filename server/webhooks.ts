@@ -7,6 +7,7 @@ import { nanoid } from 'nanoid'
 import { db } from './db/index.ts'
 import { webhooks as table } from './db/schema.ts'
 import { store } from './store.ts'
+import { swallow } from './db/persist.ts'
 import { durableHolders, hasDurableCanvasAccess } from './access.ts'
 import {
   describeWorkspaceLimit,
@@ -47,7 +48,7 @@ import type { AgentTask, Canvas, ElementComment, Frame } from '../shared/types.t
  * WEBHOOK_ALLOW_PRIVATE_URLS=true (a self-host whose n8n lives on the same
  * Docker network). Redirects are never followed for the same reason.
  *
- * Agents make hooks too (MCP `create_webhook`, server/mcpWebhooks.ts), with
+ * Agents make hooks too (MCP `create_webhook`, server/mcp/tools/webhooks.ts), with
  * less reach than a person's: one canvas only (`canvasId`), at most
  * MAX_AGENT_WEBHOOKS_PER_CANVAS of them there, marked with the agent's name
  * (`createdByAgent`), and the owner is emailed when one is made. An agent
@@ -74,10 +75,6 @@ const hooks = new Map<string, WebhookRecord>()
 
 /** User input the route turns into a 400. */
 export class WebhookInputError extends Error {}
-
-function swallow(p: Promise<unknown>) {
-  p.catch((err) => console.error('[webhooks] write failed', err))
-}
 
 function info(hook: WebhookRecord): WebhookInfo {
   const { userId: _userId, secret: _secret, workspaceIds, ...rest } = hook

@@ -73,7 +73,7 @@ function summaryOf(frame: Frame) {
     pageId: frame.pageId,
     width: frame.width,
     height: frame.height,
-    approvalStatus: frame.approval?.status ?? 'draft',
+    ...actions.frameStatusView(frame),
     updatedAt: new Date(frame.updatedAt).toISOString(),
     updatedBy: frame.updatedBy,
     version: versionOf(frame),

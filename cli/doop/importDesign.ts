@@ -22,7 +22,7 @@ import { slugOf } from './project.ts'
  * Paper's answers are read as its remote server (mcp.paper.design) gave them on 2026-12-07: two
  * text blocks, one naming the file and one with the answer; `get_basic_info` lists at most 100
  * artboards (`truncated`); `get_jsx` needs the file's id and answers `( <div style={{…}}>… )`
- * with colours and sizes as `var(--token)`. An answer that cannot be read is shown as it came.
+ * with colors and sizes as `var(--token)`. An answer that cannot be read is shown as it came.
  */
 
 const USAGE = [

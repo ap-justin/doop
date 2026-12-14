@@ -887,7 +887,7 @@ export function libraryFeatureEvent(name: string, input: Record<string, unknown>
 
 /** What an agent should hear after writing a frame: what could not be done with its components and,
  *  for a whole-frame write (`review`: create, replace, a finished stream), what it should have reused:
- *  a screen using none of the canvas's components, blocks repeated by hand, colours the canvas has as tokens. */
+ *  a screen using none of the canvas's components, blocks repeated by hand, colors the canvas has as tokens. */
 export function componentWriteNotes(frame: Frame, { review = false }: { review?: boolean } = {}): string[] {
   const notes = actions.takeComponentIssues(frame.id).map((issue) => `COMPONENT: ${issue.message}`)
   const canvas = review ? store.getCanvas(frame.canvasId) : undefined

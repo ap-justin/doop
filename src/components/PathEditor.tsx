@@ -20,6 +20,7 @@ import { multiply, nearestT, segments, splitSegment, subpathsData } from '../lib
 import { frameTurnMatrix } from '../../shared/frameRotation'
 import { screenPx } from '../lib/layoutZoom'
 import { useStore } from '../lib/store'
+import { useCamera } from '../lib/camera'
 import { useT } from '../lib/i18n'
 import { Pressable } from './ui/pressable'
 
@@ -206,7 +207,7 @@ export function PathEditor({
 
   const worldPoint = (clientX: number, clientY: number): Point => {
     const box = stage!.getBoundingClientRect()
-    const viewport = useStore.getState().viewport
+    const viewport = useCamera.getState().viewport
     return {
       x: (clientX - box.left - viewport.x) / viewport.zoom,
       y: (clientY - box.top - viewport.y) / viewport.zoom,
@@ -308,7 +309,7 @@ export function PathEditor({
           : nearestPathAnchor(
               others.map((a) => mapPathPoint(a.point, matrix)),
               mapPathPoint(desired, matrix),
-              useStore.getState().viewport.zoom,
+              useCamera.getState().viewport.zoom,
               anchor.flat,
             )
         setSnapped(snap)

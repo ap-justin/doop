@@ -9,14 +9,24 @@ export function isCanvasElementHtml(html: string): boolean {
   return CANVAS_ELEMENT_BODY.test(html)
 }
 
+/** Wide banners should fit across the card, even when explicitly picked. */
+export function isWidePreview(frame: Pick<Frame, 'width' | 'height'>): boolean {
+  return frame.width > 3 * frame.height
+}
+
+/** Prefer screen-sized artwork over small annotations and long strips. */
+export function preferredPreview(frame: Pick<Frame, 'width' | 'height'>): boolean {
+  return Math.min(frame.width, frame.height) >= 160 && !isWidePreview(frame) && frame.height <= 3 * frame.width
+}
+
 /** The preview `pickPreviewFrame` settled on, or the frames whose HTML it
  *  needs first (it cannot tell yet whether they are standalone shapes). */
 export type PreviewPick = { frameId: string | undefined } | { unknown: Frame[] }
 
 /**
  * The frame dashboards show for a canvas: the thumbnail someone picked while
- * that frame is still there, else the first frame of the first page in
- * reading order, the way Figma and Penpot default to the cover. Hidden frames
+ * that frame is still there, else the first suitable frame in reading
+ * order on the first nonempty page, falling back to its first frame. Hidden frames
  * and standalone shapes never stand in; seeded demo frames do only when the
  * canvas has nothing else, so a new account's first canvas still shows one.
  * `standalone` reads a frame's HTML, so call this with the canvas loaded.
@@ -54,7 +64,10 @@ export function pickPreviewFrame(
       const unknown = onPage.filter((frame) => standalone(frame) === undefined)
       if (unknown.length) return { unknown }
       const shown = onPage.filter((frame) => !standalone(frame))
-      if (shown.length) return { frameId: readingOrder(shown)[0]?.id }
+      if (shown.length) {
+        const ordered = readingOrder(shown)
+        return { frameId: (ordered.find(preferredPreview) ?? ordered[0])?.id }
+      }
     }
   }
   return { frameId: undefined }

@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.19.0](https://github.com/doop-design/doop/compare/v0.18.0...v0.19.0) (2026-12-13)
+
+
+### Features
+
+* **desktop:** show working agents in canvas tabs ([98dfb0b](https://github.com/doop-design/doop/commit/98dfb0b5d103a75bad51807f85c801869c1098fc))
+* **editor:** add page search, fullscreen prototypes and desktop activity indicators ([#883](https://github.com/doop-design/doop/issues/883)) ([46aad9a](https://github.com/doop-design/doop/commit/46aad9adfc3f0201592cda1de20501d884bca64c))
+* **frames:** workspace-defined frame statuses ([#713](https://github.com/doop-design/doop/issues/713)) ([3ea788c](https://github.com/doop-design/doop/commit/3ea788cc821ccdc91a8359e4e25fefba7b6f4646))
+* **i18n:** add Simplified Chinese support ([#815](https://github.com/doop-design/doop/issues/815)) ([d149419](https://github.com/doop-design/doop/commit/d149419ffb82dbcb67e8b50abafa6a824b1511c0))
+* **ios:** with a side rail, put the canvas actions in a capsule by the camera ([#865](https://github.com/doop-design/doop/issues/865)) ([ae20413](https://github.com/doop-design/doop/commit/ae20413efb960ded9b44bc251428f751dab65434))
+* **pages:** find pages and frames by name across every page ([33556be](https://github.com/doop-design/doop/commit/33556be4af1d3157c1d26bae980babcbb221bd2e))
+* **prototype:** play a prototype full screen ([a0633e1](https://github.com/doop-design/doop/commit/a0633e1d1de20bf7dc7a2607a0df8687b2607757))
+
+
+### Bug Fixes
+
+* **db:** drain folder, workspace and webhook writes on shutdown ([#849](https://github.com/doop-design/doop/issues/849)) ([df859a7](https://github.com/doop-design/doop/commit/df859a70cf2ebcdcea6fb309e1982733e0ef7f08))
+* **editor:** preserve selection during ungroup and wait for settled hit targets ([ac25d32](https://github.com/doop-design/doop/commit/ac25d3262a5e811fdb16596392b39e30b25170e6))
+* **ios:** extend the iPhone canvas behind floating controls ([#878](https://github.com/doop-design/doop/issues/878)) ([3fd99db](https://github.com/doop-design/doop/commit/3fd99db1b419452d40fc63a6d752be3dc6f40cdf))
+* **ios:** remove white seams around standalone canvas artwork ([#877](https://github.com/doop-design/doop/issues/877)) ([5edb928](https://github.com/doop-design/doop/commit/5edb928227ee238f03227a4e12645aa3e869c927))
+* **mobile:** render uploaded images after storage redirects ([#876](https://github.com/doop-design/doop/issues/876)) ([d286a9f](https://github.com/doop-design/doop/commit/d286a9faa6a8f5caec325bc25494be1753b438b6))
+* **player:** handle fullscreen after frame focus and register the desktop route ([a1202c2](https://github.com/doop-design/doop/commit/a1202c26526e66a2c2531c4eb154cd73595671f2))
+* **previews:** prefer screen-sized frames and fit wide banners on dashboard cards ([#884](https://github.com/doop-design/doop/issues/884)) ([6d3b239](https://github.com/doop-design/doop/commit/6d3b23941717fa8a127c8e84430c075dc735a47d))
+* **prototype:** keep open overlays attached to their triggers ([#858](https://github.com/doop-design/doop/issues/858)) ([e2e1afe](https://github.com/doop-design/doop/commit/e2e1afec4897dbd3c9be7eb503523f27af7792a6))
+* **prototype:** make long pages scroll by default and preserve explicit Fit ([d44d0ec](https://github.com/doop-design/doop/commit/d44d0eca3141db429f7a76ac38a6a164a101eecb))
+* **prototype:** report failed comments inside the fullscreen player ([87f9d22](https://github.com/doop-design/doop/commit/87f9d22507563858c12f83cdb465043a765e5e1e))
+* **prototype:** return a share link for each page and its flow start ([975b052](https://github.com/doop-design/doop/commit/975b052a21bafdc199676c637c90cda9063fdf34))
+* **server:** retain action type exports across the module split ([78526c6](https://github.com/doop-design/doop/commit/78526c69e812250265284d4d7fa9bd9d42968258))
+
+
+### Performance
+
+* **canvas:** avoid parsing a selection when another frame changes ([494c296](https://github.com/doop-design/doop/commit/494c2964503e5aa1d9c19cf72611837cf3cc9a38))
+* **canvas:** parse a frame's HTML once per change for every layer view ([0ce646b](https://github.com/doop-design/doop/commit/0ce646bebda00718776c005d8734e44d34b97af1))
+* **canvas:** reuse layer trees and index connections by canvas ([#882](https://github.com/doop-design/doop/issues/882)) ([977f721](https://github.com/doop-design/doop/commit/977f721d31a15d91eed902e0ffb612cc4a0b5d6a))
+* **canvas:** share one context menu across the Layers panel ([b8417e6](https://github.com/doop-design/doop/commit/b8417e640cbae8d3ee31435757bcc00df9bf7d66))
+* **room:** index connected sockets by canvas ([3d2bb54](https://github.com/doop-design/doop/commit/3d2bb54490ac125bbc31214c0f9521982ff50f3e))
+* **server:** cache hashed assets as immutable ([#871](https://github.com/doop-design/doop/issues/871)) ([a9f1e46](https://github.com/doop-design/doop/commit/a9f1e46f5893fdfc7562a39486a8c7377a05f401))
+* **web:** self-host the interface fonts ([#870](https://github.com/doop-design/doop/issues/870)) ([b103362](https://github.com/doop-design/doop/commit/b1033623c44a36e55105ca931c7524ffb8b7b323))
+
+
+### Documentation
+
+* format updated server module references ([b9ea36c](https://github.com/doop-design/doop/commit/b9ea36c6066d9f58fbe66987d21210a480cac294))
+
 ## [0.18.0](https://github.com/doop-design/doop/compare/v0.17.0...v0.18.0) (2026-12-11)
 
 

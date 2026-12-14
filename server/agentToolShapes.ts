@@ -44,7 +44,14 @@ export const TOOL_SHAPES = {
   },
   get_canvas: {
     page_id: z.string().optional().describe("Only this page's frames (a page id from a previous get_canvas)"),
-    approval_status: z.enum(['draft', 'ready_for_dev', 'needs_review']).optional(),
+    status: z
+      .string()
+      .optional()
+      .describe('Only frames in this status: a name from frameStatuses, or a category (draft, review, approved, done)'),
+    approval_status: z
+      .enum(['draft', 'ready_for_dev', 'needs_review'])
+      .optional()
+      .describe('Older filter: ready_for_dev is the approved and done categories. Prefer status'),
   },
   update_canvas: {
     name: z.string().trim().min(1).max(MAX_CANVAS_NAME).describe('The new canvas name'),
@@ -301,7 +308,13 @@ export const TOOL_SHAPES = {
   },
   set_frame_approval: {
     frame_id: z.string(),
-    status: z.enum(['ready_for_dev', 'draft']),
+    status: z
+      .string()
+      .min(1)
+      .max(60)
+      .describe(
+        'A status of the canvas, by name ("Ready for review", "Approved", "Implemented") or category (draft, review, approved, done)',
+      ),
   },
 } satisfies Record<string, ToolShape>
 

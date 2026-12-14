@@ -1,9 +1,10 @@
 import { bleedSheet } from './bleed'
-import { restoreCropBgInClone } from './images'
+import { restoreCropBgInClone } from './cropVisibility'
+import { isScriptMadeStyle } from './designHead'
 import { replayScript } from './replay'
 import { clearTimeout, setTimeout } from './timers'
 import { stillSheet, vCursorSheet, vOutlineSheet, vSheet } from './sheets'
-import { serializeText } from './text'
+import { serializeText } from './paragraphs'
 
 /* The document as the design wrote it: the runtime's own marks, tags and
    sheets taken out of a copy, for the editor's save path and for an image
@@ -46,7 +47,23 @@ function cleanClone(root: HTMLElement): HTMLElement {
 }
 
 export function serialize(): string {
-  return '<!doctype html>\n' + cleanClone(document.documentElement.cloneNode(true) as HTMLElement).outerHTML
+  const root = document.documentElement.cloneNode(true) as HTMLElement
+  dropScriptMadeStyles(root)
+  return '<!doctype html>\n' + cleanClone(root).outerHTML
+}
+
+/* A style a design script wrote into the head is what that script makes
+   when the page loads, not part of the design: saved, it would come back as
+   a stale copy beside the one the script makes again (Tailwind's Play CDN
+   writes its whole generated stylesheet). The clone's head lines up with
+   the live one node for node, so the live head says which to drop. */
+function dropScriptMadeStyles(root: HTMLElement): void {
+  const head = root.querySelector('head')
+  if (!head) return
+  const live = document.head.childNodes
+  const drop: ChildNode[] = []
+  for (let i = 0; i < live.length; i++) if (isScriptMadeStyle(live[i]!)) drop.push(head.childNodes[i]!)
+  for (const node of drop) node.remove()
 }
 
 function rulesText(sheet: CSSStyleSheet): string | null {

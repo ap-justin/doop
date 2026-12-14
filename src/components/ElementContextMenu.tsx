@@ -3,7 +3,7 @@ import type { Frame } from '../../shared/types'
 import { copyElementLink } from '../lib/elementLink'
 import { copyElementPng, type ElementTarget } from '../lib/frameExport'
 import { useExportSettings } from '../lib/exportSettings'
-import { copyPicked, hasElementClip, pasteLayer } from '../lib/elementClipboard'
+import { writePickedClipboard, hasElementClip, pasteLayer } from '../lib/elementClipboard'
 import { writeCanvasClipboard } from '../lib/canvasClipboard'
 import { copyFrames, hasFrameClip, pasteFrameCentered } from '../lib/frameClipboard'
 import {
@@ -69,14 +69,10 @@ export function ElementContextMenu({ frame, selector, hit }: ElementMenuProps) {
  *  frame's HTML, so if the frame changed meanwhile the element stays, rather
  *  than deleting whatever now sits at that position. */
 function cutLayers(frame: Frame, selectors: string[]) {
-  writeCanvasClipboard(
-    () => copyPicked(frame, selectors),
-    undefined,
-    () => {
-      const live = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)
-      if (live?.html === frame.html) deleteLayers(live, selectors)
-    },
-  )
+  writePickedClipboard(frame, selectors, undefined, () => {
+    const live = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)
+    if (live?.html === frame.html) deleteLayers(live, selectors)
+  })
 }
 
 /** Radix mounts these children only while the menu is open. Closed layer
@@ -123,7 +119,7 @@ function ElementMenuItems({ frame: shown, selector, hit, onExport }: ElementItem
         disabled={!exists}
         onSelect={() => {
           if (asFrames) writeCanvasClipboard(() => copyFrames(shapeFrames))
-          else if (selectors.length) writeCanvasClipboard(() => copyPicked(frame, selectors))
+          else if (selectors.length) writePickedClipboard(frame, selectors)
         }}
       >
         {t('common.copy')}

@@ -62,7 +62,10 @@ import type {
 /* the writes nobody awaits, while they run: what `settleWrites` waits for */
 const unawaitedWrites = new Set<Promise<unknown>>()
 
-function swallow(p: Promise<unknown>) {
+/** Run a write nobody awaits and still make it land before the process exits: it joins the set
+ *  `flush`/`settleWrites` drain, so a rename queued behind a commit is not lost on a restart.
+ *  Every module that writes outside a request's await path uses this one. */
+export function swallow(p: Promise<unknown>) {
   const write = p.catch((err: unknown) => reportError(err, { where: 'db.write' }))
   unawaitedWrites.add(write)
   void write.finally(() => unawaitedWrites.delete(write))

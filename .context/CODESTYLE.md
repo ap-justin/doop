@@ -1,6 +1,6 @@
 # CODESTYLE - doop
 
-## Formatting (Prettier, `.prettierrc.json`)
+## Formatting (Oxfmt, `.oxfmtrc.jsonc`)
 
 - No semicolons (`semi: false`).
 - Single quotes (`singleQuote: true`).
@@ -26,8 +26,8 @@
     component layer: no raw `<button>` / `<input>` / `<select>` / `<textarea>`, no `role="button"` / `role="link"`
     on a plain element, no arbitrary `text-[…]` / `rounded-[…]`, none of Tailwind's stock `text-xs`…`text-9xl` and
     `rounded` / `rounded-sm`…`rounded-3xl`, no `leading-[…]` / `tracking-[…]`, no `font-bold` / `font-extrabold` /
-    `font-black` / `font-[…]`, and no hex colours in `bg-[#…]` / `text-[#…]` / `border-[#…]` (compose
-    `src/components/ui`, the named scale and the colour tokens instead; `src/components/ui/**` is exempt, and
+    `font-black` / `font-[…]`, and no hex colors in `bg-[#…]` / `text-[#…]` / `border-[#…]` (compose
+    `src/components/ui`, the named scale and the color tokens instead; `src/components/ui/**` is exempt, and
     nothing else is).
   - `doop/isolated-functions` on `server/`, `shared/` and `cli/` ([below](#isolated-functions)).
 - `eslint-js` is `oxlint-plugin-eslint`, the Oxc team's build of ESLint's own rules as an oxlint JS plugin, kept at
@@ -126,8 +126,8 @@ string. A new attribute gets its entry there first. Spelled out on purpose: test
 ## Pre-commit (Husky + lint-staged)
 
 - `.husky/pre-commit` runs `bunx lint-staged`.
-- `*.{ts,tsx,js}` -> `oxlint --type-aware`, then `prettier --write`.
-- `*.{json,css,md,html}` -> `prettier --write`.
+- `*.{ts,tsx,js}` -> `oxlint --type-aware`, then `oxfmt`.
+- `*.{json,css,md,html}` -> `oxfmt`.
 
 ## Commits
 
@@ -141,10 +141,9 @@ string. A new attribute gets its entry there first. Spelled out on purpose: test
 - `strict: true`, `noEmit: true` (type-check only; Vite and Node's type stripping handle the rest).
   `erasableSyntaxOnly` and `verbatimModuleSyntax` are on: Node strips server types at runtime, so no
   parameter properties or enums, and type-only imports use `import type`.
-  `bun run typecheck` runs `tsc` from the `typescript` package, which is TypeScript 7, the native (Go)
-  compiler. It rejects `baseUrl` - keep path mapping in `paths` only - and ships no JavaScript compiler API:
-  `import ts from 'typescript'` gives a version number and nothing else, so no script or test may parse or
-  compile with it.
+  `bun run typecheck` runs the native TypeScript 7 compiler through `bun check`.
+  It rejects `baseUrl` - keep path mapping in `paths` only. Storybook uses the TypeScript 6 JavaScript
+  compiler API installed under `typescript` to read component props for Controls and Docs.
 - `noUncheckedIndexedAccess`: indexing an array, record, or regex match group yields
   `T | undefined`. Destructure with a default, guard with `if (!x) return`, or `?? ''` for capture
   groups; reserve `!` for indexes that are provably in range (a modulo, a checked length).

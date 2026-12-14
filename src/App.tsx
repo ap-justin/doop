@@ -1,5 +1,4 @@
 import { startLocalAgent } from './lib/localAgent'
-import { navigate } from './lib/navigate'
 import { useEffect, useRef, useState } from 'react'
 import { InviteAccept } from './pages/InviteAccept'
 import { Home } from './pages/Home'
@@ -46,8 +45,6 @@ import { setTabsUser } from './lib/desktop'
 import { isDesktopShell } from './lib/shell'
 import { SIGNUP_PARAM, parseSignupMethod } from '../shared/firstCanvas'
 import { useT } from './lib/i18n'
-
-export { navigate }
 
 /* A provider sign-in that created the account lands here carrying
    ?signup=<method> (shared/firstCanvas.ts); the email form reports its own

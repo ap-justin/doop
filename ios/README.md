@@ -43,7 +43,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   initials whose bottom-left corner is the spot (a canvas point, a point on a frame,
   or an element found by its `data-doop-id` in the frame's Blitz document, at the
   point tapped while the element has not moved, else its top-left), with a count
-  when the thread has replies, in the author's colour (the web's `colorFor`).
+  when the thread has replies, in the author's color (the web's `colorFor`).
   Tapping a pin opens a card with that thread and a reply field, floating at the pin
   as on the web (`CommentPopover`: beside it where there is room, else under or over
   it, clear of the canvas tools and the composer, following the pin as the camera
@@ -65,7 +65,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   frame instead of one web document per frame.
   Agents at work show on their frame as on the web (`Blitz/FrameWorkBadge.swift`, who from
   `Core/FrameWorkers.swift`): an agent streaming a design (`frame:streaming`) gets a dashed ring
-  pulsing in its colour and a "Claude is designing…" chip in the title row; an agent with the
+  pulsing in its color and a "Claude is designing…" chip in the title row; an agent with the
   frame open (`editing`) gets a solid ring and its name. A chip moves above the title when both
   do not fit, and says less (name, then mark) on a frame narrower than its words. Like the web,
   a stream that began before the app joined shows as an open frame.
@@ -111,7 +111,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   writes the cascade into it: computed fill/stroke (with their widths, caps, dashes
   and opacities) and `opacity` replace the authored attributes, so class rules,
   `var()` and `currentColor` apply. `<use>` references are expanded into clones that
-  inherit from the `<use>` site (icon sprites, per-tile colours), and gradients or
+  inherit from the `<use>` site (icon sprites, per-tile colors), and gradients or
   filters defined in another `<svg>` are copied in. Inline SVG with filters or masks
   is rasterized by resvg, since anyrender_svg drops both. `tests/svg_inline.rs`
   covers each case. SVG text gets the page's `@font-face` fonts: each document keeps a
@@ -187,7 +187,7 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
   connected account it reads Auto and offers a link to connect one. Model choices
   persist across tasks; a successful send clears references and specialist
   assignment, while failures retain the draft.
-- **Canvas paper**: the board behind the frames is the `CanvasPaper` colour set in
+- **Canvas paper**: the board behind the frames is the `CanvasPaper` color set in
   `Assets.xcassets`, warm paper in light mode and a charcoal (not black) in dark
   mode so frame edges, labels and cursors stay readable.
 

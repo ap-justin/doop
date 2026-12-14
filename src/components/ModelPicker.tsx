@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { posthog } from '../lib/posthog'
-import { navigate } from '../App'
+import { navigate } from '../lib/navigate'
 import { cn } from '@/lib/utils'
 import { BrandMark, type Brand } from './ui/brand-mark'
 import { EffortSlider } from './ConnectionTable'

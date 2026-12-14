@@ -1,8 +1,11 @@
+import { DEFAULT_FRAME_STATUSES } from '../shared/frameStatuses.ts'
 import { activityOf, saveActivity } from './support/activityLog.ts'
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { FrameRunner } from '../server/propagation.ts'
 import type { Actor, Frame, ServerMessage } from '../shared/types'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
+
+const APPROVED = DEFAULT_FRAME_STATUSES.find((s) => s.category === 'approved')!
 
 /* persistence is not under test: what the entry does with an operation is */
 vi.mock('../server/db/persist.ts', () => ({
@@ -65,7 +68,7 @@ let canvasId: string
 beforeEach(() => {
   sent = []
   /* a test hears only the canvases it makes. An earlier test's canvas can still be talking:
-     an agent's frame plays back as a reveal for seconds after it is made (actions.ts ticks
+     an agent's frame plays back as a reveal for seconds after it is made (actions/playback.ts ticks
      every 80 ms), so on a slow run a tick lands inside a later test's window */
   const earlier = new Set([...store.canvases.values()].map((canvas) => canvas.id))
   actions.wire(
@@ -160,7 +163,7 @@ describe('the canvas write entry, on its local host', () => {
     const approved = await runCanvasWrite(canvasId, {
       type: 'set-approval',
       frameId: id,
-      ready: true,
+      status: APPROVED,
       user: { id: 'u1', name: 'Ada' },
     })
     expect(approved?.approval).toMatchObject({ status: 'ready_for_dev', approvedBy: 'Ada' })
@@ -223,7 +226,13 @@ describe('the canvas write entry, on its local host', () => {
     for (const command of [
       { type: 'write-frame', frameId: frame.id, patch: { name: 'stale' }, actor: user, ifUpdatedAt: version },
       { type: 'delete-frame', frameId: frame.id, actor: user, ifUpdatedAt: version },
-      { type: 'set-approval', frameId: frame.id, ready: true, user: { id: 'u1', name: 'Ada' }, ifUpdatedAt: version },
+      {
+        type: 'set-approval',
+        frameId: frame.id,
+        status: APPROVED,
+        user: { id: 'u1', name: 'Ada' },
+        ifUpdatedAt: version,
+      },
     ] as const) {
       const refused = await runCanvasWrite(canvasId, command).catch((error: unknown) => error)
       expect(refused).toBeInstanceOf(FrameVersionConflict)
@@ -762,7 +771,7 @@ describe('design tokens through the canvas write entry', () => {
 
   it('a rejected token command inside a request is undone, and tells nobody', async () => {
     const fails = refuseNextTokens()
-    /* what the HTTP middleware and undoRequest do with a request (server/index.ts) */
+    /* what the HTTP middleware and undoRequest do with a request (server/index.ts, server/middleware/errors.ts) */
     const request = openTransaction()
     await expect(
       request.run(async () => {

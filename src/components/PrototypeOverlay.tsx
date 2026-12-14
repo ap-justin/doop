@@ -4,6 +4,7 @@ import { canvasPages, framePageId } from '../../shared/pages'
 import { DEFAULT_PROTO_DURATION, targetsFrame, type Interaction } from '../../shared/prototype'
 import { screenPx } from '../lib/layoutZoom'
 import { useStore } from '../lib/store'
+import { useCamera } from '../lib/camera'
 import { usePageCanvas } from '../lib/pages'
 import { inspectElement, onFrameChange, scanHotspots, type ScannedHotspot } from '../lib/frameBridge'
 import { elementInteractions, saveInteractions } from '../lib/prototype'
@@ -25,7 +26,8 @@ import { t as translate, useT, type PlainMessageKey } from '@/lib/i18n'
  *  name or URL from the design as `text`, or a word of the editor's own as a
  *  `message` translated on render. A `missing` target wears the failure tint. */
 type LinkLabel = { icon: ComponentType<IconProps>; missing?: boolean } & (
-  { text: string } | { message: PlainMessageKey }
+  | { text: string }
+  | { message: PlainMessageKey }
 )
 
 /** A connector-less link's hotspot, waiting for its badge's place. */
@@ -127,7 +129,7 @@ function Connectors({ frames, startFrameId }: { frames: Frame[]; startFrameId?: 
   const [scans, setScans] = useState<Record<string, ScannedHotspot[]>>({})
   /* the badges and nodes are laid out in JS at their on-screen size (layoutBadges,
      placeNode), which CSS cannot do from --zoom: prototype mode renders this on a zoom */
-  const zoom = useStore((s) => s.viewport.zoom)
+  const zoom = useCamera((s) => s.viewport.zoom)
   const picked = useStore((s) => s.selectedElement)
   const selectedIds = useStore((s) => s.selectedIds)
   const fullCanvas = useStore((s) => s.canvas)
@@ -415,7 +417,7 @@ function ConnectHandle({ frame, selector, frames }: { frame: Frame; selector: st
 
   function toWorld(clientX: number, clientY: number) {
     const stage = document.querySelector('.stage')?.getBoundingClientRect()
-    const vp = useStore.getState().viewport
+    const vp = useCamera.getState().viewport
     return { x: (clientX - (stage?.left ?? 0) - vp.x) / vp.zoom, y: (clientY - (stage?.top ?? 0) - vp.y) / vp.zoom }
   }
 

@@ -1,3 +1,4 @@
+import { isWidePreview } from '../shared/canvasPreview.ts'
 import type { Canvas, CanvasMeta, ClientMessage } from '../shared/types.ts'
 import { higherRole, roleAllows, type CanvasRole } from '../shared/canvasRole.ts'
 import {
@@ -320,6 +321,8 @@ export async function listedCanvasesFor(userId: string): Promise<{ meta: CanvasM
     /* its name, last change and frames come from the server's copy: a content save reaches the row
        a moment after it, and Home shows a rename or an edit at once */
     const held = store.getCanvas(access.id)
+    const previewFrameId = held && store.previewFrameOf(held)
+    const preview = previewFrameId && store.getFrame(previewFrameId)
     const meta: CanvasMeta = {
       id: access.id,
       name: held?.name ?? row.name,
@@ -330,7 +333,8 @@ export async function listedCanvasesFor(userId: string): Promise<{ meta: CanvasM
       createdAt: row.createdAt,
       updatedAt: held?.updatedAt ?? row.updatedAt,
       frameCount: held?.frames.length ?? 0,
-      previewFrameId: held && store.previewFrameOf(held),
+      previewFrameId,
+      ...(preview && isWidePreview(preview) ? { fitPreview: true } : {}),
     }
     return [{ meta, people: [...new Set([...(access.ownerId ? [access.ownerId] : []), ...access.invites.keys()])] }]
   })

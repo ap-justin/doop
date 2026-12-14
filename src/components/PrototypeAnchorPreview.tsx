@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Frame } from '../../shared/types'
 import { overlaySettings, type Interaction } from '../../shared/prototype'
-import { screenPx } from '../lib/layoutZoom'
 import { useStore } from '../lib/store'
+import { useCamera } from '../lib/camera'
 import { inspectElement, onFrameChange } from '../lib/frameBridge'
 import { elementInteractions, saveInteractions } from '../lib/prototype'
 import { isLayerLocked } from '../lib/layerEdits'
@@ -83,6 +83,7 @@ function AnchorBox({
   target: Frame
   trigger: Rect
 }) {
+  const zoom = useCamera((s) => s.viewport.zoom)
   const t = useT()
   const { offset } = overlaySettings(interaction)
   /* the offset while a drag is under way, and where it started */
@@ -101,7 +102,7 @@ function AnchorBox({
   }
   /** The offset a drag has reached at this pointer position. */
   function draggedTo(e: ReactPointerEvent<HTMLDivElement>, start: { startX: number; startY: number }) {
-    const z = useStore.getState().viewport.zoom
+    const z = useCamera.getState().viewport.zoom
     return {
       x: Math.round(offset.x + (e.clientX - start.startX) / z),
       y: Math.round(offset.y + (e.clientY - start.startY) / z),
@@ -138,7 +139,7 @@ function AnchorBox({
         top,
         width: target.width,
         height: target.height,
-        outlineWidth: screenPx(1.5),
+        outlineWidth: 1.5 / zoom,
         outlineOffset: 0,
       }}
       title={t('panels.protoAnchorPreview', { name: target.name })}
@@ -151,7 +152,7 @@ function AnchorBox({
     >
       <span
         className="pointer-events-none absolute top-0 left-0 origin-top-left rounded-tag bg-brand px-1 text-caption whitespace-nowrap text-white"
-        style={{ transform: 'translateY(-100%) scale(calc(1 / var(--zoom, 1)))' }}
+        style={{ transform: `translateY(-100%) scale(${1 / zoom})` }}
       >
         {target.name} · {shown.x}, {shown.y}
       </span>

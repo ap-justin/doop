@@ -65,6 +65,10 @@ if (!key) {
          of watching a replay. Credentials stay masked. */
       maskAllInputs: false,
       maskInputOptions: { password: true, email: true },
+      /* frames are recorded as DOM and the editor's one <canvas> is the rulers (off by default), so canvas
+         recording would mostly run its loop on every animation frame and search the page for canvases; the rulers
+         show blank in a replay. Overrides the project's remote setting. */
+      captureCanvas: { recordCanvas: false },
     },
     disable_session_recording: localStorage.getItem(NO_REPLAY_KEY) === '1',
     /* every event, $snapshot included: URLs, referrers and replay meta/network

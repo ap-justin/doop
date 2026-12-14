@@ -16,6 +16,7 @@ import {
 import { sql } from 'drizzle-orm'
 import { open, seal } from '../secretBox.ts'
 import type { CanvasGuide, CanvasPageInfo, FrameApproval } from '../../shared/types.ts'
+import type { FrameStatus } from '../../shared/frameStatuses.ts'
 import type { AutomationRunState, AutomationTrigger, Schedule, Step } from '../../shared/automations.ts'
 import type { StorybookRunResult, StorybookSourceComponent } from '../../shared/storybookSource.ts'
 import type {
@@ -103,7 +104,7 @@ export const canvases = pgTable('canvases', {
   /** the frame a person or agent picked as the canvas's thumbnail ("Set as
    *  thumbnail"); null = none picked */
   thumbnailFrameId: text('thumbnail_frame_id'),
-  /** the frame dashboards preview: the picked thumbnail, else the first frame
+  /** the frame dashboards preview: the picked thumbnail, else the first suitable frame
    *  of the first page in reading order (server/store.ts `refreshPreview`); kept
    *  here so a canvas lists its preview without its frames' HTML. '' = worked
    *  out, nothing to show; null = not worked out yet (the most recently edited
@@ -149,6 +150,8 @@ export const workspaces = pgTable('workspaces', {
   /** 'off': no canvas in it may be shared by link or listed in the Community
    *  gallery; null allows both (each canvas's owner decides) */
   linkSharing: text('link_sharing'),
+  /** its frame statuses (shared/frameStatuses.ts); null uses the defaults */
+  frameStatuses: jsonb('frame_statuses').$type<FrameStatus[]>(),
   /** 'approvers': only folder approvers and the owner/admins mark frames
    *  approved; null is everyone who can edit the canvas */
   approvals: text('approvals'),
@@ -712,7 +715,7 @@ export const skills = pgTable(
 )
 
 /** A workspace's or a person's changes to one built-in agent
- *  (shared/agents.ts): switched off, or its colour, one-liner, instructions or
+ *  (shared/agents.ts): switched off, or its color, one-liner, instructions or
  *  reviewer flag replaced. A null field keeps the built-in value; no row is
  *  the built-in agent as it ships. `scope` as in `custom_agents`. */
 export const agentOverrides = pgTable(

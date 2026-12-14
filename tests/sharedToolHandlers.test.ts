@@ -52,7 +52,7 @@ function body(text: string): unknown {
 async function overMcp(name: string, args: Record<string, unknown>): Promise<Answer> {
   const result = await client.callTool({ name, arguments: { canvas_id: canvasId, agent_name: 'Claude', ...args } })
   const [first] = result.content as { type: string; text: string }[]
-  /* every MCP refusal starts "Error: " (server/mcp.ts `err`), whatever the tool */
+  /* every MCP refusal starts "Error: " (server/mcp/responses.ts `err`), whatever the tool */
   return { error: result.isError === true, body: body(first!.text.replace(/^Error: /, '')) }
 }
 

@@ -1,5 +1,8 @@
+import { editorSession, type EditorSession } from './editorSession'
+import { prepareCaptureStyles } from './captureStyleAssets'
 import type { Frame } from '../../shared/types'
-import { ApiError, api, errorMessage } from './api'
+import { api, errorMessage } from './api'
+import { commitVersionedFrame, frameConflict } from './frameMutations'
 import { recordCreate, recordFrameAround, recordUpdates, trackSave } from './history'
 import { framedShapesDocument, saveWrappedShells, shapesInside } from './canvasGroups'
 import { currentPageCanvas } from './pages'
@@ -9,6 +12,7 @@ import { currentPaper } from './paper'
 import type { ResolvedTheme } from './theme'
 import type { DrawingTool } from './tools'
 import { paddedBounds, subpathsData } from './svgPath'
+import { isCanvasElementHtml } from '../../shared/canvasPreview'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
 
 export interface Point {
@@ -60,7 +64,7 @@ export const DRAWING_INK = '#202124'
 export const DRAWING_INK_ON_DARK = '#f2f2f2'
 
 /** A standalone element sits on the canvas paper, so its ink inverts with the
- *  paper's tone (the theme, or the page's own colour). Inside a frame the
+ *  paper's tone (the theme, or the page's own color). Inside a frame the
  *  document's own background applies, and the frame cannot know the viewer's
  *  theme, so it keeps the dark ink. */
 export function drawingInk(target: DrawingTarget, tone: ResolvedTheme): string {
@@ -73,12 +77,11 @@ const names: Record<DrawingTool, string> = {
   text: 'Text',
   frame: 'Frame',
 }
-let pendingDrawing: Promise<void> = Promise.resolve()
 
 /** Standalone elements use the same persistence, layers and export as frames,
  *  with transparent chrome. The marker stays in HTML through undo and copying. */
 export function isCanvasElement(html: string): boolean {
-  return /<body\b[^>]*\bdata-doop-canvas-element=/i.test(html)
+  return isCanvasElementHtml(html)
 }
 
 export function drawingTarget(point: Point, tool: DrawingTool): DrawingTarget | null {
@@ -208,12 +211,12 @@ export function drawingDocument(drawing: Drawing, ink = DRAWING_INK): string {
 export function saveDrawing(
   drawing: Drawing,
   target: DrawingTarget,
-  options?: { wrap?: boolean; select?: boolean },
+  options?: { wrap?: boolean; name?: string; select?: boolean },
 ): Promise<void> {
   const select = options?.select ?? true
   // Read now, not when the queue reaches this save: the ink matches the paper the person drew on.
   const ink = drawingInk(target, currentPaper(target.pageId).tone)
-  const save = async () => {
+  const save = async (session: EditorSession) => {
     const s = useStore.getState()
     // This gesture is complete. Navigation only cancels drafts; queued saves
     // still belong to their recorded canvas/page, not the current viewport.
@@ -226,10 +229,10 @@ export function saveDrawing(
       /* the store as it is after that wait: an edit made meanwhile is the
          document this drawing goes into */
       const live = useStore.getState().canvas
-      const canvas = live?.id === target.canvasId ? live : await api.getCanvas(target.canvasId)
+      const canvas = !session.disposed && live?.id === target.canvasId ? live : await api.getCanvas(target.canvasId)
       const frame = canvas.frames.find((f) => f.id === target.frameId)
       if (!frame || frame.locked || frame.hidden) {
-        s.pushNotice('Couldn’t add the drawing: its frame was deleted, locked, or hidden.')
+        if (!session.disposed) s.pushNotice('Couldn’t add the drawing: its frame was deleted, locked, or hidden.')
         return
       }
       /* the same id on every build of this drawing, so a retry can never leave it twice */
@@ -250,38 +253,40 @@ export function saveDrawing(
         doc.body.append(el)
         return '<!doctype html>\n' + doc.documentElement.outerHTML
       }
-      /* the frame the written document was built on: undo goes back to it */
-      let base = frame
-      let html = build(base)
-      let saved: Frame
-      if (select) saved = await api.updateFrame(frame.id, { html })
-      else {
+      if (select) {
+        /* An earlier visit or a peer may have saved a new document before
+           its broadcast reached us. Never replace that document with this one. */
+        await commitVersionedFrame(frame, { html: build(frame) }, session)
+      } else {
         /* A comment press saves here while the press's own comment may be stamping an element id on this
            frame, and a whole-document write built before the stamp would erase it. The write names the
            version it was built on; a refusal carries the newest frame, and the text is built on that and
            sent again, then, if that is refused too, written plainly so it is never lost to the guard. */
-        let written: Frame | undefined
-        for (let attempt = 0; !written; attempt++) {
+        let base = frame
+        for (let attempt = 0; ; attempt++) {
+          const html = build(base)
           try {
-            written = await api.updateFrame(base.id, { html }, attempt < 2 ? base.updatedAt : undefined)
+            if (attempt < 2) await commitVersionedFrame(base, { html }, session)
+            else {
+              const saved = await api.updateFrame(base.id, { html })
+              if (!session.disposed && useStore.getState().canvas?.id === base.canvasId) {
+                recordUpdates([{ frameId: base.id, before: { html: base.html }, after: { html } }])
+                useStore.getState().upsertFrame(saved)
+              }
+            }
+            break
           } catch (err) {
-            const newest =
-              err instanceof ApiError && err.status === 409 ? (err.body.frame as Frame | undefined) : undefined
+            const newest = frameConflict(err)
             if (!newest || attempt >= 2) throw err
             if (newest.locked || newest.hidden) {
-              s.pushNotice('Couldn’t add the drawing: its frame was deleted, locked, or hidden.')
+              if (!session.disposed) s.pushNotice('Couldn’t add the drawing: its frame was locked or hidden.')
               return
             }
             base = newest
-            html = build(base)
           }
         }
-        saved = written
       }
-      if (useStore.getState().canvas?.id !== target.canvasId) return
-      // Each completed drawing is its own undo step, even when drawn quickly.
-      recordUpdates([{ frameId: frame.id, before: { html: base.html }, after: { html } }])
-      useStore.getState().upsertFrame(saved)
+      if (session.disposed || useStore.getState().canvas?.id !== target.canvasId) return
       if (select && useStore.getState().activePageId === target.pageId) {
         useStore.getState().select(frame.id)
         useStore.getState().pickElement({ frameId: frame.id, selector: `#${drawingId}` })
@@ -297,9 +302,11 @@ export function saveDrawing(
       let html = drawingDocument(placed, ink)
       if (drawing.tool === 'frame' && options?.wrap) {
         const live = useStore.getState().canvas
-        const canvas = live?.id === target.canvasId ? live : await api.getCanvas(target.canvasId)
+        const canvas = !session.disposed && live?.id === target.canvasId ? live : await api.getCanvas(target.canvasId)
         const found = shapesInside(canvas.frames, bounds, target.pageId)
         skipped = found.skipped
+        const ready = prepareCaptureStyles(...found.shapes.map((f) => f.html))
+        if (ready) await ready
         const built = found.shapes.length ? framedShapesDocument(html, bounds, found.shapes) : null
         if (built) {
           html = built.html
@@ -307,7 +314,7 @@ export function saveDrawing(
         }
       }
       const frame: Frame = await api.createFrame(target.canvasId, {
-        name: names[drawing.tool],
+        name: options?.name ?? names[drawing.tool],
         pageId: target.pageId ?? undefined,
         ...bounds,
         html,
@@ -317,7 +324,9 @@ export function saveDrawing(
            the shells' deletes run either way, but only a canvas still open
            gets the guarded step, the local move and the notices */
         const entry =
-          useStore.getState().canvas?.id === target.canvasId ? recordFrameAround(frame, wrapped.shapes) : null
+          !session.disposed && useStore.getState().canvas?.id === target.canvasId
+            ? recordFrameAround(frame, wrapped.shapes)
+            : null
         if (entry) {
           const store = useStore.getState()
           store.upsertFrame(frame)
@@ -328,10 +337,10 @@ export function saveDrawing(
         /* awaited inside the queue, not tracked beside it: the next
            queued drawing must read the frame after a kept shell's copy
            was stripped from it, not before */
-        await saveWrappedShells(frame, wrapped.shapes, wrapped.scopes, entry)
+        await saveWrappedShells(frame, wrapped.shapes, wrapped.scopes, entry, session)
         return
       }
-      if (useStore.getState().canvas?.id !== target.canvasId) return
+      if (session.disposed || useStore.getState().canvas?.id !== target.canvasId) return
       const store = useStore.getState()
       recordCreate(frame)
       store.upsertFrame(frame)
@@ -339,16 +348,32 @@ export function saveDrawing(
       if (select && store.activePageId === target.pageId) store.select(frame.id)
     }
   }
-  return queueDrawingSave(save, 'Couldn’t save the drawing. Please try again.')
+  return queueDrawingSave(target.canvasId, save, 'Couldn’t save the drawing. Please try again.')
 }
+
+/* Only server ordering crosses visits. A fresh session waits on an old
+   drawing only when submitting another drawing to the same canvas. */
+const drawingTails = new Map<string, Promise<void>>()
 
 /** Creation and reparenting share a queue so consecutive gestures compose
  *  on the last saved document, even while the network is slow. */
-export function queueDrawingSave(save: () => Promise<void>, fallback: string): Promise<void> {
-  const pending = pendingDrawing.then(save).catch((err: unknown) => {
-    useStore.getState().pushNotice(errorMessage(err, fallback))
-  })
-  pendingDrawing = pending
+export function queueDrawingSave(
+  canvasId: string,
+  save: (session: EditorSession) => Promise<void>,
+  fallback: string,
+): Promise<void> {
+  const session = editorSession()
+  const prior = drawingTails.get(canvasId) ?? Promise.resolve()
+  const pending = prior
+    .then(() => save(session))
+    .catch((err: unknown) => {
+      if (session.disposed || useStore.getState().canvas?.id !== canvasId) return
+      useStore.getState().pushNotice(errorMessage(err, fallback))
+    })
+    .finally(() => {
+      if (drawingTails.get(canvasId) === pending) drawingTails.delete(canvasId)
+    })
+  drawingTails.set(canvasId, pending)
   trackSave(pending)
   return pending
 }

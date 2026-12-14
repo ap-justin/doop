@@ -358,12 +358,12 @@ function handle(msg: ServerMessage) {
       break
     case 'frame:created':
       s.upsertFrame(msg.frame)
-      if (msg.actor.clientId !== me) noteTheirSave(msg.frame.id, msg.frame.updatedAt)
+      if (msg.actor.clientId !== me) noteTheirSave(msg.frame)
       if (msg.actor.clientId !== me) s.flash(msg.frame.id, msg.actor.color)
       break
     case 'frame:updated':
       s.upsertFrame(msg.frame)
-      if (msg.actor.clientId !== me) noteTheirSave(msg.frame.id, msg.frame.updatedAt)
+      if (msg.actor.clientId !== me) noteTheirSave(msg.frame)
       /* during a live stream the marching border replaces per-chunk flashes */
       if (msg.actor.clientId !== me && !s.streams[msg.frame.id]) s.flash(msg.frame.id, msg.actor.color)
       break
@@ -402,6 +402,9 @@ function handle(msg: ServerMessage) {
       break
     case 'team':
       s.setTeamLocal(msg.team)
+      break
+    case 'frame-statuses':
+      s.setFrameStatusesLocal(msg.statuses)
       break
     case 'reference':
       s.setReferenceLocal(msg.id, msg.reference)

@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { findBrowserPath, launchBrowser } from '../server/screenshot.ts'
 import { jsxDocument } from '../shared/jsxToHtml.ts'
 import { Client, startServer, type Server } from './harness.ts'
-import { reactMarkup } from './jsxOracle.ts'
+import { reactMarkup } from './support/jsxOracle.ts'
 
 /*
  * `doop import paper`, end to end and to the pixel: the built CLI reads artboards from an MCP
@@ -198,7 +198,7 @@ describe.skipIf(!findBrowserPath())('importing from Paper', () => {
       })
     }
 
-    /* the comparison is not blind: one colour changed in the design is seen */
+    /* the comparison is not blind: one color changed in the design is seen */
     const hero = readFileSync(join(FIXTURES, 'hero.jsx'), 'utf8')
     const changed = await compare(
       await reactPixels(hero, 1440, 900),

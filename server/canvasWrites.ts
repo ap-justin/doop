@@ -1,6 +1,7 @@
 import type { Actor, Frame } from '../shared/types.ts'
 import type { TokenEdit } from '../shared/designTokens.ts'
 import type { StackWrite } from '../shared/frameStack.ts'
+import type { FrameStatus } from '../shared/frameStatuses.ts'
 import * as actions from './actions.ts'
 import type { ComponentDef } from '../shared/components.ts'
 import {
@@ -141,21 +142,23 @@ export type RestackFramesCommand = {
   actor: Actor
 }
 
-/** A person's sign-off, or its withdrawal (actions.setFrameApproval). */
+/** A person sets a frame's status (actions.setFrameStatus): a sign-off, its
+ *  withdrawal, or any other status of the canvas's workspace. */
 export type SetApprovalCommand = {
   type: 'set-approval'
   frameId: string
-  ready: boolean
+  status: FrameStatus
   user: { id: string; name: string }
   /** the version the person reviewed: signed off only while the frame is still at it */
   ifUpdatedAt?: number
 }
 
-/** An agent's sign-off for the person it works for (actions.agentSetFrameApproval). */
+/** An agent sets a frame's status for the person it works for
+ *  (actions.agentSetFrameApproval); `status` names it as findFrameStatus reads. */
 export type AgentApprovalCommand = {
   type: 'agent-approval'
   frameId: string
-  status: 'ready_for_dev' | 'draft'
+  status: string
   user: { id: string; name: string }
   actor: Actor
 }
@@ -664,7 +667,7 @@ const local = {
     return updateFrameMeta(canvas, command.frameId, command.patch, command.actor)
   },
   'restack-frames': (canvasId, command) => actions.restackFrames(canvasId, command.frames, command.actor),
-  'set-approval': (_canvasId, command) => actions.setFrameApproval(command.frameId, command.ready, command.user),
+  'set-approval': (_canvasId, command) => actions.setFrameStatus(command.frameId, command.status, command.user),
   'agent-approval': (_canvasId, command) =>
     actions.agentSetFrameApproval(command.frameId, command.status, command.user, command.actor),
   'delete-frame': (_canvasId, command) => actions.deleteFrame(command.frameId, command.actor),

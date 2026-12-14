@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { JsxError, jsxToHtml } from '../shared/jsxToHtml.ts'
-import { parsed, reactMarkup } from './jsxOracle.ts'
+import { parsed, reactMarkup } from './support/jsxOracle.ts'
 
 const FIXTURES = 'tests/fixtures/paper'
 

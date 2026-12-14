@@ -8,6 +8,7 @@ import * as t from './db/schema.ts'
 import * as authSchema from './db/auth-schema.ts'
 import { store } from './store.ts'
 import { afterCommit, recordUndo } from './journal.ts'
+import { swallow } from './db/persist.ts'
 import * as billing from './billing.ts'
 import { mailerConfigured, sendMail } from './mailer.ts'
 import { inviteLinkUrl, newInviteToken } from './inviteToken.ts'
@@ -22,6 +23,7 @@ import { avatarUrl } from '../shared/avatar.ts'
 import { billedSeats, isBillingInterval, isWorkspaceActive, parseSeats } from '../shared/billing.ts'
 import type { BillingInterval, WorkspaceStatus } from '../shared/billing.ts'
 import { isLibraryPublishPolicy, isLinkSharingPolicy, isWorkspaceRole } from '../shared/types.ts'
+import { DEFAULT_FRAME_STATUSES, parseFrameStatuses, type FrameStatus } from '../shared/frameStatuses.ts'
 import {
   isApprovalPolicy,
   isPersonalCanvasPolicy,
@@ -72,6 +74,8 @@ export interface WorkspaceRecord {
   /** whether its canvases may be shared by link or listed in the gallery;
    *  stored null for 'allowed' */
   linkSharing: LinkSharingPolicy
+  /** its frame statuses; null uses the defaults */
+  frameStatuses: FrameStatus[] | null
   /** who may mark frames approved; stored null for 'editors' */
   approvals: ApprovalPolicy
   /** may its members keep personal canvases; stored null for 'allowed' */
@@ -88,12 +92,6 @@ interface Membership {
 const records = new Map<string, WorkspaceRecord>()
 /** workspaceId -> userId -> membership */
 const members = new Map<string, Map<string, Membership>>()
-
-/* a write that changes nothing of who may open what (a name, a library or personal-canvas policy,
-   billing), written through and not awaited; access writes are awaited (`accessWrite`) */
-function swallow(p: Promise<unknown>) {
-  p.catch((err) => console.error('[workspaces] write failed', err))
-}
 
 export async function hydrateWorkspaces(): Promise<void> {
   const [rows, memberRows] = await Promise.all([db.select().from(t.workspaces), db.select().from(t.workspaceMembers)])
@@ -116,6 +114,7 @@ export async function hydrateWorkspaces(): Promise<void> {
       billingEventAt: r.billingEventAt,
       libraryPublish: r.libraryPublish === 'admins' ? 'admins' : 'everyone',
       linkSharing: r.linkSharing === 'off' ? 'off' : 'allowed',
+      frameStatuses: storedStatuses(r.frameStatuses),
       approvals: r.approvals === 'approvers' ? 'approvers' : 'editors',
       personalCanvases: r.personalCanvases === 'off' ? 'off' : 'allowed',
       createdAt: r.createdAt,
@@ -126,6 +125,13 @@ export async function hydrateWorkspaces(): Promise<void> {
     if (!records.has(m.workspaceId) || !isWorkspaceRole(m.role)) continue
     membersOf(m.workspaceId).set(m.userId, { role: m.role, addedAt: m.addedAt })
   }
+}
+
+/** A stored list read back; one that no longer parses (hand-edited) is the defaults. */
+function storedStatuses(raw: unknown): FrameStatus[] | null {
+  if (raw == null) return null
+  const parsed = parseFrameStatuses(raw)
+  return typeof parsed === 'string' ? null : parsed
 }
 
 function membersOf(workspaceId: string): Map<string, Membership> {
@@ -214,6 +220,8 @@ function summaryWith(ws: WorkspaceRecord, viewerId: string, canvasCount: number)
     cancelAtPeriodEnd: ws.cancelAtPeriodEnd,
     libraryPublish: ws.libraryPublish,
     linkSharing: ws.linkSharing,
+    frameStatuses: frameStatusesOf(ws.id),
+    frameStatusesCustom: !!ws.frameStatuses,
     approvals: ws.approvals,
     personalCanvases: ws.personalCanvases,
     createdAt: ws.createdAt,
@@ -236,6 +244,13 @@ export function mayPublishLibrary(workspaceId: string, userId: string | undefine
 export function linkSharingAllowed(workspaceId: string | undefined): boolean {
   if (!workspaceId) return true
   return records.get(workspaceId)?.linkSharing !== 'off'
+}
+
+/** The frame statuses of a workspace, or the defaults for a personal canvas
+ *  (no workspace) and a workspace that has not changed them. */
+export function frameStatusesOf(workspaceId: string | undefined | null): FrameStatus[] {
+  const own = workspaceId ? records.get(workspaceId)?.frameStatuses : null
+  return [...(own ?? DEFAULT_FRAME_STATUSES)]
 }
 
 /** Every workspace on the instance, for the admin's default-workspace pick. */
@@ -274,6 +289,7 @@ export async function createWorkspace(name: string, ownerId: string): Promise<Wo
     billingEventAt: null,
     libraryPublish: 'everyone',
     linkSharing: 'allowed',
+    frameStatuses: null,
     approvals: 'editors',
     personalCanvases: 'allowed',
     createdAt: now,
@@ -315,6 +331,32 @@ function setLibraryPublish(id: string, policy: LibraryPublishPolicy): WorkspaceR
       .set({ libraryPublish: policy === 'admins' ? 'admins' : null, updatedAt: ws.updatedAt })
       .where(eq(t.workspaces.id, id)),
   )
+  return ws
+}
+
+/* Who hears that a workspace's frame statuses changed: its open canvases,
+   through the room (registered at boot, server/index.ts). */
+let statusesChanged: (workspaceId: string) => void = () => {}
+
+export function onFrameStatusesChanged(listener: (workspaceId: string) => void) {
+  statusesChanged = listener
+}
+
+/** Set the workspace's frame statuses, or go back to the defaults (null).
+ *  Frames whose status is gone from the list read as the first status of
+ *  their category (shared/frameStatuses.ts), so nothing is rewritten. */
+function setFrameStatuses(id: string, statuses: FrameStatus[] | null): WorkspaceRecord | undefined {
+  const ws = records.get(id)
+  if (!ws) return undefined
+  const before = { frameStatuses: ws.frameStatuses, updatedAt: ws.updatedAt }
+  ws.frameStatuses = statuses
+  ws.updatedAt = Date.now()
+  recordUndo(() => Object.assign(ws, before))
+  const updatedAt = ws.updatedAt
+  afterCommit(() => {
+    swallow(db.update(t.workspaces).set({ frameStatuses: statuses, updatedAt }).where(eq(t.workspaces.id, id)))
+    statusesChanged(id)
+  })
   return ws
 }
 
@@ -952,6 +994,18 @@ workspacesRouter.patch('/:id', async (req, res) => {
   }
   if (personalCanvases !== undefined && personalCanvases !== ws.personalCanvases)
     setPersonalCanvases(ws.id, personalCanvases)
+  res.json(await summaryFor(ws, req.user!.id))
+})
+
+/* The workspace's frame statuses: { statuses } replaces the list, { statuses:
+   null } goes back to the defaults. Admins only. */
+workspacesRouter.put('/:id/frame-statuses', async (req, res) => {
+  const ws = requireWorkspace(req, res, req.params.id, 'admin')
+  if (!ws) return
+  const raw: unknown = req.body?.statuses
+  const statuses = raw === null ? null : parseFrameStatuses(raw)
+  if (typeof statuses === 'string') return res.status(400).json({ error: statuses })
+  setFrameStatuses(ws.id, statuses)
   res.json(await summaryFor(ws, req.user!.id))
 })
 

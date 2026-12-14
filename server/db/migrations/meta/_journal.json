@@ -533,6 +533,13 @@
       "when": 1796696237841,
       "tag": "0076_describe_skipped",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1797032518843,
+      "tag": "0077_workspace_frame_statuses",
+      "breakpoints": true
     }
   ]
 }

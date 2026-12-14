@@ -29,6 +29,7 @@ const database = vi.hoisted(() => {
 vi.mock('../server/db/index.ts', () => ({ db: database.db }))
 
 const folders = await import('../server/folders.ts')
+const persist = await import('../server/db/persist.ts')
 const { AccessNotSaved } = await import('../server/accessReads.ts')
 
 describe('folder writes that take access away', () => {
@@ -74,5 +75,23 @@ describe('folder writes that take access away', () => {
     expect(folder.access).toBe('none')
     expect(folders.grantsOn(folder.id)).toEqual([])
     expect(folders.getGroup(group.id)).toBeUndefined()
+  })
+})
+
+/* A rename takes effect in memory at once and is written behind the commit, unawaited
+   (server/folders.ts `renameFolder`). Written through `swallow` in db/persist.ts it joins the
+   writes a shutdown drains; a module-local copy would leave it to the process exit. */
+describe('a rename nobody awaits', () => {
+  it('is a background write the shutdown waits for', async () => {
+    const folder = await folders.createFolder('ws', 'Board', null, 'admin')
+    const group = await folders.createGroup('ws', 'Exec', 'admin')
+    const before = persist.pendingWrites().background
+
+    folders.renameFolder(folder, 'Plans')
+    folders.renameGroup(group, 'Council')
+
+    expect(folder.name).toBe('Plans')
+    /* both sit in the set the shutdown drains: a module-local copy would leave it at zero */
+    expect(persist.pendingWrites().background).toBe(before + 2)
   })
 })

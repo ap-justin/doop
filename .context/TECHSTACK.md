@@ -3,12 +3,12 @@
 ## 1. Language and Runtime
 
 - TypeScript 7.0 (strict mode) - primary language across `server/`, `src/`, and `shared/`. The
-  `typescript` package is the native (Go) compiler: `bun run typecheck` runs its `tsc`, editors use
-  its language server, and it has no JavaScript compiler API for tools to import.
+  native compiler is installed as `@typescript/native` and provides `tsc` for `bun run typecheck`.
+  Storybook reads component props through the TypeScript 6 compiler API installed as `typescript`.
 - Node.js 26 LTS - runtime, pinned in `.node-version` (and `engines`, the Dockerfiles, CI and the
   self-hosted runner image). Node runs the server's TypeScript itself by stripping types, with no
   build step or loader: `node --watch server/index.ts` in dev, `NODE_ENV=production node
-server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsconfig keep the
+  server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsconfig keep the
   source strippable (no parameter properties or enums; `import type` for types).
 - Bun 1.4.5 - pinned via `packageManager` in `package.json`; used as the package manager and
   script runner, not as the server runtime.
@@ -37,6 +37,23 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   mid-stream) is refused, and a comment falls back to the frame at its point. The frame runtime's
   probe reports an existing id as `elementId`; its positional `cssPath` is now only the editor's
   internal selection language.
+- Frame statuses (`shared/frameStatuses.ts`, `server/workspaces.ts` `frameStatusesOf`, `src/components/FrameApproval.tsx`,
+  `src/components/FrameStatusesCard.tsx`): each workspace names the statuses frames move through
+  (`workspaces.frame_statuses`, migration 0067, null for the defaults Draft, Ready for review, Approved,
+  Implemented; personal canvases always use the defaults). Every status has a fixed category, `draft`, `review`,
+  `approved` or `done`, and every rule reads the category: `approved` and `done` are sign-off (the old
+  `ready_for_dev`), so entering one records who and the version they saw, and a design edit moves the frame to the
+  first review status (`reopened`, `store.updateFrame`). The status rides on the frame's `approval` record
+  (`statusId`, `category`, with the legacy `status` still written for older clients and agents); the first draft
+  status clears it, and a frame whose status was removed reads as the first of its category (`frameStatusOf`), so
+  editing the list rewrites no frame. `PUT /api/workspaces/:id/frame-statuses` (admins; `null` resets) broadcasts
+  `frame-statuses` to the workspace's rooms; the canvas GET and `init` carry `frameStatuses`.
+  `PUT /api/frames/:id/approval` takes `statusId` (or the old `status: ready_for_dev | draft`). Agents:
+  `get_canvas` lists `frameStatuses` and each frame's `status` / `statusCategory` and filters by `status` (a name
+  or category); `set_frame_approval` takes a status name or category, MCP and resident alike. Approval automations
+  fire on entering the approved category, or on the statuses in `trigger.statusIds`. The Inspector's Status
+  dropdown, the frame menu's Set status submenu and the badge show it; Workspace → General edits the list.
+  Tests: `frameStatuses.test.ts` (the rules), `frameStatuses.server.test.ts` (routes, room, MCP), `frameApproval.server.test.ts`, `frameApprovalControl.test.tsx`, `frameStatusesCard.test.tsx`, `frameStatusList.test.ts`.
 - Element links use `/c/<canvasId>?frame=<frameId>&element=<data-doop-id>` (no selector form,
   and no backwards compatibility for the old one). `src/lib/elementLink.ts` owns copying from the
   element menu and Layers menu, stamping first when the element has no id; `Stage.tsx`
@@ -82,7 +99,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
 - Design inspiration (`server/inspiration.ts`, `search_inspiration` in MCP and the resident agent):
   One Page Love's API (`ONEPAGELOVE_API_KEY`; unset, the tool tells agents to brief without an
   exemplar). `/v1/search` resolves the query to taxonomy filters, `/v1/inspirations?status=live`
-  returns the sites with style, colour, fonts and sections, dropping the broadest filter until
+  returns the sites with style, color, fonts and sections, dropping the broadest filter until
   something matches; six-hour in-memory cache for the free plan's 1,000 requests a day. Every
   result credits One Page Love and the authors with the entry's link (their terms). Tests:
   `inspiration.test.ts`.
@@ -121,10 +138,10 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `src/components/CustomAgents.tsx`): the Doop Agent roster each workspace (Workspace → Agents) and
   each person (Settings → Doop Agent, for their personal canvases) has, the way font libraries split.
   The six built-in roles of `shared/agents.ts` can be switched off (Doop excepted: unaddressed work
-  goes to it) or edited (colour, one-liner, instructions, reviewer flag; Reset undoes the edits and
+  goes to it) or edited (color, one-liner, instructions, reviewer flag; Reset undoes the edits and
   leaves on/off alone), stored per scope in `agent_overrides` with null for "as shipped". Custom
   agents are `AgentRole`s with `custom: true`: a fixed handle (its role id and its only @mention
-  spelling) and name (its presence identity), editable colour, one-liner, instructions (up to 2,000
+  spelling) and name (its presence identity), editable color, one-liner, instructions (up to 2,000
   characters) and reviewer flag, at most 20 per scope, in `custom_agents`. `scope` is `ws:<id>` or
   `user:<id>` in both tables (migration 0060), mirrored in memory. A table keyed this way (agents, overrides, skills) is dropped in both `deleteWorkspace` and `purgeUserData`; `accountDeletion.test.ts` counts the drops. Instructions a team wrote (a
   custom agent's, a rewritten built-in's: `briefByTeam`) sit in the resident's system prompt inside
@@ -132,7 +149,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   (`actions.canvasRoster` / `rosterFor` on the server, `useRoster` / `useCanvasRoster` in the
   browser): the canvas GET and room `init` carry `team` (every `brief` emptied, so view links never
   read instructions) and a `team` room message updates open canvases, also when a canvas moves
-  between a workspace and its owner's personal space (`actions.announceTeam`). Comments, the composer (an
+  between a workspace and its owner's personal space (`actions.announceScopeChange`, which sends the frame statuses too). Comments, the composer (an
   @mention there picks the card's pipeline), automation steps (the shared parser keeps the
   candidate ids, `narrowStepRoles` picks the canvas's first real one on save, and the step's canvas
   is checked again when it runs) and `get_canvas` (`customAgents`) read it. Work left for an agent
@@ -146,7 +163,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   table, every header spelling found, `vscode-extension/src/toml.ts`), Cursor, Gemini CLI and Windsurf configs.
   Sign-in: `/editor/connect` (signed in, confirm) answers a two-minute code over the editor's deep link
   (`<scheme>://doop.doop/auth`, only known editor schemes and this extension's authority), and `POST
-/editor/exchange` trades it once for an agent key named after the editor, minted then, so an unfinished sign-in
+  /editor/exchange` trades it once for an agent key named after the editor, minted then, so an unfinished sign-in
   leaves no key. `/editor/whoami` checks a pasted key; `/editor/sign-out` deletes the key. The canvas view signs in
   with `POST /editor/embed-ticket` (Bearer key, one minute, single use) and `GET /editor/embed`, which only for an
   iframe (`Sec-Fetch-Dest`) sets the session cookie as `SameSite=None; Secure; Partitioned`, since a webview's iframe
@@ -181,7 +198,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
     the person to confirm; `POST /api/cli/connect` answers a two-minute, single-use code as the loopback
     address to go to (`http://127.0.0.1:<port>/callback`, nothing else) or, with `--no-browser`, as the code
     itself to paste. `POST /cli/exchange` trades the code and the verifier for an agent key named `doop CLI on
-<machine>`, minted then (`answerWithKey` in `server/editorConnect.ts`, shared with the editor flow); a wrong
+    <machine>`, minted then (`answerWithKey` in `server/editorConnect.ts`, shared with the editor flow); a wrong
     verifier spends the code. The flow is the editor extension's with a
     verifier in place of a deep-link allow-list. The CLI trades the code before it
     answers the browser, so the tab says it worked only when it did. With `CI` set it refuses at once, and where
@@ -286,7 +303,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
     `name-2.html`; a token the canvas refuses is said and not counted); each design is one `POST /api/v1/canvases/:id/frames` at its own size;
     `-o <dir>` writes the HTML (tokens as a `:root` block) and creates nothing. Run against the real remote
     server on 2026-12-07 (sign-in, one artboard to `-o`); the `get_children` path has not been. Against Paper's
-    own PNG export a converted artboard on doop.design has the same layout, card colours one step in 255 apart
+    own PNG export a converted artboard on doop.design has the same layout, card colors one step in 255 apart
     and its Inter Tight headings drawn a little heavier. Not yet: the Tailwind form of `get_jsx`, fonts that are
     not on the hosted roster (Inter Tight), image fills (`get_fill_image`) and components. Tests:
     `jsxToHtml.test.ts` (markup against React's server renderer), `paperImport.server.test.ts` (a stand-in Paper
@@ -330,7 +347,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   `/api/skills` for the scope it will make the canvas in. The composer also has a Skills button that
   writes the `/`, and its menu ends with "New skill", the skills card's form via `?skill=new`. Tests: `skills.test.ts`, `skills.server.test.ts`, `residentSkills.test.ts`,
   `skillMenu.test.tsx`, `skillsCard.test.tsx`, `agentInstructionsSkills.test.tsx`.
-- GitHub import runners (`server/index.ts` import route, `server/githubRecon.ts`, `shared/agentLaunch.ts`,
+- GitHub import runners (`server/routes/github.ts` import route, `server/githubRecon.ts`, `shared/agentLaunch.ts`,
   `src/components/RepoAgentGuide.tsx`): the route answers who builds the cards (`runner`): the Doop Agent on a
   model account; the Claude Plan, whose desktop session gets the cards with `read_repo_files` / `finish_repo_card`
   harness tools (`runRepoCardsOnHarness`; it waits while the desktop is offline); or, with no Doop Agent but an MCP
@@ -355,7 +372,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   got in their way; `share_feedback` (kind `feedback`: `idea`, `improvement`, `praise`, `other`) is
   for what would help or what worked. Each takes a message and optionally the tool and canvas
   involved. Both land in `agent_feedback` with the account and the MCP client's name. `/mcp` is
-  stateless (a fresh server per request), so `handleMcpRequest` remembers the `initialize`
+  stateless (a fresh server per request), so `serveMcpRequest` (`server/mcp/http.ts`) remembers the `initialize`
   clientInfo name per credential (a hash of the bearer) and falls back to the OAuth application's
   name. Reports go to PostHog as `agent_feedback_reported` with `kind` and share a cap of 20 an hour
   per account. Instance admins read them at `GET /api/admin/agent-feedback` (Admin → Agent
@@ -365,7 +382,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
 - Outbound webhooks (`shared/webhooks.ts`, `server/webhooks.ts`, `server/webhookRoutes.ts`,
   `src/components/Webhooks.tsx`): a person registers URLs in Settings → Webhooks and Doop POSTs
   signed canvas events there, for every canvas they durably reach. Agents make them over MCP too
-  (`server/mcpWebhooks.ts`: `create_webhook`, `list_webhooks`, `test_webhook`, `delete_webhook`),
+  (`server/mcp/tools/webhooks.ts`: `create_webhook`, `list_webhooks`, `test_webhook`, `delete_webhook`),
   with less reach, since an agent reads text other people wrote and a hook it was talked into keeps
   sending: scoped to one canvas (`webhooks.canvas_id`, migration 0066) it edits with durable access,
   `MAX_AGENT_WEBHOOKS_PER_CANVAS` there inside the account's cap, labelled with the agent's name
@@ -491,7 +508,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   minted by the server, at most 10 per person) with its description in `custom` (jsonb) and extra
   headers in `custom_headers` (sealed; migration 0054), so on/off, the default, the composer pick and
   disconnect are the ordinary account routes. `POST /api/custom-providers` adds, `PUT
-/api/custom-providers/:kind` edits (a key or headers left out are kept, empty clears them);
+  /api/custom-providers/:kind` edits (a key or headers left out are kept, empty clears them);
   `/models` lists the endpoint's ids and `/test` runs one turn that must call a tool, both rationed per
   person and able to use an edited provider's stored secrets. Every request goes through
   `customProviderFetch`: https to public addresses only, DNS pinned per request, no redirects, 32 MB
@@ -603,9 +620,9 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   canvas (the handler's `access`), marks the agent present and adds the feedback waiting for it; the Doop Agent
   counts a call that changed how the canvas is organised (`arranged`) as delivered work. The other shared tools still
   have a handler on each surface. Tests: `agentToolParity.test.ts` (names, then each parameter's type, bounds and
-  requiredness, with the exceptions listed), `residentPageTools.test.ts` (the check), `sharedToolHandlers.test.ts`
-  (both surfaces answer alike), `zodWording.test.ts`.
-- Pages over MCP (`server/mcp.ts`): `get_canvas` lists `pages` (id, name, `startFrameId`) and
+  requiredness, with the exceptions listed), `residentPageTools.chrome.test.ts` (the check), `sharedToolHandlers.test.ts`
+  (both surfaces answer alike), `zodWording.fast.test.ts`.
+- Pages over MCP (`server/mcp/tools/pages.ts`): `get_canvas` lists `pages` (id, name, `startFrameId`) and
   every frame's `pageId`, and narrows to one page with `page_id`; `create_canvas_page` adds an
   empty page at the end (`actions.createCanvasPage`, a server-minted id, `MAX_PAGES` enforced)
   and returns it for `create_frame`'s `pageId`; `set_canvas_pages` stays the whole-list call for
@@ -613,7 +630,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   the canvas itself (`actions.renameCanvas`, the app's own rename; a name it already has changes
   nothing). Agents' canvas names are capped at `MAX_CANVAS_NAME` as page names are at
   `MAX_PAGE_NAME`. The guide's "Frames and HTML" section says when a page beats a frame. Tests:
-  the page and `update_canvas` cases in `mcp-tools.test.ts`, `residentPageTools.test.ts` (the
+  the page and `update_canvas` cases in `mcp-tools.test.ts`, `residentPageTools.chrome.test.ts` (the
   resident has the same tool).
 - Fitting a frame to its content (`server/frameFit.ts`, `measureContent` in
   `server/screenshot.ts`): `fit_to_content` (`FIT_AXES`: `"height"`, `"width"`, `"both"`) on
@@ -655,7 +672,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   morphs every design into a standards-mode document (`FRAME_BOOTSTRAP`), and put the asset
   `<base>` in the document's `<head>`, never ahead of its doctype or inside a `<header>`; every
   render sizes its viewport through `frameViewport` / `designPx`. Tests: `frameFit.test.ts`, the
-  fit cases in `residentPageTools.test.ts` (`tests/measureGate.ts` holds a measure so a test can
+  fit cases in `residentPageTools.chrome.test.ts` (`tests/measureGate.ts` holds a measure so a test can
   change the frame mid-fit without a timer).
 - Feature usage events: a feature an agent can reach reports from the server through
   `captureFeature` (`server/featureEvents.ts`) at the REST route, MCP tool and resident tool, on the
@@ -683,7 +700,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   story store (enum and boolean controls as enum props, shown string args as text props), each
   value re-rendered over the addons channel, CSS from the CSSOM, decorators stepped past, dark
   through a theme global or `prefers-color-scheme`. `buildKit` turns the class differences between
-  renders into `[data-<prop>]` rules, `.dark` into `[data-doop-theme="dark"]`, theme colours into
+  renders into `[data-<prop>]` rules, `.dark` into `[data-doop-theme="dark"]`, theme colors into
   tokens; the importer writes fonts (`addCanvasFont`), tokens and components (`runComponentTool`,
   so every note an agent gets applies), checks each main against its story's pixels
   (`fidelity.ts`) and keeps the source in `storybook_sources` for sync (a content
@@ -724,7 +741,7 @@ server/index.ts` in prod. `erasableSyntaxOnly` and `verbatimModuleSyntax` in tsc
   names the file), plus the component and published-library copies that carry the face, as
   annotation writes (no version, no undo step); the instance stylesheets inside those frames get
   the same in-place URL swap, never a rebuild from the definitions; so do the `<style
-data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; the rule keeps
+  data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; the rule keeps
   its family, `unicode-range` and `local()` sources, and takes the successor's weight and style;
   a family a paste renamed `<family>-<scope>` counts as its library family, in a component's CSS
   too), and the instance frames of a canvas that designs with another library but holds a copy of
@@ -771,7 +788,7 @@ data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; 
   A font ticket's URL ends in `/` so curl appends the file name (`PUT /u/:token/:name`, 10 MB cap).
   Tests: `inlineData.test.ts`.
 - Design tokens (`shared/designTokens.ts`, spec `.context/specs/design-tokens.md`): a canvas's
-  typed design values (Paper's eleven types: colour, opacity, radius, spacing, container,
+  typed design values (Paper's eleven types: color, opacity, radius, spacing, container,
   breakpoint, font family / weight / size, line height, letter spacing), each a CSS custom
   property frames use as `var(--name)`, with a value per theme (`canvas.tokenThemes`; a frame
   switches with `data-doop-theme="dark"` on its `<html>`). `withTokenBlock` makes the
@@ -789,8 +806,8 @@ data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; 
   `/api/canvases/:id/tokens`, `/token-themes` and `/styleguide.md` (tokens + guidelines as one
   markdown); MCP `get_tokens` (json / css / tailwind / markdown), `create_tokens`, `set_tokens`,
   `set_token_themes`, mirrored on the resident agent; the Layers panel's Tokens tab
-  (`TokensPanel.tsx`) and token menus on the Design panel's colour, radius and font-size fields.
-  Tests: `designTokens.test.ts`, `designTokenWrites.test.ts`, `designTokens.server.test.ts`.
+  (`TokensPanel.tsx`) and token menus on the Design panel's color, radius and font-size fields.
+  Tests: `designTokens.test.ts`, `designTokenWrites.test.ts`, `designTokensHttp.test.ts`.
 - Compact frame storage (`server/frameRest.ts`, spec `.context/specs/components.md`, Model): in memory
   and on the wire a frame's HTML holds every component instance written out, as before; at rest
   (`frames.html`, `frame_versions.html`) an instance is a reference,
@@ -841,7 +858,7 @@ data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; 
   frame's stored HTML is its source. What the canvas supplies to every frame is not in it: the
   stylesheet of each component it uses (`<style data-doop-component-css>`), the head tags those
   brought (`data-doop-component-head`) and the token block. `composeFrameHtml(source, { tokens,
-themes, components })` puts them in (component blocks at the end of the head, token block first,
+  themes, components })` puts them in (component blocks at the end of the head, token block first,
   as writes always placed them) and `stripSharedBlocks` / `sourceOf` take them out, both string
   level, idempotent, and the same for a frame stored before this with stale blocks in it, so
   nothing is backfilled: such a frame goes lean on its own next write. Font faces, the hosted-font
@@ -890,7 +907,7 @@ themes, components })` puts them in (component blocks at the end of the head, to
   (Georgia, Verdana, Trebuchet, Helvetica, Arial, Times, Courier) were dropped from the menu since
   the server's renderer has none of them and exports disagreed with the editor. Naming a roster
   family in CSS is all it takes: `withWebFontLinks` adds one `<link rel="stylesheet"
-data-doop-webfonts>` for the roster families the frame names and does not load itself (a
+  data-doop-webfonts>` for the roster families the frame names and does not load itself (a
   library family of the same name wins, and leaves the link when uploaded later), run wherever
   `withFontFaces` runs (`actions` on every write, `FrameView`'s save path). The screenshot and
   PDF renderers already admit the two Google Fonts origins. Agents get the roster as `webFonts`
@@ -1097,7 +1114,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   command carries its surface (`inline: 'mcp' | 'resident'`) and the host checks the HTML it adds
   for inline data against the frame as the host holds it, by that surface's rule (`heldForms` for
   MCP, read lazily; stored HTML for the resident; a chunk joined to its stream's tail). Contract for every host: always a promise, a failure only its rejection, awaited
-  inside an operation that awaits (REST through `writeRoute` in `server/index.ts`, which hands a
+  inside an operation that awaits (REST through `writeRoute` in `server/middleware/errors.ts`, which hands a
   rejection to `undoRequest`; MCP and resident tool calls), so a
   rejection undoes the operation. The entry refuses a frame on another canvas than `canvasId`
   (`CanvasMismatchError`) and enforces a command's `ifUpdatedAt` as it writes
@@ -1187,7 +1204,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   its page as used from the sweep that sees it. `isLoaded` means every frame's HTML is in memory. Entry points load and hold for their length, and the rest stays synchronous: the REST
   middleware (behind the session gate, held until the response closes) loads a frame's routes with
   `loadForFrames` (deleting a frame and the instance routes, whole), a comment's with its frame's, a canvas's
-  whole except the ones that read no frame HTML (`HTML_FREE_CANVAS_ROUTES`: guides, page colour and flow start, thumbnail, members, agents, fonts, canvas comments, page copies,
+  whole except the ones that read no frame HTML (`HTML_FREE_CANVAS_ROUTES`: guides, page color and flow start, thumbnail, members, agents, fonts, canvas comments, page copies,
   which read their own page) and `POST /frames` (the page drawn on) and `PUT /stack` (the frames named); the
   room `join` and `page:load` (the page); every MCP tool naming `canvas_id`, `frame_id` or `frame_ids`
   (`server/toolLoads.ts` wraps `registerTool`; the whole canvas), resident sweeps and automation pulls, ingest,
@@ -1200,8 +1217,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   frames hold a non-Latin-1 character, which makes V8 store the whole string at two bytes a character), against
   a 12 GB heap cap; on 2026-11-16 a canvas of 804 frames on 31 pages (163 MB of HTML, its heaviest page 33
   frames and 19 MB) could not open, since its init carried every page. Tests: `lazyFrameHtml.test.ts`,
-  `lazyFrameHtml.server.test.ts` (a restart, then REST, the room, MCP and an idle drop), `pageLoading.server.test.ts`.
-- Pages over the room (`server/index.ts`, `src/lib/ws.ts`, `src/lib/pages.ts`): a browser's `join` says
+  `lazyFrameHtmlHttp.test.ts` (a restart, then REST, the room, MCP and an idle drop), `pageLoadingHttp.test.ts`.
+- Pages over the room (`server/realtime/pages.ts`, `src/lib/ws.ts`, `src/lib/pages.ts`): a browser's `join` says
   `pagesOnDemand` and names the page it opens on (`pageId`: the page it shows on a rejoin or the URL names;
   `frameId`: a frame the URL links), which the server resolves with the browser's own rule (`openingPageId`,
   now in `shared/pages.ts`). `init` carries every frame's metadata (`WireCanvas`, `WireFrame`: a frame
@@ -1310,7 +1327,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   (`pagePanelOpen`, kept until closed) in place of the frame Inspector, as Figma's Design panel
   shows "Page" then; its Background `ColorField` edits the active page, one undo step
   (`page-background` history entry).
-  `src/lib/paper.ts` resolves the paper a page shows (its colour, else the theme) and its tone;
+  `src/lib/paper.ts` resolves the paper a page shows (its color, else the theme) and its tone;
   `Stage` paints it and a standalone drawing takes its ink from that tone.
   Tests: `pageBackground.test.ts`, the background cases in `storePages.test.ts`, `pages.server.test.ts`
   and `guideEdits.test.ts`.
@@ -1543,10 +1560,10 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `valueSlide.test.tsx`.
 - Frame fill (`FrameFillSection` in `Inspector.tsx`, `rootFill` in `src/frame-runtime/inspect.ts`): the frame
   Inspector has a Fill section, as a Figma frame does, and it is the element panel's own
-  (`FillSection` in `ElementPanel.tsx`: colour, opacity, token binding, image fill). It edits the
+  (`FillSection` in `ElementPanel.tsx`: color, opacity, token binding, image fill). It edits the
   background of the root element that paints the frame, read live through `doop:root-fill`:
   `<body>`, whose paint covers the whole frame while `<html>` has none, unless `<html>` is painted
-  and the body is not, or covers under half the frame (a centred column). A colour edit replaces a
+  and the body is not, or covers under half the frame (a centred column). A color edit replaces a
   gradient over it (`background-image: none`) and a token set through the `background` shorthand
   (shown as bound). Reads take a ticket so only the newest answer lands; until the frame answers
   the section says so. Writes are ordinary runtime style edits (`styleElement` / `styleGesture`),
@@ -1648,7 +1665,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   clips and images become the same editable layers an SVG gives; a CMYK JPEG is decoded through the
   page and re-encoded as RGB, and in the browser every picture becomes an `/a/` asset. The text comes
   from MuPDF's structured text (ligatures kept), one `<p data-doop-drawing="text">` per run of one
-  font, size and colour, placed by the glyph box, rotated runs turned about their first glyph.
+  font, size and color, placed by the glyph box, rotated runs turned about their first glyph.
   Fonts are keyed by font object, not name: a producer embeds several subsets under one name
   (InDesign, per page), so a page's font resources (Form XObjects included) are paired with each
   object by name and, where several programs share it, by comparing FreeType's advances for the
@@ -1883,8 +1900,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   it belongs now (a class on `<doop-use class>`); a frame whose rule still styles its own elements
   with the class is told so, and to keep the rule and style the instance's class too; frames on
   pages not loaded cannot be read then, so the note counts them as not checked (and is given even
-  when no loaded frame is named); nothing is migrated. `update_component`'s find/replace reads the template with natural names when the stored
-  text has no match. Classes a nested
+  when no loaded frame is named); nothing is migrated. Classes a nested
   `<doop-use>` or instance root wears, classes the stylesheet never names (utilities), classes a script, style, inline `on*`
   handler or prototype attribute inside the template reads, and nested instances (their own
   component's) stay. The renamed names live in the definition and its instances only: a main in its
@@ -1893,7 +1909,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `naturalCss`) and writes the main and the frame's own `<style>` blocks back that way
   (`withNaturalFrameStyles`; the component, detached-copy, token and font blocks, `MANAGED_STYLE_ATTRS`, keep their names; carried and imported ones are read as the definition reads them), and every write of a main from stored or agent text (`update_component`'s `html`,
   find/replace and `css`, restores, `writeNewMain`, library import) writes natural names, so either
-  vocabulary derives the same definition and a re-save makes no new revision.
+  vocabulary derives the same definition and a re-save makes no new revision. `update_component`'s
+  find/replace reads the template with natural names when the stored text has no match.
   It is the one derivation point: library snapshots, imports, `sync_component`,
   `update_library_everywhere` and detached copies (`withDetachedCss` keeps the renamed classes; its
   `__<id>` keyframe rewrite does not match the `__in-` suffix) all copy the renamed fields.
@@ -1933,9 +1950,9 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `done` chunk of a stream; the resident's `create_frame`, `set_frame_html`, `commit_frame_rewrite`)
   gets `componentWriteNotes(frame, { review: true })`, which adds what the frame should have reused:
   a block written out three or more times (`REUSE`: make one a component with `create_component`,
-  then replace the other copies with `<doop-use>` through `edit_frame_html`), colours the canvas has as tokens (`TOKENS`, `#hex → var(--name)`, aliases resolved), a
-  colour palette declared on `:root` or tokens redefined there, and on a canvas with no tokens a frame
-  hardcoding four or more colours. Doop's own blocks (tokens, fonts, component CSS) are not counted;
+  then replace the other copies with `<doop-use>` through `edit_frame_html`), colors the canvas has as tokens (`TOKENS`, `#hex → var(--name)`, aliases resolved), a
+  color palette declared on `:root` or tokens redefined there, and on a canvas with no tokens a frame
+  hardcoding four or more colors. Doop's own blocks (tokens, fonts, component CSS) are not counted;
   `edit_frame_html` stays quiet. `create_component` / `update_component` name rows a main repeats by
   hand (make one a component, `<doop-use>` it in the main) and what `auto_props=false` costs.
   `get_canvas` and the resident kickoff say a canvas has no tokens yet (`NO_TOKENS_BRIEF`).
@@ -1943,7 +1960,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   `reuseNotes.test.ts`.
 - Adding to an established canvas (`server/existingStyle.ts`): on a canvas with two or more of the
   user's frames (demo frames and the Components page left out), `get_canvas` carries `existingStyle`
-  and the resident kickoff an "Existing style" block: with no tokens, the colours and fonts the
+  and the resident kickoff an "Existing style" block: with no tokens, the colors and fonts the
   frames share (by how many frames name each). The brief (`existingStyleBrief`, replacing
   `NO_TOKENS_BRIEF` there) asks for tokens from those values before the first new frame, and says to leave the existing
   frames alone unless asked, offering the clean-up at the end;
@@ -2171,18 +2188,23 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   webhook (changeable, `null` lifts it) may carry `workspace_ids` (migration 0050; null is no
   limit, `[]` is refused by a CHECK). A canvas is inside a limit only when it lives in a listed
   workspace the owner still belongs to, so personal, invited and share-link canvases are outside
-  every limit. Over /mcp the gate is `roleOn` in `buildMcpServer`: an out-of-limit canvas has no
+  every limit. Over /mcp the gate is `roleOn` in `createToolContext` (`server/mcp/context.ts`; a `comment` key's tool
+  allowlist, `COMMENT_SCOPE_TOOLS`, is in `server/mcp/scope.ts`): an out-of-limit canvas has no
   role, so every tool answers it exactly as a made-up id. For a canvas id the role and the limit
   are read together from Postgres (`canvasRoleWithin`, `limitFilter` in `server/access.ts`), so a
   canvas that was just moved is judged by where it is now; workspace ids named directly
   (`create_canvas`, `create_folder`, `list_folders`) are checked against the in-memory membership,
   and so is a webhook's limit at delivery.
-  The folder tools (`server/mcpFolders.ts`, and `list_folders` in `server/mcp.ts`) and
+  The folder tools (`server/mcp/tools/folders.ts`, and `list_folders` in `server/mcp/tools/canvases.ts`) and
   `create_canvas`'s `folder_id` take the limit too: a workspace or folder outside it answers as an
   unknown id. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same database read) a canvas outside the
   limit, or its frame, is a 404 `not_found`, and a read-and-comment key
   gets 403 `forbidden` on anything but a read; `list_canvases` lists only in-limit
-  canvases and `create_canvas` defaults to the one workspace a key can still reach. A limited key gets no tools of an extension that reaches an account outside Doop (`reachesOutsideDoop`: Linear and Slack read the whole account, which a workspace cannot bound): `buildMcpServer` does not register them, so they are absent from `tools/list` and a call fails like any unknown tool. A limited hook
+  canvases and `create_canvas` defaults to the one workspace a key can still reach. A limited key
+  gets no tools of an extension that reaches an account outside Doop (`reachesOutsideDoop`: Linear
+  and Slack read the whole account, which a workspace cannot bound): `registerExtensionsTools`
+  (`server/mcp/tools/extensions.ts`) does not register them, so they are absent from `tools/list`
+  and a call fails like any unknown tool. A limited hook
   hears only its workspaces' canvases, retries included. The API lists the limit as
   `workspaces` (id and name of each workspace the owner can still reach, `[]` when none is left,
   null for no limit); both create routes and the webhook PATCH refuse an unknown body field.
@@ -2213,7 +2235,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   (`workspaces.personal_canvases`). Migration 0074. In memory beside workspace membership, written once the
   operation commits; a change refreshes the open rooms' roles. Agents: `list_folders`, `create_folder`,
   `update_folder`, `delete_folder` (refused while the folder holds canvases or subfolders), `move_canvas`,
-  `delete_canvas` (`server/mcpFolders.ts`); who a folder is shared with and the groups stay in the app. Tests:
+  `delete_canvas` (`server/mcp/tools/folders.ts`); who a folder is shared with and the groups stay in the app. Tests:
   `folders.server.test.ts`, `folderWrites.test.ts`.
 - Canvas access: `canvasRole` in `server/access.ts` gives owners, members and workspace members
   edit, and share-link visitors the link's level (`none` / `view` / `comment` / `edit`). REST,
@@ -2224,7 +2246,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   (`link_sharing_off`).
 
 - Bun 1.4.5 - package manager; lockfile at `bun.lock`, installed with `bun install
---frozen-lockfile` in CI.
+  --frozen-lockfile` in CI.
 - Vite 8 (Rolldown-based) - frontend build tool (`vite build`), with `@vitejs/plugin-react` 6.
 
 ## 7. Testing Stack
@@ -2337,7 +2359,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   a canvas's newest `ACTIVITY_SHOWN` from the table when it is shown (`GET /api/canvases/:id/activity`, view role;
   index `activity_canvas_at_idx`, migration 0072) and the room sends the lines that follow; the home feed reads the
   newest lines of the person's canvases in one query. Tests: `activityOnDemand.server.test.ts`.
-- Comments, agent tasks and feedback follow the open canvas (`server/actions.ts`): boot reads none of them. A
+- Comments, agent tasks and feedback follow the open canvas (`server/actions/commentLog.ts`, `taskLog.ts`):
+  boot reads none of them. A
   canvas's comments are read the first time something asks (`actions.comments`, the room join, the comment routes)
   and its tasks and feedback with the canvas itself (`store.keepPerCanvas`, read by `store.loadContent`, which
   every frame load, the join and the routes that read no frame HTML await); both leave memory once the canvas is
@@ -2432,6 +2455,13 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
 - React 19.3.1 + Vite 8 - SPA, entry at `index.html`.
 - Tailwind CSS 4.3.5 (`@tailwindcss/vite` 4.3.5) - styling; `tw-animate-css` 1.4.0 for animation
   utilities. Design tokens in `src/styles.css` (see `.context/DESIGN.md`).
+- Interface fonts (`src/fonts.css`, `src/fontPreload.ts`): Inter and Geist Mono from
+  `@fontsource-variable/*` and Hanken Grotesk from `@fontsource/hanken-grotesk`, woff2 files Vite
+  fingerprints into `/assets`, so the shell loads nothing from Google Fonts and the first paint
+  waits on no other origin. The build writes a preload for Inter's latin file into `index.html`;
+  metric-matched fallback faces keep the swap from moving text (#621). Each face's file and
+  `unicode-range` are copied from the package's CSS, checked by `interfaceFonts.test.ts`. Fonts
+  inside frames are a separate system (Hosted fonts, in Core Frameworks and Libraries).
 - Tauri 2.11 (`tauri` crate, `desktop/src-tauri`) with `@tauri-apps/cli` 2.13.0 - desktop app wrapper around the
   web build.
 - Frame runtime (`src/frame-runtime/`): the script every frame iframe runs (morphing posted HTML in,
@@ -2461,8 +2491,8 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
   types go through `ShellRuntime`. Run it with `bun run dev:chromium` or `build:chromium` in
   `desktop/` (Tauri 3 CLI, needs cmake + ninja); see `desktop/README.md`.
 - Interface language (`src/lib/i18n/`, no library): English (`en/`, the source catalog, one
-  `as const` namespace per area) and Brazilian Portuguese (`pt-BR/`, typed `Catalog`, so a missing
-  key fails typecheck). Components call `useT()` and `t('namespace.key', vars)`; `{name}`
+  `as const` namespace per area), Brazilian Portuguese (`pt-BR/`), and Simplified Chinese (`zh-CN/`,
+  each typed `Catalog`, so a missing key fails typecheck). Components call `useT()` and `t('namespace.key', vars)`; `{name}`
   placeholders are type-checked, `{ one, other }` values pick a plural by `{count}`, and a key kept
   in a table is a `PlainMessageKey` translated at render. The active language is this browser's pick
   (`doop-locale` in `localStorage`, Settings -> General), else the server's
@@ -2472,7 +2502,7 @@ data-doop-webfonts>` for the roster families the frame names and does not load i
 - Home (`src/pages/Home.tsx`, `src/components/HomeHero.tsx`): a 12.5px rail (canvases, workspaces,
   explore, resources, agents, an Ask Doop pill bound to ⌘/), Import + New canvas in the top bar, and
   a hero over the brand's gradient wave: the hopping Disc-D, a greeting, a strip of suggestion chips
-  (the "on" chip wears the drifting colour beam from `src/styles.css`) and a composer. A prompt makes
+  (the "on" chip wears the drifting color beam from `src/styles.css`) and a composer. A prompt makes
   a canvas named after it (`src/lib/homePrompt.ts`), queues it as the first board card asking for N
   drafts, and opens the canvas; a card that cannot queue rides along as the canvas composer's draft.
   The hero's top-right close button asks to "Hide Prompt Box" before hiding the whole prompt area.
@@ -2526,7 +2556,7 @@ Figma, Canva and PSD are deferred. Migration 0019 is reserved for the deferred F
 the OSS journal skips it while retaining the shared migration tags and timestamps for 0020–0022.
 Gemini cloud workers remain an operator-managed, opt-in pilot; see `docs/gemini-cloud-pilot.md`.
 
-The asset route (`/a/`, `server/index.ts`) sends `Access-Control-Allow-Origin: *` for fonts only, so
+The asset route (`/a/`, `server/routes/assets.ts`) sends `Access-Control-Allow-Origin: *` for fonts only, so
 sandboxed frames can load them while a frame cannot `fetch()` any other upload. In a frame an upload
 therefore displays as a plain `<img>` or `background` url() and fails in cors-mode uses such as an
 image loaded with `crossOrigin` or a CSS `mask`, `clip-path` or `shape-outside` url(); a plain `<img>`
@@ -2535,7 +2565,10 @@ Migrations 0040 (agent feedback) and 0041 (custom fonts) retain their shared tim
 snapshots omit the deferred Figma `integrations.refresh_token` column, as does the credential
 encryption backfill. Migrations 0049 to 0051 (agent key scope, workspace limits, invite links) are this repository's own and were already applied
 in production; upstream's v0.15.0 migrations 0049 to 0059 are numbered 0052 to 0062 here, in the same order and with later `when`
-values, because drizzle's migrator skips a journal entry dated at or before the newest one a database has run. Upstream's v0.16.0 migrations 0060 to 0065 are 0063 to 0068, upstream's v0.17.0 migration 0066 (agent webhooks) is 0069, and upstream's v0.18.0 migrations 0067 to 0073 are 0070 to 0076. A later
+values, because drizzle's migrator skips a journal entry dated at or before the newest one a
+database has run. Upstream's v0.16.0 migrations 0060 to 0065 are 0063 to 0068, upstream's v0.17.0
+migration 0066 (agent webhooks) is 0069, upstream's v0.18.0 migrations 0067 to 0073 are 0070 to
+0076, and upstream's v0.19.0 migration 0074 (frame statuses) is 0077. A later
 upstream migration takes the next free number the same way. The local Chromium is closed after 120 s without a page
 (`RENDER_IDLE_CLOSE_MS`, `0` keeps it) through the renderer's `idleCloseMs` tuning in
 `server/screenshot.ts`. Desktop downloads use the platform-neutral `https://doop.design/download` page.

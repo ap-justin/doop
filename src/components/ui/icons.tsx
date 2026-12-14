@@ -149,6 +149,8 @@ import {
   Mail,
   Star,
   Megaphone,
+  Maximize,
+  Minimize,
 } from 'lucide-react'
 
 type SvgProps = Omit<SVGProps<SVGSVGElement>, 'ref'>
@@ -406,6 +408,9 @@ export const FlowStartIcon = icon(Flag)
 /** Close overlay: the boxed X of a prototype's close action. */
 export const CloseOverlayIcon = icon(SquareX)
 export const HotspotIcon = icon(SquareMousePointer)
+/** the player's full screen, and its way back */
+export const FullScreenIcon = icon(Maximize)
+export const ExitFullScreenIcon = icon(Minimize)
 /** review comments: the square bubble */
 export const MessageSquareIcon = icon(MessageSquare)
 /** draft a page: a page skeleton */

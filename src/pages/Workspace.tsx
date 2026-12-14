@@ -7,7 +7,7 @@ import type {
   WorkspaceSummary,
 } from '../../shared/types'
 import { billedSeats, formatUsd, TEAM_SEAT_PRICE, type WorkspaceStatus } from '../../shared/billing'
-import { navigate } from '../App'
+import { navigate } from '../lib/navigate'
 import { api, errorMessage, paywalledWorkspace } from '../lib/api'
 import { authClient } from '../lib/auth'
 import { cancelLibraryResume, confirmLibraryResume } from '../lib/libraryResume'
@@ -36,6 +36,7 @@ import { InviteLinkNotice } from '../components/InviteLinkNotice'
 import { CustomAgents } from '../components/CustomAgents'
 import { Skills } from '../components/Skills'
 import { WorkspaceLibraries } from '../components/WorkspaceLibraries'
+import { FrameStatusesCard } from '../components/FrameStatusesCard'
 import { WorkspaceGroups } from '../components/WorkspaceGroups'
 import type { ApprovalPolicy, PersonalCanvasPolicy } from '../../shared/folders'
 import { DashContent, DashHeader, DashLayout, DashMain, DashSubtitle, DashTitle } from '../components/ui/dash'
@@ -936,6 +937,7 @@ function GeneralPane({
           </CardRow>
         )}
       </SettingsCard>
+      <FrameStatusesCard ws={ws} admin={admin} onChange={onChange} onToast={onToast} />
       {isOwner && (
         <SettingsCard tone="flat" className="border-accent-ink/30">
           <CardHeader>
