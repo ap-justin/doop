@@ -2355,7 +2355,7 @@
   a canvas's newest `ACTIVITY_SHOWN` from the table when it is shown (`GET /api/canvases/:id/activity`, view role;
   index `activity_canvas_at_idx`, migration 0072) and the room sends the lines that follow; the home feed reads the
   newest lines of the person's canvases in one query. Tests: `activityOnDemand.server.test.ts`.
-- Comments, agent tasks and feedback follow the open canvas (`server/actions.ts`): boot reads none of them. A
+- Comments, agent tasks and feedback follow the open canvas (`server/actions/comments.ts`, `taskLog.ts`, `feedback.ts`): boot reads none of them. A
   canvas's comments are read the first time something asks (`actions.comments`, the room join, the comment routes)
   and its tasks and feedback with the canvas itself (`store.keepPerCanvas`, read by `store.loadContent`, which
   every frame load, the join and the routes that read no frame HTML await); both leave memory once the canvas is
@@ -2551,7 +2551,7 @@ Figma, Canva and PSD are deferred. Migration 0019 is reserved for the deferred F
 the OSS journal skips it while retaining the shared migration tags and timestamps for 0020–0022.
 Gemini cloud workers remain an operator-managed, opt-in pilot; see `docs/gemini-cloud-pilot.md`.
 
-The asset route (`/a/`, `server/index.ts`) sends `Access-Control-Allow-Origin: *` for fonts only, so
+The asset route (`/a/`, `server/routes/assets.ts`) sends `Access-Control-Allow-Origin: *` for fonts only, so
 sandboxed frames can load them while a frame cannot `fetch()` any other upload. In a frame an upload
 therefore displays as a plain `<img>` or `background` url() and fails in cors-mode uses such as an
 image loaded with `crossOrigin` or a CSS `mask`, `clip-path` or `shape-outside` url(); a plain `<img>`
