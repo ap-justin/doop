@@ -299,7 +299,7 @@ export function CommentComposer({
           variant="bare"
           className="min-h-[58px] md:text-body"
           value={text}
-          placeholder={(placeholder ?? t('stage.commentOnElement')) + ' @AgentName or @Doop reaches an agent inbox.'}
+          placeholder={placeholder ?? t('stage.commentOnElement')}
           {...skillMenu.inputProps}
           {...mentions.fieldProps}
           onChange={(e) => {
