@@ -12,8 +12,22 @@ import { loadComments, locateComment, loadedComment, commentLog } from './commen
 import { stored, broadcast, logActivity, resolveActor, prepend, kickResident, emitEvent, edit } from './effects.ts'
 import { canvasRoster, addressee } from './routing.ts'
 import { captureDecision } from './memory.ts'
+import * as persist from '../db/persist.ts'
 
 export const MAX_ELEMENT_SELECTOR_CHARS = 1_000
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function commentMentionsAgent(text: string, agentName: string): boolean {
+  const names = [...new Set([agentName.trim(), DEFAULT_ROLE_NAME].filter(Boolean))]
+  return names.some((name) => new RegExp(`@${escapeRegExp(name)}(?=\\W|$)`, 'i').test(text))
+}
+
+export async function watchCanvas(canvasId: string, agentKey: string, watch = true): Promise<void> {
+  await persist.writeCommentWatch(canvasId, agentKey, watch)
+}
 
 export async function addElementComment(
   frameId: string,
@@ -230,6 +244,48 @@ function postComment(
     ...(mentions?.ids.length ? { mentions: mentions.ids } : {}),
   })
   return comment
+}
+
+export async function commentInbox(o: {
+  agentKey: string
+  agentName: string
+  canvasIds: readonly string[]
+  includeResolved?: boolean
+  limit?: number
+}) {
+  const name = o.agentName.trim()
+  if (!name || !o.canvasIds.length) return []
+  const { candidates, answeredThreads } = await persist.readCommentInbox(
+    o.canvasIds,
+    o.agentKey,
+    name,
+    o.includeResolved ?? false,
+  )
+  const items = []
+  for (const { comment: c, canvasName, canvasPages, frameName, watched } of candidates) {
+    const root = `${c.canvasId}\0${c.parentId ?? c.id}`
+    if (c.from.trim().toLowerCase() === name.toLowerCase() || answeredThreads.has(root)) continue
+    const mention = commentMentionsAgent(c.text, name)
+    if (!mention && !watched) continue
+    const page = c.pageId
+      ? (canvasPages?.find((p) => p.id === c.pageId) ?? { id: c.pageId, name: c.pageId })
+      : undefined
+    items.push({
+      id: c.id,
+      canvasId: c.canvasId,
+      canvasName,
+      text: c.text,
+      author: c.from,
+      at: c.at,
+      parentId: c.parentId ?? null,
+      elementId: c.elementId ?? null,
+      snippet: c.snippet.trim(),
+      why: mention ? 'mention' : 'watch',
+      ...(c.frameId ? { frameId: c.frameId, frameName: frameName ?? '' } : {}),
+      ...(!c.frameId && page ? { page } : {}),
+    })
+  }
+  return items.slice(0, o.limit ?? 50)
 }
 
 /** The whole conversation a comment belongs to, oldest first. */

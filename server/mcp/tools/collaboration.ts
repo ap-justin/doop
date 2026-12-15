@@ -9,6 +9,7 @@ import * as allowance from '../../allowance.ts'
 import { type ToolContext, agentName } from '../context.ts'
 import { text, err } from '../responses.ts'
 import { describeFeedback } from '../feedback.ts'
+import { canvasesFor, limitFilter } from '../../access.ts'
 export function registerCollaborationTools(
   server: McpServer,
   {
@@ -22,6 +23,7 @@ export function registerCollaborationTools(
     arrive,
     sharedHandler,
     ownerId,
+    workspaceLimit,
   }: ToolContext,
 ) {
   server.registerTool(
@@ -38,6 +40,59 @@ export function registerCollaborationTools(
       },
     },
     sharedHandler('set_status'),
+  )
+
+  server.registerTool(
+    'get_comment_inbox',
+    {
+      title: 'Read your comment inbox',
+      description:
+        'Return open comments waiting on you, oldest first: comments that @mention your name or @Doop, plus every open comment on canvases you watch. A thread leaves the inbox when you reply or it is resolved. canvas_ids narrows the readable canvases searched; include_resolved also returns resolved items; limit defaults to 50. Reading claims and marks nothing.',
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: {
+        agent_name: agentName,
+        canvas_ids: z.array(z.string()).optional(),
+        include_resolved: z.boolean().default(false),
+        limit: z.number().int().min(1).max(500).default(50),
+      },
+    },
+    async ({ agent_name, canvas_ids, include_resolved, limit }) => {
+      const listed =
+        canvas_ids ??
+        (ownerId
+          ? (await canvasesFor(ownerId)).filter(await limitFilter(workspaceLimit, ownerId)).map((c) => c.id)
+          : [])
+      const canvasIds: string[] = []
+      for (const id of new Set(listed)) if (await canvasFor(id, 'view')) canvasIds.push(id)
+      const actor = actorFrom(agent_name)
+      return text(
+        await actions.commentInbox({
+          agentKey: actor.agentKey,
+          agentName: actor.name,
+          canvasIds,
+          includeResolved: include_resolved,
+          limit,
+        }),
+      )
+    },
+  )
+
+  server.registerTool(
+    'watch_canvas',
+    {
+      title: 'Watch canvas comments',
+      description:
+        'Watch a readable canvas so every open comment on it appears in get_comment_inbox, or pass watch false to stop. Watching is idempotent and does not claim or resolve comments.',
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: { canvas_id: z.string(), agent_name: agentName, watch: z.boolean().default(true) },
+    },
+    async ({ canvas_id, agent_name, watch }) => {
+      if (!(await canvasFor(canvas_id, 'view'))) return noCanvas(canvas_id)
+      const actor = actorFrom(agent_name)
+      await actions.watchCanvas(canvas_id, actor.agentKey, watch)
+      arrive(canvas_id, agent_name)
+      return text({ canvas_id, agent_name: actor.name, watching: watch })
+    },
   )
 
   server.registerTool(
@@ -79,7 +134,7 @@ export function registerCollaborationTools(
     {
       title: 'Reply to a comment',
       description: leanMode()
-        ? 'Reply inside an element-comment thread on a canvas. The reply inherits the root comment’s element anchor. Writing does not resolve the thread — read the request with get_comments, make the change, then close it with resolve_comment. This server has no in-app agent, so an @Doop mention is plain text: MCP agents like you own those requests. To tag a person, write @ and their name exactly as a comment\'s `from` spells it (e.g. "@Ana Souza"): someone the canvas is shared with, or already in the thread, is emailed at once.'
+        ? 'Reply inside an element-comment thread on a canvas. The reply inherits the root comment’s element anchor. Writing does not resolve the thread — read the request with get_comments, make the change, then close it with resolve_comment. This server has no in-app agent, so an @Doop mention is plain text that waits in get_comment_inbox for MCP agents like you. To tag a person, write @ and their name exactly as a comment\'s `from` spells it (e.g. "@Ana Souza"): someone the canvas is shared with, or already in the thread, is emailed at once.'
         : 'Reply inside an element-comment thread on a canvas. The reply inherits the root comment’s element anchor, so an @mention in it gives the resident agent the same anchor the conversation is about. Writing does not resolve the thread — read the request with get_comments, make the change, then close it with resolve_comment. If the text @mentions a resident role (e.g. "@Doop"), it counts as a new resident task against the account’s meter, exactly like a comment left in the browser. To tag a person, write @ and their name exactly as a comment\'s `from` spells it (e.g. "@Ana Souza"): someone the canvas is shared with, or already in the thread, is emailed at once.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {

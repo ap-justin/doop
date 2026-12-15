@@ -6,6 +6,7 @@ import path from 'node:path'
 import { nanoid } from 'nanoid'
 import {
   and,
+  asc,
   desc,
   eq,
   getTableColumns,
@@ -24,7 +25,7 @@ import type { PgTable } from 'drizzle-orm/pg-core'
 import { db, type Db } from './index.ts'
 import * as t from './schema.ts'
 import { extractAssetIds } from '../assets.ts'
-import { AGENT_ROLES, roleByAgentName } from '../../shared/agents.ts'
+import { AGENT_ROLES, DEFAULT_ROLE_NAME, roleByAgentName } from '../../shared/agents.ts'
 import { isCommunityCategory } from '../../shared/types.ts'
 import { storedLinkAccess, type CanvasRole, type LinkAccess } from '../../shared/canvasRole.ts'
 import { MAX_COMPONENT_HISTORY } from '../../shared/components.ts'
@@ -2110,6 +2111,77 @@ function commentOf(row: typeof t.comments.$inferSelect): ElementComment {
     ...(row.resolvedBy != null ? { resolvedBy: row.resolvedBy } : {}),
     ...(row.resolvedAt != null ? { resolvedAt: row.resolvedAt } : {}),
     ...(row.parentId != null ? { parentId: row.parentId } : {}),
+  }
+}
+
+export async function writeCommentWatch(canvasId: string, agentKey: string, watch: boolean): Promise<void> {
+  if (!watch) {
+    await db
+      .delete(t.commentWatches)
+      .where(and(eq(t.commentWatches.canvasId, canvasId), eq(t.commentWatches.agentKey, agentKey)))
+    return
+  }
+  await db
+    .insert(t.commentWatches)
+    .values({ id: nanoid(), canvasId, agentKey, createdAt: Date.now() })
+    .onConflictDoNothing({ target: [t.commentWatches.canvasId, t.commentWatches.agentKey] })
+}
+
+export async function readCommentInbox(
+  canvasIds: readonly string[],
+  agentKey: string,
+  agentName: string,
+  includeResolved: boolean,
+) {
+  if (!canvasIds.length) return { candidates: [], answeredThreads: new Set<string>() }
+  await Promise.all(canvasIds.map((canvasId) => pendingRowWrites(canvasId, t.comments)))
+  const watched = sql<boolean>`exists (
+    select 1 from ${t.commentWatches}
+    where ${t.commentWatches.canvasId} = ${t.comments.canvasId}
+      and ${t.commentWatches.agentKey} = ${agentKey})`
+  const candidatesQuery = db
+    .select({
+      ...getTableColumns(t.comments),
+      canvasName: t.canvases.name,
+      canvasPages: t.canvases.pages,
+      frameName: t.frames.name,
+      watched,
+    })
+    .from(t.comments)
+    .innerJoin(t.canvases, eq(t.canvases.id, t.comments.canvasId))
+    .leftJoin(t.frames, eq(t.frames.id, t.comments.frameId))
+    .where(
+      and(
+        inArray(t.comments.canvasId, [...canvasIds]),
+        includeResolved ? undefined : isNull(t.comments.resolvedAt),
+        or(
+          watched,
+          sql`${t.comments.text} ilike ${`%@${agentName}%`}`,
+          sql`${t.comments.text} ilike ${`%@${DEFAULT_ROLE_NAME}%`}`,
+        ),
+      ),
+    )
+    .orderBy(asc(t.comments.at), asc(t.comments.id))
+  const repliesQuery = db
+    .select({ canvasId: t.comments.canvasId, parentId: t.comments.parentId })
+    .from(t.comments)
+    .where(
+      and(
+        inArray(t.comments.canvasId, [...canvasIds]),
+        isNotNull(t.comments.parentId),
+        sql`lower(${t.comments.fromName}) = lower(${agentName})`,
+      ),
+    )
+  const [rows, replies] = await Promise.all([candidatesQuery, repliesQuery])
+  return {
+    candidates: rows.map(({ canvasName, canvasPages, frameName, watched: isWatched, ...row }) => ({
+      comment: commentOf(row),
+      canvasName,
+      canvasPages,
+      frameName,
+      watched: isWatched,
+    })),
+    answeredThreads: new Set(replies.map((row) => `${row.canvasId}\0${row.parentId}`)),
   }
 }
 

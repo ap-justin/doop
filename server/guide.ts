@@ -678,7 +678,11 @@ with a frame but no elementId and no x, y is one whose element is gone; its snip
 what it looked like.
 Add frame_id to focus on one frame. Resolved comments are included by default to preserve
 conversation context; include_resolved: false returns only unresolved entries. The result
-is newest first and covers the retained history (up to 100 entries per canvas).`
+is newest first and covers the retained history (up to 100 entries per canvas).
+
+A comment reaches an agent when it says @ and that agent's name, or @Doop for any agent on
+the canvas. An agent can also watch_canvas and get every open comment in get_comment_inbox;
+comments do not notify anyone by themselves.`
 
 export const DOOP_GUIDE = mainGuide(false)
 

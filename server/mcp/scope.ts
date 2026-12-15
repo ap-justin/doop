@@ -8,6 +8,8 @@ export const COMMENT_SCOPE_TOOLS: ReadonlySet<string> = new Set([
   'list_canvases',
   'get_canvas',
   'get_comments',
+  'get_comment_inbox',
+  'watch_canvas',
   'get_frame',
   'get_frame_screenshot',
   'inspect_frame',

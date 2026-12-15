@@ -273,6 +273,7 @@ describe('a key limited to one workspace over /mcp', () => {
     ['save_decision', (t) => ({ canvas_id: t.canvasId, decision: 'rounder corners', ...bot })],
     ['set_status', (t) => ({ canvas_id: t.canvasId, status: 'Working', ...bot })],
     ['get_comments', (t) => ({ canvas_id: t.canvasId })],
+    ['watch_canvas', (t) => ({ canvas_id: t.canvasId, ...bot })],
     ['reply_to_comment', (t) => ({ canvas_id: t.canvasId, comment_id: t.commentId, text: 'On it', ...bot })],
     ['resolve_comment', (t) => ({ canvas_id: t.canvasId, comment_id: t.commentId, ...bot })],
     ['get_feedback', (t) => ({ canvas_id: t.canvasId, ...bot })],
