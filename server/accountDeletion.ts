@@ -8,7 +8,13 @@ import {
   deleteMemberships,
   readCanvasesOnlyFor,
 } from './db/persist.ts'
-import { linearOAuthStates, liveActivities, liveActivityStarters, slackOAuthStates } from './db/schema.ts'
+import {
+  commentWatches,
+  linearOAuthStates,
+  liveActivities,
+  liveActivityStarters,
+  slackOAuthStates,
+} from './db/schema.ts'
 import { dropPersonalAgents } from './customAgents.ts'
 import { dropPersonalSkills } from './skills.ts'
 import { store } from './store.ts'
@@ -30,6 +36,7 @@ export async function purgeUserData(userId: string): Promise<{ deletedCanvases: 
   await linear.disconnectAgent(userId)
   await db.delete(slackOAuthStates).where(eq(slackOAuthStates.userId, userId))
   await db.delete(linearOAuthStates).where(eq(linearOAuthStates.userId, userId))
+  await db.delete(commentWatches).where(eq(commentWatches.ownerId, userId))
   /* which canvases, and the invites, as Postgres has them: each is changed there first, awaited,
      then the copy this server holds follows (its viewers are told) */
   let deletedCanvases = 0

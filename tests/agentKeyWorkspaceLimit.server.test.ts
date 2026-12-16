@@ -206,6 +206,9 @@ describe('a key limited to one workspace over /mcp', () => {
   let limitedFull: string
   let limitedComment: string
   let unlimited: string
+  let inboxCommentId: string
+
+  const inboxAgent = { agent_name: 'Inbox Limit Bot' }
 
   beforeAll(async () => {
     limitedFull = await mint({ name: 'a-full', workspaceIds: [wsA] })
@@ -217,6 +220,17 @@ describe('a key limited to one workspace over /mcp', () => {
     const byLink = await seedCanvas(stranger, 'By link')
     await stranger.patch(`/api/canvases/${byLink.canvasId}`, { linkAccess: 'edit' })
     linked = await withToolInputs(owner, unlimited, byLink)
+    /* Same account and display name means the same watch identity for the limited keys, but the
+       watch must never widen their readable canvas ids. */
+    expect((await callTool(unlimited, 'watch_canvas', { canvas_id: b.canvasId, ...inboxAgent })).isError).toBe(false)
+    const inboxComment = await owner.post(`/api/canvases/${a.canvasId}/comments`, {
+      pageId: a.pages[0]!.id,
+      x: 20,
+      y: 20,
+      text: '@Inbox Limit Bot review A',
+    })
+    expect(inboxComment.status).toBe(200)
+    inboxCommentId = (await inboxComment.json()).id
     /* open human feedback on B, addressed to the agent the search probes call as (feedback on an
        agent's task is that agent's first, so a probe under another name would never see it): a call
        that reached B would claim it or announce it */
@@ -249,6 +263,27 @@ describe('a key limited to one workspace over /mcp', () => {
     expect(all).toEqual(expect.arrayContaining(['In A', 'In B', 'Personal', "Limit's first canvas"]))
     /* listing covers own, shared and workspace canvases; one open only by link is never listed, limit or not */
     expect(all).not.toContain('By link')
+  })
+
+  it.each([
+    ['full', () => limitedFull],
+    ['comment', () => limitedComment],
+  ])('keeps an out-of-limit watch out of get_comment_inbox (%s scope)', async (_scope, key) => {
+    const watched = await callTool(unlimited, 'get_comment_inbox', {
+      canvas_ids: [b.canvasId],
+      ...inboxAgent,
+    })
+    expect(JSON.parse(watched.text)).toEqual([expect.objectContaining({ canvasId: b.canvasId, why: 'watch' })])
+    for (const canvasIds of [undefined, [a.canvasId, b.canvasId]]) {
+      const result = await callTool(key(), 'get_comment_inbox', {
+        ...(canvasIds ? { canvas_ids: canvasIds } : {}),
+        ...inboxAgent,
+      })
+      expect(result.isError).toBe(false)
+      expect(JSON.parse(result.text)).toEqual([
+        expect.objectContaining({ id: inboxCommentId, canvasId: a.canvasId, why: 'mention' }),
+      ])
+    }
   })
 
   const bot = { agent_name: 'Limit Bot' }

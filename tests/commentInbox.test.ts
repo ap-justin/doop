@@ -9,8 +9,18 @@ import * as actions from '../server/actions.ts'
 import { store } from '../server/store.ts'
 import { buildMcpServer, mcpAgentKey } from '../server/mcp.ts'
 import type { AgentKeyScope } from '../server/agentKeys.ts'
+import * as persist from '../server/db/persist.ts'
+import { purgeUserData } from '../server/accountDeletion.ts'
 
 vi.mock('../server/accessReads.ts', () => import('./memoryAccess.ts'))
+vi.mock('../server/slack/jobs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../server/slack/jobs.ts')>()),
+  disconnectAgent: vi.fn(),
+}))
+vi.mock('../server/linear/jobs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../server/linear/jobs.ts')>()),
+  disconnectAgent: vi.fn(),
+}))
 vi.mock('../server/db/index.ts', async () => {
   const { PGlite } = await import('@electric-sql/pglite')
   const { drizzle } = await import('drizzle-orm/pglite')
@@ -20,7 +30,7 @@ vi.mock('../server/db/index.ts', async () => {
 
 const ids = ['c-watch', 'c-mentions', 'c-other']
 const read = (patch: Partial<Parameters<typeof actions.commentInbox>[0]> = {}) =>
-  actions.commentInbox({ agentKey: 'key-a', agentName: 'Nora', canvasIds: ids, ...patch })
+  actions.commentInbox({ agentKey: 'key-a', agentName: 'Nora', ownerId: 'owner-a', canvasIds: ids, ...patch })
 
 async function note(
   id: string,
@@ -78,7 +88,7 @@ beforeEach(async () => {
 
 describe('commentInbox', () => {
   it('returns a watched canvas’s open comments oldest first with anchors', async () => {
-    await actions.watchCanvas('c-watch', 'key-a')
+    await actions.watchCanvas('c-watch', 'key-a', 'owner-a')
     await note('later', 'c-watch', 'Canvas note', 20, { pageId: 'p1', x: 1, y: 2 })
     await note('first', 'c-watch', 'Frame note', 10, { frameId: 'f1', elementId: 'hero' })
     const items = await read()
@@ -113,36 +123,93 @@ describe('commentInbox', () => {
   it('omits resolved comments by default and includes them on request', async () => {
     await note('done', 'c-mentions', '@Nora finished', 1, { resolvedAt: 2, resolvedBy: 'Ada' })
     expect(await read()).toEqual([])
-    expect((await read({ includeResolved: true })).map((item) => item.id)).toEqual(['done'])
+    expect(await read({ includeResolved: true })).toEqual([
+      expect.objectContaining({ id: 'done', resolvedAt: 2, resolvedBy: 'Ada' }),
+    ])
   })
 
   it('leaves out threads the agent answered and comments it authored', async () => {
     await note('root', 'c-mentions', '@Nora help', 1)
-    await note('reply', 'c-mentions', 'On it', 2, { parentId: 'root', fromName: 'nora', snippet: '' })
-    await note('mine', 'c-mentions', '@Nora my own note', 3, { fromName: 'Nora' })
+    await note('reply', 'c-mentions', 'On it', 2, {
+      parentId: 'root',
+      fromName: 'nora',
+      fromUserId: 'owner-a',
+      snippet: '',
+    })
+    await note('mine', 'c-mentions', '@Nora my own note', 3, { fromName: 'Nora', fromUserId: 'owner-a' })
     expect(await read()).toEqual([])
     expect(await read({ includeResolved: true })).toEqual([])
   })
 
+  it('keeps same-named agents on different accounts from answering for each other', async () => {
+    await note('a-root', 'c-mentions', '@Nora account A', 1)
+    await note('a-reply', 'c-mentions', 'A is on it', 2, {
+      parentId: 'a-root',
+      fromName: 'Nora',
+      fromUserId: 'owner-a',
+    })
+    await note('b-root', 'c-mentions', '@Nora account B', 3)
+    await note('b-reply', 'c-mentions', 'B is on it', 4, {
+      parentId: 'b-root',
+      fromName: 'nora',
+      fromUserId: 'owner-b',
+    })
+    await note('a-own', 'c-mentions', '@Nora own A', 5, { fromName: 'Nora', fromUserId: 'owner-a' })
+    await note('b-own', 'c-mentions', '@Nora own B', 6, { fromName: 'nora', fromUserId: 'owner-b' })
+    expect((await read()).map((item) => item.id)).toEqual(['b-root', 'b-own'])
+    expect((await read({ agentKey: 'key-b', ownerId: 'owner-b' })).map((item) => item.id)).toEqual(['a-root', 'a-own'])
+  })
+
+  it('does not attribute accountless comments to a same-named caller', async () => {
+    await note('legacy-root', 'c-mentions', '@Nora legacy', 1)
+    await note('legacy-reply', 'c-mentions', 'Unknown account reply', 2, {
+      parentId: 'legacy-root',
+      fromName: 'Nora',
+    })
+    await note('legacy-own', 'c-mentions', '@Nora unknown account', 3, { fromName: 'Nora' })
+    expect((await read()).map((item) => item.id)).toEqual(['legacy-root', 'legacy-own'])
+  })
+
   it('keeps same-named agents’ watches separate and removes a watch', async () => {
-    await actions.watchCanvas('c-watch', 'key-a')
-    await actions.watchCanvas('c-mentions', 'key-b')
+    await actions.watchCanvas('c-watch', 'key-a', 'owner-a')
+    await actions.watchCanvas('c-mentions', 'key-b', 'owner-b')
     await note('a', 'c-watch', 'For account A', 1)
     await note('b', 'c-mentions', 'For account B', 2)
     expect((await read()).map((item) => item.id)).toEqual(['a'])
-    expect((await read({ agentKey: 'key-b' })).map((item) => item.id)).toEqual(['b'])
-    await actions.watchCanvas('c-watch', 'key-a', false)
+    expect((await read({ agentKey: 'key-b', ownerId: 'owner-b' })).map((item) => item.id)).toEqual(['b'])
+    await actions.watchCanvas('c-watch', 'key-a', 'owner-a', false)
     expect(await read()).toEqual([])
-    expect((await read({ agentKey: 'key-b' })).map((item) => item.id)).toEqual(['b'])
+    expect((await read({ agentKey: 'key-b', ownerId: 'owner-b' })).map((item) => item.id)).toEqual(['b'])
   })
 
   it('narrows the answer to canvas_ids', async () => {
-    await actions.watchCanvas('c-watch', 'key-a')
-    await actions.watchCanvas('c-other', 'key-a')
+    await actions.watchCanvas('c-watch', 'key-a', 'owner-a')
+    await actions.watchCanvas('c-other', 'key-a', 'owner-a')
     await note('watched', 'c-watch', 'One', 1)
     await note('other', 'c-other', 'Two', 2)
     expect((await read({ canvasIds: ['c-other'] })).map((item) => item.id)).toEqual(['other'])
     expect(await read({ canvasIds: [] })).toEqual([])
+  })
+
+  it('returns a watched mention once, with mention taking precedence', async () => {
+    await actions.watchCanvas('c-watch', 'key-a', 'owner-a')
+    await note('both', 'c-watch', '@Nora this is watched too', 1)
+    expect(await read()).toEqual([expect.objectContaining({ id: 'both', why: 'mention' })])
+  })
+
+  it('continues past a full batch of near-mention misses', async () => {
+    await db.insert(t.comments).values(
+      Array.from({ length: 100 }, (_, index) => ({
+        id: `miss-${String(index).padStart(3, '0')}`,
+        canvasId: 'c-mentions',
+        fromName: 'Ada',
+        text: '@Norah is another agent',
+        at: index + 1,
+        snippet: '',
+      })),
+    )
+    await note('match', 'c-mentions', '@Nora actual request', 101)
+    expect((await read({ limit: 1 })).map((item) => item.id)).toEqual(['match'])
   })
 })
 
@@ -197,7 +264,7 @@ describe('comment inbox MCP tools', () => {
 
   it('narrows canvas_ids and never reads or watches an inaccessible canvas', async () => {
     const key = mcpAgentKey('owner-a', 'Nora')
-    await actions.watchCanvas('c-private', key)
+    await actions.watchCanvas('c-private', key, 'owner-a')
     await note('private', 'c-private', '@Nora secret', 1)
     await note('other', 'c-other', '@Nora other', 2)
     await note('watched', 'c-watch', '@Nora watched', 3)
@@ -235,4 +302,17 @@ describe('comment inbox MCP tools', () => {
       await close()
     }
   })
+})
+
+it('purges an account’s watches from canvases that survive account deletion', async () => {
+  await actions.watchCanvas('c-other', 'leaving-key', 'owner-leaving')
+  await purgeUserData('owner-leaving')
+  expect(await db.select().from(t.commentWatches).where(eq(t.commentWatches.ownerId, 'owner-leaving'))).toEqual([])
+})
+
+it('purges watches with their canvas', async () => {
+  await actions.watchCanvas('c-other', 'key-a', 'owner-a')
+  expect(await actions.deleteCanvas('c-other')).toBe(true)
+  await persist.settleWrites((id) => store.getFrame(id))
+  expect(await db.select().from(t.commentWatches).where(eq(t.commentWatches.canvasId, 'c-other'))).toEqual([])
 })

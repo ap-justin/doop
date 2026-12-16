@@ -69,6 +69,7 @@ export function registerCollaborationTools(
         await actions.commentInbox({
           agentKey: actor.agentKey,
           agentName: actor.name,
+          ownerId: ownerId ?? '',
           canvasIds,
           includeResolved: include_resolved,
           limit,
@@ -89,7 +90,7 @@ export function registerCollaborationTools(
     async ({ canvas_id, agent_name, watch }) => {
       if (!(await canvasFor(canvas_id, 'view'))) return noCanvas(canvas_id)
       const actor = actorFrom(agent_name)
-      await actions.watchCanvas(canvas_id, actor.agentKey, watch)
+      await actions.watchCanvas(canvas_id, actor.agentKey, ownerId ?? '', watch)
       arrive(canvas_id, agent_name)
       return text({ canvas_id, agent_name: actor.name, watching: watch })
     },

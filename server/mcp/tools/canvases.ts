@@ -171,7 +171,7 @@ export function registerCanvasesTools(
          on every dashboard (and was once visible on all of them) */
       const canvas = await store.createStoredCanvas(name, ownerId, workspaceId, folder?.id)
       const actor = actorFrom(agent_name)
-      await actions.watchCanvas(canvas.id, actor.agentKey)
+      await actions.watchCanvas(canvas.id, actor.agentKey, ownerId ?? '')
       return text({
         id: canvas.id,
         name: canvas.name,

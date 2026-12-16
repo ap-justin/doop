@@ -25,8 +25,8 @@ export function commentMentionsAgent(text: string, agentName: string): boolean {
   return names.some((name) => new RegExp(`@${escapeRegExp(name)}(?=\\W|$)`, 'i').test(text))
 }
 
-export async function watchCanvas(canvasId: string, agentKey: string, watch = true): Promise<void> {
-  await persist.writeCommentWatch(canvasId, agentKey, watch)
+export async function watchCanvas(canvasId: string, agentKey: string, ownerId: string, watch = true): Promise<void> {
+  await persist.writeCommentWatch(canvasId, agentKey, ownerId, watch)
 }
 
 export async function addElementComment(
@@ -249,43 +249,57 @@ function postComment(
 export async function commentInbox(o: {
   agentKey: string
   agentName: string
+  ownerId: string
   canvasIds: readonly string[]
   includeResolved?: boolean
   limit?: number
 }) {
   const name = o.agentName.trim()
   if (!name || !o.canvasIds.length) return []
-  const { candidates, answeredThreads } = await persist.readCommentInbox(
-    o.canvasIds,
-    o.agentKey,
-    name,
-    o.includeResolved ?? false,
-  )
+  const limit = o.limit ?? 50
   const items = []
-  for (const { comment: c, canvasName, canvasPages, frameName, watched } of candidates) {
-    const root = `${c.canvasId}\0${c.parentId ?? c.id}`
-    if (c.from.trim().toLowerCase() === name.toLowerCase() || answeredThreads.has(root)) continue
-    const mention = commentMentionsAgent(c.text, name)
-    if (!mention && !watched) continue
-    const page = c.pageId
-      ? (canvasPages?.find((p) => p.id === c.pageId) ?? { id: c.pageId, name: c.pageId })
-      : undefined
-    items.push({
-      id: c.id,
-      canvasId: c.canvasId,
-      canvasName,
-      text: c.text,
-      author: c.from,
-      at: c.at,
-      parentId: c.parentId ?? null,
-      elementId: c.elementId ?? null,
-      snippet: c.snippet.trim(),
-      why: mention ? 'mention' : 'watch',
-      ...(c.frameId ? { frameId: c.frameId, frameName: frameName ?? '' } : {}),
-      ...(!c.frameId && page ? { page } : {}),
+  let after: { at: number; id: string } | undefined
+  /* 100 coarse candidates per read, at most 1,000 per request. Above that, a flood of rejected
+     near-mentions can defer valid items; narrowing canvas_ids or resolving old threads bounds it. */
+  for (let batch = 0; batch < 10 && items.length < limit; batch++) {
+    const candidates = await persist.readCommentInbox({
+      canvasIds: o.canvasIds,
+      agentKey: o.agentKey,
+      agentName: name,
+      ownerId: o.ownerId,
+      includeResolved: o.includeResolved ?? false,
+      after,
+      limit: 100,
     })
+    if (!candidates.length) break
+    const last = candidates[candidates.length - 1]!.comment
+    after = { at: last.at, id: last.id }
+    for (const { comment: c, canvasName, canvasPages, frameName, watched } of candidates) {
+      const mention = commentMentionsAgent(c.text, name)
+      if (!mention && !watched) continue
+      const page = c.pageId
+        ? (canvasPages?.find((p) => p.id === c.pageId) ?? { id: c.pageId, name: c.pageId })
+        : undefined
+      items.push({
+        id: c.id,
+        canvasId: c.canvasId,
+        canvasName,
+        text: c.text,
+        author: c.from,
+        at: c.at,
+        parentId: c.parentId ?? null,
+        elementId: c.elementId ?? null,
+        snippet: c.snippet.trim(),
+        why: mention ? 'mention' : 'watch',
+        resolvedAt: c.resolvedAt ?? null,
+        resolvedBy: c.resolvedBy ?? null,
+        ...(c.frameId ? { frameId: c.frameId, frameName: frameName ?? '' } : {}),
+        ...(!c.frameId && page ? { page } : {}),
+      })
+    }
+    if (candidates.length < 100) break
   }
-  return items.slice(0, o.limit ?? 50)
+  return items.slice(0, limit)
 }
 
 /** The whole conversation a comment belongs to, oldest first. */
