@@ -12,8 +12,26 @@ import { loadComments, locateComment, loadedComment, commentLog } from './commen
 import { stored, broadcast, logActivity, resolveActor, prepend, kickResident, emitEvent, edit } from './effects.ts'
 import { canvasRoster, addressee } from './routing.ts'
 import { captureDecision } from './memory.ts'
+import * as persist from '../db/persist.ts'
 
 export const MAX_ELEMENT_SELECTOR_CHARS = 1_000
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function commentMentionsAgent(text: string, agentName: string): boolean {
+  const names = [...new Set([agentName.trim(), DEFAULT_ROLE_NAME].filter(Boolean))]
+  return names.some((name) => new RegExp(`@${escapeRegExp(name)}(?![\\p{L}\\p{M}\\p{N}_])`, 'iu').test(text))
+}
+
+export async function watchCanvas(canvasId: string, agentKey: string, ownerId: string, watch = true): Promise<void> {
+  await persist.writeCommentWatch(canvasId, agentKey, ownerId, watch)
+}
+
+export async function watchedCanvasIds(agentKey: string): Promise<string[]> {
+  return persist.readWatchedCanvasIds(agentKey)
+}
 
 export async function addElementComment(
   frameId: string,
@@ -230,6 +248,66 @@ function postComment(
     ...(mentions?.ids.length ? { mentions: mentions.ids } : {}),
   })
   return comment
+}
+
+export async function commentInbox(o: {
+  agentKey: string
+  agentName: string
+  ownerId: string
+  canvasIds: readonly string[]
+  includeResolved?: boolean
+  limit?: number
+}) {
+  const name = o.agentName.trim()
+  if (!name || !o.canvasIds.length) return []
+  const limit = o.limit ?? 50
+  const items = []
+  let after: { at: number; id: string } | undefined
+  /* 100 coarse candidates per read, at most 1,000 per request. Above that, a flood of rejected
+     near-mentions can defer valid items; narrowing canvas_ids or resolving old threads bounds it. */
+  for (let batch = 0; batch < 10 && items.length < limit; batch++) {
+    const candidates = await persist.readCommentInbox({
+      canvasIds: o.canvasIds,
+      agentKey: o.agentKey,
+      agentName: name,
+      ownerId: o.ownerId,
+      includeResolved: o.includeResolved ?? false,
+      after,
+      limit: 100,
+    })
+    if (!candidates.length) break
+    const last = candidates[candidates.length - 1]!.comment
+    after = { at: last.at, id: last.id }
+    for (const { comment: c, canvasName, canvasPages, frameName, watched } of candidates) {
+      const mention = commentMentionsAgent(c.text, name)
+      if (!mention && !watched) continue
+      const page = c.pageId
+        ? (canvasPages?.find((p) => p.id === c.pageId) ?? { id: c.pageId, name: c.pageId })
+        : undefined
+      items.push({
+        id: c.id,
+        canvasId: c.canvasId,
+        canvasName,
+        text: c.text,
+        author: c.from,
+        at: c.at,
+        parentId: c.parentId ?? null,
+        elementId: c.elementId ?? null,
+        snippet: c.snippet.trim(),
+        why: mention ? 'mention' : 'watch',
+        addressedTo: c.targetAgent ?? null,
+        claimedBy: c.claimedBy ?? null,
+        claimedAt: c.claimedAt ?? null,
+        failedAt: c.failedAt ?? null,
+        resolvedAt: c.resolvedAt ?? null,
+        resolvedBy: c.resolvedBy ?? null,
+        ...(c.frameId ? { frameId: c.frameId, frameName: frameName ?? '' } : {}),
+        ...(!c.frameId && page ? { page } : {}),
+      })
+    }
+    if (candidates.length < 100) break
+  }
+  return items.slice(0, limit)
 }
 
 /** The whole conversation a comment belongs to, oldest first. */

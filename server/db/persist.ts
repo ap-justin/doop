@@ -6,10 +6,12 @@ import path from 'node:path'
 import { nanoid } from 'nanoid'
 import {
   and,
+  asc,
   desc,
   eq,
   getTableColumns,
   getTableName,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -20,11 +22,11 @@ import {
   or,
   sql,
 } from 'drizzle-orm'
-import type { PgTable } from 'drizzle-orm/pg-core'
+import { alias, type PgTable } from 'drizzle-orm/pg-core'
 import { db, type Db } from './index.ts'
 import * as t from './schema.ts'
 import { extractAssetIds } from '../assets.ts'
-import { AGENT_ROLES, roleByAgentName } from '../../shared/agents.ts'
+import { AGENT_ROLES, DEFAULT_ROLE_NAME, roleByAgentName } from '../../shared/agents.ts'
 import { isCommunityCategory } from '../../shared/types.ts'
 import { storedLinkAccess, type CanvasRole, type LinkAccess } from '../../shared/canvasRole.ts'
 import { MAX_COMPONENT_HISTORY } from '../../shared/components.ts'
@@ -1580,6 +1582,7 @@ export function deleteCanvas(canvasId: string) {
   purge(t.tasks, () => db.delete(t.tasks).where(eq(t.tasks.canvasId, canvasId)))
   purge(t.feedback, () => db.delete(t.feedback).where(eq(t.feedback.canvasId, canvasId)))
   purge(t.comments, () => db.delete(t.comments).where(eq(t.comments.canvasId, canvasId)))
+  purge(t.commentWatches, () => db.delete(t.commentWatches).where(eq(t.commentWatches.canvasId, canvasId)))
   purge(t.activity, () => db.delete(t.activity).where(eq(t.activity.canvasId, canvasId)))
   purge(t.guidelines, () => db.delete(t.guidelines).where(eq(t.guidelines.canvasId, canvasId)))
   purge(t.components, async () => {
@@ -2111,6 +2114,116 @@ function commentOf(row: typeof t.comments.$inferSelect): ElementComment {
     ...(row.resolvedAt != null ? { resolvedAt: row.resolvedAt } : {}),
     ...(row.parentId != null ? { parentId: row.parentId } : {}),
   }
+}
+
+export async function writeCommentWatch(
+  canvasId: string,
+  agentKey: string,
+  ownerId: string,
+  watch: boolean,
+): Promise<void> {
+  if (!watch) {
+    await db
+      .delete(t.commentWatches)
+      .where(and(eq(t.commentWatches.canvasId, canvasId), eq(t.commentWatches.agentKey, agentKey)))
+    return
+  }
+  await db
+    .insert(t.commentWatches)
+    .values({ id: nanoid(), canvasId, agentKey, ownerId, createdAt: Date.now() })
+    .onConflictDoNothing({ target: [t.commentWatches.canvasId, t.commentWatches.agentKey] })
+}
+
+/** The canvases this agent watches, whatever it may read now: the caller checks access. */
+export async function readWatchedCanvasIds(agentKey: string): Promise<string[]> {
+  const rows = await db
+    .select({ canvasId: t.commentWatches.canvasId })
+    .from(t.commentWatches)
+    .where(eq(t.commentWatches.agentKey, agentKey))
+  return rows.map((row) => row.canvasId)
+}
+
+export async function readCommentInbox(o: {
+  canvasIds: readonly string[]
+  agentKey: string
+  agentName: string
+  ownerId: string
+  includeResolved: boolean
+  after?: { at: number; id: string }
+  limit: number
+}) {
+  if (!o.canvasIds.length) return []
+  await Promise.all(o.canvasIds.map((canvasId) => pendingRowWrites(canvasId, t.comments)))
+  const watched = sql<boolean>`exists (
+    select 1 from ${t.commentWatches}
+    where ${t.commentWatches.canvasId} = ${t.comments.canvasId}
+      and ${t.commentWatches.agentKey} = ${o.agentKey})`
+  /* An old comment with no account id could be from another agent with the same name. */
+  const ownComment = and(
+    isNotNull(t.comments.fromUserId),
+    eq(t.comments.fromUserId, o.ownerId),
+    sql`lower(${t.comments.fromName}) = lower(${o.agentName})`,
+  )
+  const replies = alias(t.comments, 'inbox_replies')
+  const ownReply = and(
+    eq(replies.canvasId, t.comments.canvasId),
+    eq(replies.parentId, sql`coalesce(${t.comments.parentId}, ${t.comments.id})`),
+    isNotNull(replies.fromUserId),
+    eq(replies.fromUserId, o.ownerId),
+    sql`lower(${replies.fromName}) = lower(${o.agentName})`,
+  )
+  const keyset = o.after
+    ? or(gt(t.comments.at, o.after.at), and(eq(t.comments.at, o.after.at), gt(t.comments.id, o.after.id)))
+    : undefined
+  /* Reply and resolve use the newest COMMENTS_KEPT entries per canvas. A reply also needs
+     its root in that window. Posts have strictly increasing timestamps within each canvas. */
+  const ids = sql.join(
+    o.canvasIds.map((id) => sql`${id}`),
+    sql`, `,
+  )
+  const retainedRoot = sql`coalesce(${t.comments.parentId}, ${t.comments.id}) in (
+    select kept.id from canvases c
+    cross join lateral (
+      select id from comments where canvas_id = c.id order by at desc limit ${COMMENTS_KEPT}
+    ) kept
+    where c.id in (${ids}))`
+  const likeName = o.agentName.replace(/[\\%_]/g, '\\$&')
+  const candidatesQuery = db
+    .select({
+      ...getTableColumns(t.comments),
+      canvasName: t.canvases.name,
+      canvasPages: t.canvases.pages,
+      frameName: t.frames.name,
+      watched,
+    })
+    .from(t.comments)
+    .innerJoin(t.canvases, eq(t.canvases.id, t.comments.canvasId))
+    .leftJoin(t.frames, eq(t.frames.id, t.comments.frameId))
+    .where(
+      and(
+        inArray(t.comments.canvasId, [...o.canvasIds]),
+        retainedRoot,
+        o.includeResolved ? undefined : isNull(t.comments.resolvedAt),
+        sql`not (${ownComment})`,
+        notExists(db.select({ id: replies.id }).from(replies).where(ownReply)),
+        keyset,
+        or(
+          watched,
+          sql`${t.comments.text} ilike ${`%@${likeName}%`}`,
+          sql`${t.comments.text} ilike ${`%@${DEFAULT_ROLE_NAME}%`}`,
+        ),
+      ),
+    )
+    .orderBy(asc(t.comments.at), asc(t.comments.id))
+    .limit(o.limit)
+  const rows = await candidatesQuery
+  return rows.map(({ canvasName, canvasPages, frameName, watched: isWatched, ...row }) => ({
+    comment: commentOf(row),
+    canvasName,
+    canvasPages,
+    frameName,
+    watched: isWatched,
+  }))
 }
 
 /** A canvas's newest `COMMENTS_KEPT` comments, newest first, with the writes still on their way. */

@@ -206,6 +206,9 @@ describe('a key limited to one workspace over /mcp', () => {
   let limitedFull: string
   let limitedComment: string
   let unlimited: string
+  let inboxCommentId: string
+
+  const inboxAgent = { agent_name: 'Inbox Limit Bot' }
 
   beforeAll(async () => {
     limitedFull = await mint({ name: 'a-full', workspaceIds: [wsA] })
@@ -217,6 +220,17 @@ describe('a key limited to one workspace over /mcp', () => {
     const byLink = await seedCanvas(stranger, 'By link')
     await stranger.patch(`/api/canvases/${byLink.canvasId}`, { linkAccess: 'edit' })
     linked = await withToolInputs(owner, unlimited, byLink)
+    /* Same account and display name means the same watch identity for the limited keys, but the
+       watch must never widen their readable canvas ids. */
+    expect((await callTool(unlimited, 'watch_canvas', { canvas_id: b.canvasId, ...inboxAgent })).isError).toBe(false)
+    const inboxComment = await owner.post(`/api/canvases/${a.canvasId}/comments`, {
+      pageId: a.pages[0]!.id,
+      x: 20,
+      y: 20,
+      text: '@Inbox Limit Bot review A',
+    })
+    expect(inboxComment.status).toBe(200)
+    inboxCommentId = (await inboxComment.json()).id
     /* open human feedback on B, addressed to the agent the search probes call as (feedback on an
        agent's task is that agent's first, so a probe under another name would never see it): a call
        that reached B would claim it or announce it */
@@ -251,6 +265,50 @@ describe('a key limited to one workspace over /mcp', () => {
     expect(all).not.toContain('By link')
   })
 
+  it.each([
+    ['full', () => limitedFull],
+    ['comment', () => limitedComment],
+  ])('keeps an out-of-limit watch out of get_comment_inbox (%s scope)', async (_scope, key) => {
+    const watched = await callTool(unlimited, 'get_comment_inbox', {
+      canvas_ids: [b.canvasId],
+      ...inboxAgent,
+    })
+    expect(JSON.parse(watched.text)).toEqual([expect.objectContaining({ canvasId: b.canvasId, why: 'watch' })])
+    for (const canvasIds of [undefined, [a.canvasId, b.canvasId]]) {
+      const result = await callTool(key(), 'get_comment_inbox', {
+        ...(canvasIds ? { canvas_ids: canvasIds } : {}),
+        ...inboxAgent,
+      })
+      expect(result.isError).toBe(false)
+      expect(JSON.parse(result.text)).toEqual([
+        expect.objectContaining({ id: inboxCommentId, canvasId: a.canvasId, why: 'mention' }),
+      ])
+    }
+  })
+
+  it('clears a mention only for the agent who replies on a shared account', async () => {
+    const posted = await owner.post(`/api/canvases/${a.canvasId}/comments`, {
+      pageId: a.pages[0]!.id,
+      x: 30,
+      y: 30,
+      text: '@Review Partner and @Design Partner check this',
+    })
+    expect(posted.status).toBe(200)
+    const { id } = await posted.json()
+    const inbox = async (agent_name: string) =>
+      JSON.parse((await callTool(limitedComment, 'get_comment_inbox', { agent_name, canvas_ids: [a.canvasId] })).text)
+    expect(await inbox('Review Partner')).toMatchObject([{ id, why: 'mention' }])
+    const reply = await callTool(limitedComment, 'reply_to_comment', {
+      canvas_id: a.canvasId,
+      comment_id: id,
+      text: 'Checked',
+      agent_name: 'Review Partner',
+    })
+    expect(reply.isError).toBe(false)
+    expect(await inbox('Review Partner')).toEqual([])
+    expect(await inbox('Design Partner')).toMatchObject([{ id, why: 'mention' }])
+  })
+
   const bot = { agent_name: 'Limit Bot' }
   /* the agent whose task B's seeded feedback is on: the search probes call as it */
   const seeder = { agent_name: 'Seeder' }
@@ -273,6 +331,7 @@ describe('a key limited to one workspace over /mcp', () => {
     ['save_decision', (t) => ({ canvas_id: t.canvasId, decision: 'rounder corners', ...bot })],
     ['set_status', (t) => ({ canvas_id: t.canvasId, status: 'Working', ...bot })],
     ['get_comments', (t) => ({ canvas_id: t.canvasId })],
+    ['watch_canvas', (t) => ({ canvas_id: t.canvasId, ...bot })],
     ['reply_to_comment', (t) => ({ canvas_id: t.canvasId, comment_id: t.commentId, text: 'On it', ...bot })],
     ['resolve_comment', (t) => ({ canvas_id: t.canvasId, comment_id: t.commentId, ...bot })],
     ['get_feedback', (t) => ({ canvas_id: t.canvasId, ...bot })],

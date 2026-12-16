@@ -608,6 +608,7 @@ ${
   lean
     ? `## Who answers comments
 
+get_comment_inbox lists comments waiting on you.
 get_comments reads a canvas's comment threads (an element comment's elementId is that
 element's data-doop-id); reply_to_comment answers one and resolve_comment closes it once
 the request is carried out. This server has no built-in Doop Agent: a comment or reply that
@@ -616,6 +617,7 @@ get_guide({ topic: "comments-and-agents" }) has the detail.
 `
     : `## Comments and the Doop Agent
 
+get_comment_inbox lists comments waiting on you.
 get_comments reads a canvas's comment threads (an element comment's elementId is that
 element's data-doop-id); reply_to_comment answers one and resolve_comment closes it once
 the request is carried out. The built-in Doop Agent's roles take only work addressed to
@@ -678,7 +680,12 @@ with a frame but no elementId and no x, y is one whose element is gone; its snip
 what it looked like.
 Add frame_id to focus on one frame. Resolved comments are included by default to preserve
 conversation context; include_resolved: false returns only unresolved entries. The result
-is newest first and covers the retained history (up to 100 entries per canvas).`
+is newest first and covers the retained history (up to 100 entries per canvas).
+
+Call get_comment_inbox for mentions of your name (such as @Robin) and open comments on
+canvases you follow with watch_canvas. Use the same agent_name, including capitalization.
+The inbox checks the newest 100 comments per canvas. Once you reply, follow that thread
+with get_comments. MCP agents receive no push notifications.`
 
 export const DOOP_GUIDE = mainGuide(false)
 
@@ -842,8 +849,7 @@ commit to directions, then deliver a choice:
 
 This server has no built-in Doop Agent and no board cards: nothing picks up a comment on its own.
 A comment or reply that mentions @Doop is a request for the MCP agents connected to the canvas,
-you included — read it with get_comments and carry it out. Anything a human asks you for is open
-to you.
+you included. Check get_comment_inbox for these requests.
 
 ${COMMENT_THREADS}
 
@@ -865,7 +871,9 @@ A canvas's team can have more specialists of its own (its workspace's, or its ow
 get_canvas lists them as \`customAgents\`, each with the @mention that reaches it.
 
 They only take work addressed to them: a board card at their stage, an element comment
-that @mentions them, or feedback on a task they ran. Anything left unaddressed is open
+that @mentions them, or feedback on a task they ran. Your inbox can also show these requests.
+Leave @Doop mentions and items with addressedTo to the built-in agents unless failedAt is
+set or a person asks you to take over. Anything left unaddressed is open
 to you. If a human asks you for something one of these roles owns, just do it — the
 routing is for their benefit, not a lock on your work.
 

@@ -8,6 +8,8 @@ export const COMMENT_SCOPE_TOOLS: ReadonlySet<string> = new Set([
   'list_canvases',
   'get_canvas',
   'get_comments',
+  'get_comment_inbox',
+  'watch_canvas',
   'get_frame',
   'get_frame_screenshot',
   'inspect_frame',
@@ -30,7 +32,7 @@ export const COMMENT_SCOPE_TOOLS: ReadonlySet<string> = new Set([
 
 /** Leads get_guide for a `comment` key, whose guide otherwise describes a
  *  design workflow it cannot carry out. */
-export const COMMENT_SCOPE_GUIDE_NOTE = `This connection uses a read-and-comment agent key. You can read canvases, frames, components, screenshots, inspections, exports, style guides, tokens and references, and reply to or resolve comment threads. Every tool that creates or changes anything else returns an error, so leave design changes to the people on the canvas and say what you would change in a comment reply instead.
+export const COMMENT_SCOPE_GUIDE_NOTE = `This connection uses a read-and-comment agent key. You can read canvases, frames, components, screenshots, inspections, exports, style guides, tokens and references. Use watch_canvas and get_comment_inbox to follow comments. You can also reply to or resolve threads with comment access. Every tool that creates or changes anything else returns an error, so leave design changes to the people on the canvas and say what you would change in a comment reply instead.
 
 `
 

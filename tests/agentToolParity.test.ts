@@ -29,6 +29,8 @@ const BY_CONTEXT = [
   'list_guidelines',
   'get_feedback', // feedback, cards and comments arrive in the kickoff
   'get_comments',
+  'get_comment_inbox', // comments arrive in the resident kickoff
+  'watch_canvas', // a resident is scoped to its canvas
   'list_canvases', // a resident run is scoped to its canvas
   'list_folders',
   'create_canvas',

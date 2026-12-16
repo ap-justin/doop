@@ -600,6 +600,22 @@ export const comments = pgTable(
   (t) => [index('comments_canvas_idx').on(t.canvasId)],
 )
 
+export const commentWatches = pgTable(
+  'comment_watches',
+  {
+    id: text('id').primaryKey(),
+    canvasId: text('canvas_id').notNull(),
+    agentKey: text('agent_key').notNull(),
+    ownerId: text('owner_id').notNull(),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+  },
+  (t) => [
+    uniqueIndex('comment_watches_canvas_agent_unique').on(t.canvasId, t.agentKey),
+    index('comment_watches_agent_idx').on(t.agentKey),
+    index('comment_watches_owner_idx').on(t.ownerId),
+  ],
+)
+
 /** Uploaded image assets: metadata only — bytes live in object storage (or
  *  ./data/assets in dev). canvas_id is a housekeeping hint, not ownership:
  *  liveness comes from asset_refs, so a URL copied to another canvas keeps

@@ -10,6 +10,7 @@ import * as folders from '../../folders.ts'
 import { canvasOverview } from '../../canvasOverview.ts'
 import { type ToolContext, agentName } from '../context.ts'
 import { text, err } from '../responses.ts'
+import * as actions from '../../actions.ts'
 export function registerCanvasesTools(
   server: McpServer,
   {
@@ -125,7 +126,7 @@ export function registerCanvasesTools(
         agent_name: agentName.optional(),
       },
     },
-    async ({ name, workspace_id: workspaceArg, folder_id: folderArg }) => {
+    async ({ name, workspace_id: workspaceArg, folder_id: folderArg, agent_name }) => {
       /* a client that fills in every optional field sends '' for one it leaves
          out: that is no workspace named, never a way round personal canvases off */
       const workspace_id = workspaceArg || undefined
@@ -169,10 +170,16 @@ export function registerCanvasesTools(
       /* owned by the connecting user — an ownerless canvas would be invisible
          on every dashboard (and was once visible on all of them) */
       const canvas = await store.createStoredCanvas(name, ownerId, workspaceId, folder?.id)
+      /* an unnamed caller gets no watch: its inbox is read by name, so no call would ever find it */
+      const watcher = agent_name?.trim() ? actorFrom(agent_name) : undefined
+      if (watcher) await actions.watchCanvas(canvas.id, watcher.agentKey, ownerId ?? '')
       return text({
         id: canvas.id,
         name: canvas.name,
         url: `/c/${canvas.id}`,
+        note: watcher
+          ? `Watching this canvas for ${watcher.name}. Read open threads with get_comment_inbox.`
+          : 'No agent_name was given. To watch this canvas, call watch_canvas.',
         ...(workspaceId ? { workspace_id: workspaceId } : {}),
         ...(folder ? { folder_id: folder.id } : {}),
       })

@@ -31,7 +31,15 @@ const NEW_TABLES = [
    a migration added after 0070 that creates a table lists it, and any other statement of one
    is taken back by `LATER_UNDO`. */
 /* 0074 made the folder and group tables */
-const LATER_TABLES = ['cli_agent_preferences', 'folder_grants', 'folders', 'user_group_members', 'user_groups']
+const LATER_TABLES = [
+  'cli_agent_preferences',
+  'folder_grants',
+  'folders',
+  'user_group_members',
+  'user_groups',
+  /* 0078: per-canvas comment watches */
+  'comment_watches',
+]
 /* 0072 swapped the activity index for one on (canvas_id, at); 0073 did the same for tasks and
    feedback, and added the index of open tasks */
 const LATER_UNDO = [
