@@ -47,7 +47,7 @@ export function registerCollaborationTools(
     {
       title: 'Read your comment inbox',
       description:
-        'Return open comments waiting on you, oldest first: comments that @mention your name or @Doop, plus every open comment on canvases you watch. A thread leaves the inbox when you reply or it is resolved. canvas_ids narrows the readable canvases searched; include_resolved also returns resolved items; limit defaults to 50. Reading claims and marks nothing.',
+        'Return open comments waiting on you, oldest first: comments that @mention your name or @Doop, plus every open comment on canvases you watch. A thread leaves the inbox when you reply or it is resolved. canvas_ids narrows the readable canvases searched; include_resolved also returns resolved items you have not replied to; limit defaults to 50. claimedBy names an agent already working on an item: leave that one to it unless failedAt says it gave up. Reading claims and marks nothing.',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         agent_name: agentName,
@@ -57,20 +57,22 @@ export function registerCollaborationTools(
       },
     },
     async ({ agent_name, canvas_ids, include_resolved, limit }) => {
-      const listed =
-        canvas_ids ??
-        (ownerId
-          ? (await canvasesFor(ownerId)).filter(await limitFilter(workspaceLimit, ownerId)).map((c) => c.id)
-          : [])
-      const canvasIds: string[] = []
-      for (const id of new Set(listed)) if (await canvasFor(id, 'view')) canvasIds.push(id)
       const actor = actorFrom(agent_name)
+      /* the account's own list is already cut to what it may read and to the key's workspaces; it
+         leaves out canvases opened by a share link, so a watched one is added and checked here */
+      const held =
+        canvas_ids || !ownerId
+          ? []
+          : (await canvasesFor(ownerId)).filter(await limitFilter(workspaceLimit, ownerId)).map((c) => c.id)
+      const canvasIds = new Set(held)
+      for (const id of new Set(canvas_ids ?? (await actions.watchedCanvasIds(actor.agentKey))))
+        if (!canvasIds.has(id) && (await canvasFor(id, 'view'))) canvasIds.add(id)
       return text(
         await actions.commentInbox({
           agentKey: actor.agentKey,
           agentName: actor.name,
           ownerId: ownerId ?? '',
-          canvasIds,
+          canvasIds: [...canvasIds],
           includeResolved: include_resolved,
           limit,
         }),

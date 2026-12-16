@@ -170,13 +170,16 @@ export function registerCanvasesTools(
       /* owned by the connecting user — an ownerless canvas would be invisible
          on every dashboard (and was once visible on all of them) */
       const canvas = await store.createStoredCanvas(name, ownerId, workspaceId, folder?.id)
-      const actor = actorFrom(agent_name)
-      await actions.watchCanvas(canvas.id, actor.agentKey, ownerId ?? '')
+      /* an unnamed caller gets no watch: its inbox is read by name, so no call would ever find it */
+      const watcher = agent_name?.trim() ? actorFrom(agent_name) : undefined
+      if (watcher) await actions.watchCanvas(canvas.id, watcher.agentKey, ownerId ?? '')
       return text({
         id: canvas.id,
         name: canvas.name,
         url: `/c/${canvas.id}`,
-        note: `Watching this canvas for ${actor.name}; open comments appear in get_comment_inbox.`,
+        note: watcher
+          ? `Watching this canvas for ${watcher.name}; open comments appear in get_comment_inbox.`
+          : 'Not watching this canvas, as no agent_name was given; call watch_canvas to get its open comments in get_comment_inbox.',
         ...(workspaceId ? { workspace_id: workspaceId } : {}),
         ...(folder ? { folder_id: folder.id } : {}),
       })

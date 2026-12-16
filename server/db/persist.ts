@@ -2134,6 +2134,15 @@ export async function writeCommentWatch(
     .onConflictDoNothing({ target: [t.commentWatches.canvasId, t.commentWatches.agentKey] })
 }
 
+/** The canvases this agent watches, whatever it may read now: the caller checks access. */
+export async function readWatchedCanvasIds(agentKey: string): Promise<string[]> {
+  const rows = await db
+    .select({ canvasId: t.commentWatches.canvasId })
+    .from(t.commentWatches)
+    .where(eq(t.commentWatches.agentKey, agentKey))
+  return rows.map((row) => row.canvasId)
+}
+
 export async function readCommentInbox(o: {
   canvasIds: readonly string[]
   agentKey: string

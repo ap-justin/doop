@@ -59,6 +59,7 @@ export {
   commentInbox,
   commentMentionsAgent,
   watchCanvas,
+  watchedCanvasIds,
   takeAgentCommentsFor,
   failComment,
   retryComment,

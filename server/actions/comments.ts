@@ -29,6 +29,10 @@ export async function watchCanvas(canvasId: string, agentKey: string, ownerId: s
   await persist.writeCommentWatch(canvasId, agentKey, ownerId, watch)
 }
 
+export async function watchedCanvasIds(agentKey: string): Promise<string[]> {
+  return persist.readWatchedCanvasIds(agentKey)
+}
+
 export async function addElementComment(
   frameId: string,
   input: FrameAnchorInput & { text: string; mentions?: ResolvedMentions },
@@ -291,6 +295,9 @@ export async function commentInbox(o: {
         elementId: c.elementId ?? null,
         snippet: c.snippet.trim(),
         why: mention ? 'mention' : 'watch',
+        claimedBy: c.claimedBy ?? null,
+        claimedAt: c.claimedAt ?? null,
+        failedAt: c.failedAt ?? null,
         resolvedAt: c.resolvedAt ?? null,
         resolvedBy: c.resolvedBy ?? null,
         ...(c.frameId ? { frameId: c.frameId, frameName: frameName ?? '' } : {}),

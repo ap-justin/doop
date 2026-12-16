@@ -128,6 +128,36 @@ describe('commentInbox', () => {
     ])
   })
 
+  it('drops a watched comment once it is resolved or the agent replied', async () => {
+    await actions.watchCanvas('c-watch', 'key-a', 'owner-a')
+    await note('resolved', 'c-watch', 'Fixed already', 1, { resolvedAt: 2, resolvedBy: 'Ada' })
+    await note('answered', 'c-watch', 'Make it blue', 3)
+    await note('answer', 'c-watch', 'Done', 4, { parentId: 'answered', fromName: 'Nora', fromUserId: 'owner-a' })
+    await note('open', 'c-watch', 'Make it red', 5)
+    expect((await read()).map((item) => item.id)).toEqual(['open'])
+    expect((await read({ includeResolved: true })).map((item) => item.id)).toEqual(['resolved', 'open'])
+  })
+
+  it('says which agent already claimed a comment and whether it gave up', async () => {
+    await note('taken', 'c-mentions', '@Doop make it bigger', 1, {
+      forAgent: true,
+      claimedBy: 'Doop Agent',
+      claimedAt: 2,
+    })
+    await note('failed', 'c-mentions', '@Doop make it round', 3, {
+      forAgent: true,
+      claimedBy: 'Doop Agent',
+      claimedAt: 4,
+      failedAt: 5,
+    })
+    await note('free', 'c-mentions', '@Doop make it smaller', 6)
+    expect(await read()).toEqual([
+      expect.objectContaining({ id: 'taken', claimedBy: 'Doop Agent', claimedAt: 2, failedAt: null }),
+      expect.objectContaining({ id: 'failed', claimedBy: 'Doop Agent', failedAt: 5 }),
+      expect.objectContaining({ id: 'free', claimedBy: null, claimedAt: null, failedAt: null }),
+    ])
+  })
+
   it('leaves out threads the agent answered and comments it authored', async () => {
     await note('root', 'c-mentions', '@Nora help', 1)
     await note('reply', 'c-mentions', 'On it', 2, {
@@ -257,7 +287,40 @@ describe('comment inbox MCP tools', () => {
       const inbox = await call('get_comment_inbox', { agent_name: 'Nora', canvas_ids: [canvasId] })
       expect((inbox.parsed as { id: string }[]).map((item) => item.id)).toEqual(['new-comment'])
     } finally {
-      if (canvasId) store.canvases.delete(canvasId)
+      if (canvasId) await actions.deleteCanvas(canvasId)
+      await close()
+    }
+  })
+
+  it('create_canvas without an agent name writes no watch and says so', async () => {
+    const { call, close } = await connect()
+    let canvasId = ''
+    try {
+      const body = (await call('create_canvas', { name: 'Unnamed caller' })).parsed as { id: string; note: string }
+      canvasId = body.id
+      expect(body.note).toContain('call watch_canvas')
+      expect(await db.select().from(t.commentWatches)).toEqual([])
+    } finally {
+      if (canvasId) await actions.deleteCanvas(canvasId)
+      await close()
+    }
+  })
+
+  it('reads a watched share-link canvas without canvas_ids until the link closes', async () => {
+    const shared = store.getCanvas('c-private')!
+    shared.linkAccess = 'view'
+    await note('linked', 'c-private', 'Seen through the link', 1)
+    const { call, close } = await connect()
+    const inbox = async () =>
+      ((await call('get_comment_inbox', { agent_name: 'Nora' })).parsed as { id: string }[]).map((item) => item.id)
+    try {
+      expect(await inbox()).toEqual([])
+      expect((await call('watch_canvas', { canvas_id: 'c-private', agent_name: 'Nora' })).isError).toBe(false)
+      expect(await inbox()).toEqual(['linked'])
+      shared.linkAccess = 'none'
+      expect(await inbox()).toEqual([])
+    } finally {
+      delete shared.linkAccess
       await close()
     }
   })
@@ -295,6 +358,7 @@ describe('comment inbox MCP tools', () => {
       for (let i = 0; i < 2; i++) {
         expect((await call('watch_canvas', { canvas_id: 'c-watch', agent_name: 'PM' })).isError).toBeFalsy()
       }
+      expect(await db.select().from(t.commentWatches)).toHaveLength(1)
       expect((await call('get_comment_inbox', { agent_name: 'PM' })).parsed as { id: string }[]).toHaveLength(1)
       expect((await call('watch_canvas', { canvas_id: 'c-watch', agent_name: 'PM', watch: false })).isError).toBeFalsy()
       expect((await call('get_comment_inbox', { agent_name: 'PM' })).parsed).toEqual([])
