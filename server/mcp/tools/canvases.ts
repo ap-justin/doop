@@ -178,8 +178,8 @@ export function registerCanvasesTools(
         name: canvas.name,
         url: `/c/${canvas.id}`,
         note: watcher
-          ? `Watching this canvas for ${watcher.name}; open comments appear in get_comment_inbox.`
-          : 'Not watching this canvas, as no agent_name was given; call watch_canvas to get its open comments in get_comment_inbox.',
+          ? `Watching this canvas for ${watcher.name}. Read open threads with get_comment_inbox.`
+          : 'No agent_name was given. To watch this canvas, call watch_canvas.',
         ...(workspaceId ? { workspace_id: workspaceId } : {}),
         ...(folder ? { folder_id: folder.id } : {}),
       })

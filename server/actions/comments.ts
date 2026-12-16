@@ -22,7 +22,7 @@ function escapeRegExp(text: string): string {
 
 export function commentMentionsAgent(text: string, agentName: string): boolean {
   const names = [...new Set([agentName.trim(), DEFAULT_ROLE_NAME].filter(Boolean))]
-  return names.some((name) => new RegExp(`@${escapeRegExp(name)}(?=\\W|$)`, 'i').test(text))
+  return names.some((name) => new RegExp(`@${escapeRegExp(name)}(?![\\p{L}\\p{M}\\p{N}_])`, 'iu').test(text))
 }
 
 export async function watchCanvas(canvasId: string, agentKey: string, ownerId: string, watch = true): Promise<void> {
@@ -295,6 +295,7 @@ export async function commentInbox(o: {
         elementId: c.elementId ?? null,
         snippet: c.snippet.trim(),
         why: mention ? 'mention' : 'watch',
+        addressedTo: c.targetAgent ?? null,
         claimedBy: c.claimedBy ?? null,
         claimedAt: c.claimedAt ?? null,
         failedAt: c.failedAt ?? null,

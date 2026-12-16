@@ -30,7 +30,7 @@ vi.mock('../server/db/index.ts', async () => {
 
 const ids = ['c-watch', 'c-mentions', 'c-other']
 const read = (patch: Partial<Parameters<typeof actions.commentInbox>[0]> = {}) =>
-  actions.commentInbox({ agentKey: 'key-a', agentName: 'Nora', ownerId: 'owner-a', canvasIds: ids, ...patch })
+  actions.commentInbox({ agentKey: 'key-a', agentName: 'Robin', ownerId: 'owner-a', canvasIds: ids, ...patch })
 
 async function note(
   id: string,
@@ -45,7 +45,7 @@ async function note(
 beforeAll(async () => {
   const { migrate } = await import('drizzle-orm/pglite/migrator')
   await migrate(db as unknown as ReturnType<typeof pgliteDrizzle>, { migrationsFolder: 'server/db/migrations' })
-  const all = [...ids, 'c-private']
+  const all = [...ids, 'c-private', 'c-doomed', ...Array.from({ length: 10 }, (_, i) => `bulk-${i}`)]
   await db.insert(t.canvases).values(
     all.map((id) => ({
       id,
@@ -109,19 +109,25 @@ describe('commentInbox', () => {
   })
 
   it('finds @name and @Doop mentions without a watch, with exact boundaries', async () => {
-    await note('named', 'c-mentions', 'Please @nora, review this', 1)
+    await note('named', 'c-mentions', 'Please @robin, review this', 1)
     await note('role', 'c-mentions', '@dOOP review this too', 2)
-    await note('longer', 'c-mentions', '@Norah is another agent', 3)
-    await note('word', 'c-mentions', '@Nora_extra is another agent', 4)
+    await note('accent', 'c-mentions', '@Robiné is another agent', 3)
+    await note('longer', 'c-mentions', '@Robinette is another agent', 3)
+    await note('word', 'c-mentions', '@Robin_extra is another agent', 4)
     await note('plain', 'c-mentions', 'No addressee', 5)
     expect((await read()).map((item) => item.id)).toEqual(['named', 'role'])
     expect((await read({ agentName: 'Other', agentKey: 'key-other' })).map((item) => item.id)).toEqual(['role'])
-    expect(actions.commentMentionsAgent('Hi @Nora.', ' Nora ')).toBe(true)
-    expect(actions.commentMentionsAgent('@Nora2', 'Nora')).toBe(false)
+    expect(actions.commentMentionsAgent('Hi @Robin.', ' Robin ')).toBe(true)
+    expect(actions.commentMentionsAgent('@Robin2', 'Robin')).toBe(false)
+  })
+
+  it('treats a backslash in a name literally', async () => {
+    await note('slash', 'c-watch', '@A\\ check this', 1)
+    expect(await read({ agentName: 'A\\' })).toMatchObject([{ id: 'slash' }])
   })
 
   it('omits resolved comments by default and includes them on request', async () => {
-    await note('done', 'c-mentions', '@Nora finished', 1, { resolvedAt: 2, resolvedBy: 'Ada' })
+    await note('done', 'c-mentions', '@Robin finished', 1, { resolvedAt: 2, resolvedBy: 'Ada' })
     expect(await read()).toEqual([])
     expect(await read({ includeResolved: true })).toEqual([
       expect.objectContaining({ id: 'done', resolvedAt: 2, resolvedBy: 'Ada' }),
@@ -132,7 +138,8 @@ describe('commentInbox', () => {
     await actions.watchCanvas('c-watch', 'key-a', 'owner-a')
     await note('resolved', 'c-watch', 'Fixed already', 1, { resolvedAt: 2, resolvedBy: 'Ada' })
     await note('answered', 'c-watch', 'Make it blue', 3)
-    await note('answer', 'c-watch', 'Done', 4, { parentId: 'answered', fromName: 'Nora', fromUserId: 'owner-a' })
+    await note('answer', 'c-watch', 'Done', 4, { parentId: 'answered', fromName: 'Robin', fromUserId: 'owner-a' })
+    await note('follow', 'c-watch', '@Robin follow-up', 5, { parentId: 'answered' })
     await note('open', 'c-watch', 'Make it red', 5)
     expect((await read()).map((item) => item.id)).toEqual(['open'])
     expect((await read({ includeResolved: true })).map((item) => item.id)).toEqual(['resolved', 'open'])
@@ -142,6 +149,7 @@ describe('commentInbox', () => {
     await note('taken', 'c-mentions', '@Doop make it bigger', 1, {
       forAgent: true,
       claimedBy: 'Doop Agent',
+      targetAgent: 'Doop Agent',
       claimedAt: 2,
     })
     await note('failed', 'c-mentions', '@Doop make it round', 3, {
@@ -152,51 +160,65 @@ describe('commentInbox', () => {
     })
     await note('free', 'c-mentions', '@Doop make it smaller', 6)
     expect(await read()).toEqual([
-      expect.objectContaining({ id: 'taken', claimedBy: 'Doop Agent', claimedAt: 2, failedAt: null }),
+      expect.objectContaining({
+        id: 'taken',
+        addressedTo: 'Doop Agent',
+        claimedBy: 'Doop Agent',
+        claimedAt: 2,
+        failedAt: null,
+      }),
       expect.objectContaining({ id: 'failed', claimedBy: 'Doop Agent', failedAt: 5 }),
-      expect.objectContaining({ id: 'free', claimedBy: null, claimedAt: null, failedAt: null }),
+      expect.objectContaining({
+        id: 'free',
+        resolvedBy: null,
+        resolvedAt: null,
+        addressedTo: null,
+        claimedBy: null,
+        claimedAt: null,
+        failedAt: null,
+      }),
     ])
   })
 
   it('leaves out threads the agent answered and comments it authored', async () => {
-    await note('root', 'c-mentions', '@Nora help', 1)
+    await note('root', 'c-mentions', '@Robin help', 1)
     await note('reply', 'c-mentions', 'On it', 2, {
       parentId: 'root',
-      fromName: 'nora',
+      fromName: 'robin',
       fromUserId: 'owner-a',
       snippet: '',
     })
-    await note('mine', 'c-mentions', '@Nora my own note', 3, { fromName: 'Nora', fromUserId: 'owner-a' })
+    await note('mine', 'c-mentions', '@Robin my own note', 3, { fromName: 'Robin', fromUserId: 'owner-a' })
     expect(await read()).toEqual([])
     expect(await read({ includeResolved: true })).toEqual([])
   })
 
   it('keeps same-named agents on different accounts from answering for each other', async () => {
-    await note('a-root', 'c-mentions', '@Nora account A', 1)
+    await note('a-root', 'c-mentions', '@Robin account A', 1)
     await note('a-reply', 'c-mentions', 'A is on it', 2, {
       parentId: 'a-root',
-      fromName: 'Nora',
+      fromName: 'Robin',
       fromUserId: 'owner-a',
     })
-    await note('b-root', 'c-mentions', '@Nora account B', 3)
+    await note('b-root', 'c-mentions', '@Robin account B', 3)
     await note('b-reply', 'c-mentions', 'B is on it', 4, {
       parentId: 'b-root',
-      fromName: 'nora',
+      fromName: 'robin',
       fromUserId: 'owner-b',
     })
-    await note('a-own', 'c-mentions', '@Nora own A', 5, { fromName: 'Nora', fromUserId: 'owner-a' })
-    await note('b-own', 'c-mentions', '@Nora own B', 6, { fromName: 'nora', fromUserId: 'owner-b' })
+    await note('a-own', 'c-mentions', '@Robin own A', 5, { fromName: 'Robin', fromUserId: 'owner-a' })
+    await note('b-own', 'c-mentions', '@Robin own B', 6, { fromName: 'robin', fromUserId: 'owner-b' })
     expect((await read()).map((item) => item.id)).toEqual(['b-root', 'b-own'])
     expect((await read({ agentKey: 'key-b', ownerId: 'owner-b' })).map((item) => item.id)).toEqual(['a-root', 'a-own'])
   })
 
   it('does not attribute accountless comments to a same-named caller', async () => {
-    await note('legacy-root', 'c-mentions', '@Nora legacy', 1)
+    await note('legacy-root', 'c-mentions', '@Robin legacy', 1)
     await note('legacy-reply', 'c-mentions', 'Unknown account reply', 2, {
       parentId: 'legacy-root',
-      fromName: 'Nora',
+      fromName: 'Robin',
     })
-    await note('legacy-own', 'c-mentions', '@Nora unknown account', 3, { fromName: 'Nora' })
+    await note('legacy-own', 'c-mentions', '@Robin unknown account', 3, { fromName: 'Robin' })
     expect((await read()).map((item) => item.id)).toEqual(['legacy-root', 'legacy-own'])
   })
 
@@ -223,23 +245,53 @@ describe('commentInbox', () => {
 
   it('returns a watched mention once, with mention taking precedence', async () => {
     await actions.watchCanvas('c-watch', 'key-a', 'owner-a')
-    await note('both', 'c-watch', '@Nora this is watched too', 1)
+    await note('both', 'c-watch', '@Robin this is watched too', 1)
     expect(await read()).toEqual([expect.objectContaining({ id: 'both', why: 'mention' })])
   })
 
-  it('continues past a full batch of near-mention misses', async () => {
+  it('leaves out a thread when its root is outside the retained comments', async () => {
+    await note('old', 'c-watch', '@Robin old', 1)
+    await note('orphan', 'c-watch', '@Robin follow-up', 2, { parentId: 'old' })
+    await note('current', 'c-watch', '@Robin open', 3)
+    await note('child', 'c-watch', '@Robin more', 4, { parentId: 'current' })
     await db.insert(t.comments).values(
-      Array.from({ length: 100 }, (_, index) => ({
-        id: `miss-${String(index).padStart(3, '0')}`,
-        canvasId: 'c-mentions',
+      Array.from({ length: 97 }, (_, i) => ({
+        id: 'other-' + i,
+        canvasId: 'c-watch',
+        text: 'other',
+        at: i + 5,
         fromName: 'Ada',
-        text: '@Norah is another agent',
-        at: index + 1,
         snippet: '',
       })),
     )
-    await note('match', 'c-mentions', '@Nora actual request', 101)
-    expect((await read({ limit: 1 })).map((item) => item.id)).toEqual(['match'])
+    expect((await persist.readComments('c-watch')).at(-1)?.id).toBe('orphan')
+    expect(await read()).toMatchObject([{ id: 'current' }, { id: 'child', parentId: 'current' }])
+  })
+
+  it('pages across equal timestamps and stops after ten batches of near misses', async () => {
+    const canvases = Array.from({ length: 10 }, (_, i) => 'bulk-' + i)
+    const rows = canvases.flatMap((canvasId, i) =>
+      Array.from({ length: 100 }, (_, j) => ({
+        id: 'item-' + String(j).padStart(2, '0') + '-' + i,
+        canvasId,
+        text: '@Robinette',
+        at: j,
+        fromName: 'Ada',
+        snippet: '',
+      })),
+    )
+    await db.insert(t.comments).values(rows)
+    await note('late', 'c-watch', '@Robin actual request', 101)
+    const canvasIds = [...canvases, 'c-watch']
+    expect(await read({ canvasIds, limit: 1 })).toEqual([])
+    await db.delete(t.comments).where(eq(t.comments.id, 'item-00-0'))
+    expect(await read({ canvasIds, limit: 1 })).toMatchObject([{ id: 'late' }])
+    for (const canvas of canvases) await actions.watchCanvas(canvas, 'key-a', 'owner-a')
+    const expected = rows
+      .map((r) => r.id)
+      .sort()
+      .slice(1, 251)
+    expect((await read({ canvasIds, limit: 250 })).map((r) => r.id)).toEqual(expected)
   })
 })
 
@@ -273,18 +325,18 @@ describe('comment inbox MCP tools', () => {
     const { call, close } = await connect()
     let canvasId = ''
     try {
-      const created = await call('create_canvas', { name: 'Inbox created', agent_name: ' Nora ' })
+      const created = await call('create_canvas', { name: 'Inbox created', agent_name: ' Robin ' })
       const body = created.parsed as { id: string; note: string }
       canvasId = body.id
       expect(body.note).toContain('get_comment_inbox')
-      const key = mcpAgentKey('owner-a', 'Nora')
+      const key = mcpAgentKey('owner-a', 'Robin')
       const rows = await db
         .select()
         .from(t.commentWatches)
         .where(and(eq(t.commentWatches.canvasId, canvasId), eq(t.commentWatches.agentKey, key)))
-      expect(rows).toHaveLength(1)
+      expect(rows).toMatchObject([{ ownerId: 'owner-a' }])
       await note('new-comment', canvasId, 'Open request', 1, { pageId: 'p1' })
-      const inbox = await call('get_comment_inbox', { agent_name: 'Nora', canvas_ids: [canvasId] })
+      const inbox = await call('get_comment_inbox', { agent_name: 'Robin', canvas_ids: [canvasId] })
       expect((inbox.parsed as { id: string }[]).map((item) => item.id)).toEqual(['new-comment'])
     } finally {
       if (canvasId) await actions.deleteCanvas(canvasId)
@@ -292,19 +344,25 @@ describe('comment inbox MCP tools', () => {
     }
   })
 
-  it('create_canvas without an agent name writes no watch and says so', async () => {
-    const { call, close } = await connect()
-    let canvasId = ''
-    try {
-      const body = (await call('create_canvas', { name: 'Unnamed caller' })).parsed as { id: string; note: string }
-      canvasId = body.id
-      expect(body.note).toContain('call watch_canvas')
-      expect(await db.select().from(t.commentWatches)).toEqual([])
-    } finally {
-      if (canvasId) await actions.deleteCanvas(canvasId)
-      await close()
-    }
-  })
+  it.each([undefined, '', '   '])(
+    'create_canvas without an agent name (%j) writes no watch and says so',
+    async (agent_name) => {
+      const { call, close } = await connect()
+      let canvasId = ''
+      try {
+        const body = (await call('create_canvas', { name: 'Unnamed caller', agent_name })).parsed as {
+          id: string
+          note: string
+        }
+        canvasId = body.id
+        expect(body.note).toContain('call watch_canvas')
+        expect(await db.select().from(t.commentWatches)).toEqual([])
+      } finally {
+        if (canvasId) await actions.deleteCanvas(canvasId)
+        await close()
+      }
+    },
+  )
 
   it('reads a watched share-link canvas without canvas_ids until the link closes', async () => {
     const shared = store.getCanvas('c-private')!
@@ -312,10 +370,10 @@ describe('comment inbox MCP tools', () => {
     await note('linked', 'c-private', 'Seen through the link', 1)
     const { call, close } = await connect()
     const inbox = async () =>
-      ((await call('get_comment_inbox', { agent_name: 'Nora' })).parsed as { id: string }[]).map((item) => item.id)
+      ((await call('get_comment_inbox', { agent_name: 'Robin' })).parsed as { id: string }[]).map((item) => item.id)
     try {
       expect(await inbox()).toEqual([])
-      expect((await call('watch_canvas', { canvas_id: 'c-private', agent_name: 'Nora' })).isError).toBe(false)
+      expect((await call('watch_canvas', { canvas_id: 'c-private', agent_name: 'Robin' })).isError).toBe(false)
       expect(await inbox()).toEqual(['linked'])
       shared.linkAccess = 'none'
       expect(await inbox()).toEqual([])
@@ -325,17 +383,42 @@ describe('comment inbox MCP tools', () => {
     }
   })
 
+  it('separates watches for the same name on two accounts with access', async () => {
+    const shared = store.getCanvas('c-watch')!
+    shared.linkAccess = 'view'
+    const a = await connect()
+    const b = await connect('owner-b')
+    const args = { agent_name: 'PM', canvas_id: shared.id }
+    try {
+      await note('shared', shared.id, 'Review', 1)
+      expect((await a.call('watch_canvas', args)).isError).toBe(false)
+      expect((await b.call('watch_canvas', { ...args, watch: false })).isError).toBe(false)
+      const query = { agent_name: 'PM', canvas_ids: [shared.id] }
+      expect((await b.call('get_comment_inbox', query)).parsed).toEqual([])
+      expect((await a.call('get_comment_inbox', query)).parsed).toMatchObject([{ id: 'shared' }])
+    } finally {
+      delete shared.linkAccess
+      await a.close()
+      await b.close()
+    }
+  })
+
   it('narrows canvas_ids and never reads or watches an inaccessible canvas', async () => {
-    const key = mcpAgentKey('owner-a', 'Nora')
+    const key = mcpAgentKey('owner-a', 'Robin')
     await actions.watchCanvas('c-private', key, 'owner-a')
-    await note('private', 'c-private', '@Nora secret', 1)
-    await note('other', 'c-other', '@Nora other', 2)
-    await note('watched', 'c-watch', '@Nora watched', 3)
+    await note('private', 'c-private', '@Robin secret', 1)
+    await note('other', 'c-other', '@Robin other', 2)
+    await note('watched', 'c-watch', '@Robin watched', 3)
     const { call, close } = await connect()
     try {
-      const all = await call('get_comment_inbox', { agent_name: 'Nora' })
+      const tooMany = await call('get_comment_inbox', {
+        agent_name: 'Robin',
+        canvas_ids: Array.from({ length: 101 }, (_, i) => String(i)),
+      })
+      expect(tooMany.isError).toBe(true)
+      const all = await call('get_comment_inbox', { agent_name: 'Robin' })
       expect((all.parsed as { id: string }[]).map((item) => item.id)).toEqual(['other', 'watched'])
-      const narrowed = await call('get_comment_inbox', { agent_name: 'Nora', canvas_ids: ['c-other', 'c-private'] })
+      const narrowed = await call('get_comment_inbox', { agent_name: 'Robin', canvas_ids: ['c-other', 'c-private'] })
       expect((narrowed.parsed as { id: string }[]).map((item) => item.id)).toEqual(['other'])
       const denied = await call('watch_canvas', { canvas_id: 'c-private', agent_name: 'Blocked' })
       expect(denied.isError).toBe(true)
@@ -358,7 +441,7 @@ describe('comment inbox MCP tools', () => {
       for (let i = 0; i < 2; i++) {
         expect((await call('watch_canvas', { canvas_id: 'c-watch', agent_name: 'PM' })).isError).toBeFalsy()
       }
-      expect(await db.select().from(t.commentWatches)).toHaveLength(1)
+      expect(await db.select().from(t.commentWatches)).toMatchObject([{ ownerId: 'owner-a' }])
       expect((await call('get_comment_inbox', { agent_name: 'PM' })).parsed as { id: string }[]).toHaveLength(1)
       expect((await call('watch_canvas', { canvas_id: 'c-watch', agent_name: 'PM', watch: false })).isError).toBeFalsy()
       expect((await call('get_comment_inbox', { agent_name: 'PM' })).parsed).toEqual([])
@@ -370,13 +453,14 @@ describe('comment inbox MCP tools', () => {
 
 it('purges an account’s watches from canvases that survive account deletion', async () => {
   await actions.watchCanvas('c-other', 'leaving-key', 'owner-leaving')
+  await actions.watchCanvas('c-other', 'staying-key', 'owner-staying')
   await purgeUserData('owner-leaving')
-  expect(await db.select().from(t.commentWatches).where(eq(t.commentWatches.ownerId, 'owner-leaving'))).toEqual([])
+  expect(await db.select().from(t.commentWatches)).toMatchObject([{ ownerId: 'owner-staying' }])
 })
 
 it('purges watches with their canvas', async () => {
-  await actions.watchCanvas('c-other', 'key-a', 'owner-a')
-  expect(await actions.deleteCanvas('c-other')).toBe(true)
+  await actions.watchCanvas('c-doomed', 'key-a', 'owner-a')
+  expect(await actions.deleteCanvas('c-doomed')).toBe(true)
   await persist.settleWrites((id) => store.getFrame(id))
-  expect(await db.select().from(t.commentWatches).where(eq(t.commentWatches.canvasId, 'c-other'))).toEqual([])
+  expect(await db.select().from(t.commentWatches).where(eq(t.commentWatches.canvasId, 'c-doomed'))).toEqual([])
 })

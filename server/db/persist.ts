@@ -2158,8 +2158,7 @@ export async function readCommentInbox(o: {
     select 1 from ${t.commentWatches}
     where ${t.commentWatches.canvasId} = ${t.comments.canvasId}
       and ${t.commentWatches.agentKey} = ${o.agentKey})`
-  /* Accountless legacy rows cannot be attributed by name alone: doing so would again let one
-     account's same-named agent hide another account's request. They do not answer or author. */
+  /* An old comment with no account id could be from another agent with the same name. */
   const ownComment = and(
     isNotNull(t.comments.fromUserId),
     eq(t.comments.fromUserId, o.ownerId),
@@ -2176,6 +2175,19 @@ export async function readCommentInbox(o: {
   const keyset = o.after
     ? or(gt(t.comments.at, o.after.at), and(eq(t.comments.at, o.after.at), gt(t.comments.id, o.after.id)))
     : undefined
+  /* Reply and resolve use the newest COMMENTS_KEPT entries per canvas. A reply also needs
+     its root in that window. Posts have strictly increasing timestamps within each canvas. */
+  const ids = sql.join(
+    o.canvasIds.map((id) => sql`${id}`),
+    sql`, `,
+  )
+  const retainedRoot = sql`coalesce(${t.comments.parentId}, ${t.comments.id}) in (
+    select kept.id from canvases c
+    cross join lateral (
+      select id from comments where canvas_id = c.id order by at desc limit ${COMMENTS_KEPT}
+    ) kept
+    where c.id in (${ids}))`
+  const likeName = o.agentName.replace(/[\\%_]/g, '\\$&')
   const candidatesQuery = db
     .select({
       ...getTableColumns(t.comments),
@@ -2190,13 +2202,14 @@ export async function readCommentInbox(o: {
     .where(
       and(
         inArray(t.comments.canvasId, [...o.canvasIds]),
+        retainedRoot,
         o.includeResolved ? undefined : isNull(t.comments.resolvedAt),
         sql`not (${ownComment})`,
         notExists(db.select({ id: replies.id }).from(replies).where(ownReply)),
         keyset,
         or(
           watched,
-          sql`${t.comments.text} ilike ${`%@${o.agentName}%`}`,
+          sql`${t.comments.text} ilike ${`%@${likeName}%`}`,
           sql`${t.comments.text} ilike ${`%@${DEFAULT_ROLE_NAME}%`}`,
         ),
       ),

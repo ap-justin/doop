@@ -47,11 +47,14 @@ export function registerCollaborationTools(
     {
       title: 'Read your comment inbox',
       description:
-        'Return open comments waiting on you, oldest first: comments that @mention your name or @Doop, plus every open comment on canvases you watch. A thread leaves the inbox when you reply or it is resolved. canvas_ids narrows the readable canvases searched; include_resolved also returns resolved items you have not replied to; limit defaults to 50. claimedBy names an agent already working on an item: leave that one to it unless failedAt says it gave up. Reading claims and marks nothing.',
+        'Read open mentions of your name or @Doop and comments on canvases you watch, oldest first. Only threads rooted in the newest 100 comments per canvas qualify. Your own comments and threads you have replied to stay out, even after a follow-up. Use get_comments to follow those threads. Pass include_resolved to include closed threads. Use canvas_ids to search specific canvases (up to 100). A link-only canvas needs a watch or an explicit id. The default limit is 50 results. Reading leaves claims unchanged. Replying and resolving require comment access. Leave claimed items to the agent named in claimedBy unless failedAt is set.' +
+        (leanMode()
+          ? ''
+          : ' Leave @Doop requests and items with addressedTo to the built-in agents unless they failed or a person asks you to take over.'),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         agent_name: agentName,
-        canvas_ids: z.array(z.string()).optional(),
+        canvas_ids: z.array(z.string()).max(100).optional(),
         include_resolved: z.boolean().default(false),
         limit: z.number().int().min(1).max(500).default(50),
       },
@@ -85,7 +88,7 @@ export function registerCollaborationTools(
     {
       title: 'Watch canvas comments',
       description:
-        'Watch a readable canvas so every open comment on it appears in get_comment_inbox, or pass watch false to stop. Watching is idempotent and does not claim or resolve comments.',
+        'Use the same agent_name, including capitalization, on every call. Watch a canvas you can view to include its open threads in get_comment_inbox. Pass watch false to stop. Watching twice has the same effect as watching once. Replies and resolution require comment access.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: { canvas_id: z.string(), agent_name: agentName, watch: z.boolean().default(true) },
     },
@@ -137,7 +140,7 @@ export function registerCollaborationTools(
     {
       title: 'Reply to a comment',
       description: leanMode()
-        ? 'Reply inside an element-comment thread on a canvas. The reply inherits the root comment’s element anchor. Writing does not resolve the thread — read the request with get_comments, make the change, then close it with resolve_comment. This server has no in-app agent, so an @Doop mention is plain text that waits in get_comment_inbox for MCP agents like you. To tag a person, write @ and their name exactly as a comment\'s `from` spells it (e.g. "@Ana Souza"): someone the canvas is shared with, or already in the thread, is emailed at once.'
+        ? 'Reply in a comment thread on a canvas. The reply inherits the original pin. Read the request with get_comments and close it with resolve_comment when the work is done. This server has no in-app agent, so an @Doop mention is plain text that waits in get_comment_inbox for MCP agents like you. Tag people by their exact display name. This server sends no comment emails.'
         : 'Reply inside an element-comment thread on a canvas. The reply inherits the root comment’s element anchor, so an @mention in it gives the resident agent the same anchor the conversation is about. Writing does not resolve the thread — read the request with get_comments, make the change, then close it with resolve_comment. If the text @mentions a resident role (e.g. "@Doop"), it counts as a new resident task against the account’s meter, exactly like a comment left in the browser. To tag a person, write @ and their name exactly as a comment\'s `from` spells it (e.g. "@Ana Souza"): someone the canvas is shared with, or already in the thread, is emailed at once.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: {
@@ -152,7 +155,7 @@ export function registerCollaborationTools(
       if (!found || found.canvasId !== canvas_id) return noComment(comment_id)
       const canvas = store.getCanvas(canvas_id)
       if (!body.trim() || !canvas || !(await actions.openThread(comment_id)))
-        return err('thread resolved or empty text')
+        return err('thread resolved or empty text, or the original frame is gone')
       /* people it tags are emailed; a person's name is never an agent's */
       const mentions = await resolveCommentMentions(canvas, body.trim(), { authorIds: threadAuthorIds(found) })
       /* an @mention commands the resident agent to change frames — the REST

@@ -286,6 +286,29 @@ describe('a key limited to one workspace over /mcp', () => {
     }
   })
 
+  it('shows a new mention until the same agent replies through MCP', async () => {
+    const agent_name = 'Review Partner'
+    const posted = await owner.post(`/api/canvases/${a.canvasId}/comments`, {
+      pageId: a.pages[0]!.id,
+      x: 30,
+      y: 30,
+      text: '@Review Partner check this',
+    })
+    expect(posted.status).toBe(200)
+    const { id } = await posted.json()
+    const inbox = async () =>
+      JSON.parse((await callTool(limitedComment, 'get_comment_inbox', { agent_name, canvas_ids: [a.canvasId] })).text)
+    expect(await inbox()).toMatchObject([{ id, why: 'mention' }])
+    const reply = await callTool(limitedComment, 'reply_to_comment', {
+      canvas_id: a.canvasId,
+      comment_id: id,
+      text: 'Checked',
+      agent_name,
+    })
+    expect(reply.isError).toBe(false)
+    expect(await inbox()).toEqual([])
+  })
+
   const bot = { agent_name: 'Limit Bot' }
   /* the agent whose task B's seeded feedback is on: the search probes call as it */
   const seeder = { agent_name: 'Seeder' }

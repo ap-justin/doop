@@ -319,6 +319,7 @@ describe('lean mode on', () => {
     expect(text).toContain("Humans reply to MCP agents' tasks")
     expect(text).not.toContain('Humans reply to agent tasks from the canvas UI.')
     const description = await toolDescription(b, 'reply_to_comment')
+    expect(description).not.toContain('emailed at once')
     expect(description).toContain('waits in get_comment_inbox for MCP agents like you')
     expect(description).not.toContain('meter')
   })
