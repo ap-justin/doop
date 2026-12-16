@@ -286,27 +286,27 @@ describe('a key limited to one workspace over /mcp', () => {
     }
   })
 
-  it('shows a new mention until the same agent replies through MCP', async () => {
-    const agent_name = 'Review Partner'
+  it('clears a mention only for the agent who replies on a shared account', async () => {
     const posted = await owner.post(`/api/canvases/${a.canvasId}/comments`, {
       pageId: a.pages[0]!.id,
       x: 30,
       y: 30,
-      text: '@Review Partner check this',
+      text: '@Review Partner and @Design Partner check this',
     })
     expect(posted.status).toBe(200)
     const { id } = await posted.json()
-    const inbox = async () =>
+    const inbox = async (agent_name: string) =>
       JSON.parse((await callTool(limitedComment, 'get_comment_inbox', { agent_name, canvas_ids: [a.canvasId] })).text)
-    expect(await inbox()).toMatchObject([{ id, why: 'mention' }])
+    expect(await inbox('Review Partner')).toMatchObject([{ id, why: 'mention' }])
     const reply = await callTool(limitedComment, 'reply_to_comment', {
       canvas_id: a.canvasId,
       comment_id: id,
       text: 'Checked',
-      agent_name,
+      agent_name: 'Review Partner',
     })
     expect(reply.isError).toBe(false)
-    expect(await inbox()).toEqual([])
+    expect(await inbox('Review Partner')).toEqual([])
+    expect(await inbox('Design Partner')).toMatchObject([{ id, why: 'mention' }])
   })
 
   const bot = { agent_name: 'Limit Bot' }

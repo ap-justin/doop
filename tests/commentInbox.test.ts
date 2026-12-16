@@ -383,7 +383,7 @@ describe('comment inbox MCP tools', () => {
     }
   })
 
-  it('separates watches for the same name on two accounts with access', async () => {
+  it('separates watches by account and exact agent name', async () => {
     const shared = store.getCanvas('c-watch')!
     shared.linkAccess = 'view'
     const a = await connect()
@@ -395,11 +395,38 @@ describe('comment inbox MCP tools', () => {
       expect((await b.call('watch_canvas', { ...args, watch: false })).isError).toBe(false)
       const query = { agent_name: 'PM', canvas_ids: [shared.id] }
       expect((await b.call('get_comment_inbox', query)).parsed).toEqual([])
+      expect((await a.call('get_comment_inbox', { ...query, agent_name: 'pm' })).parsed).toEqual([])
       expect((await a.call('get_comment_inbox', query)).parsed).toMatchObject([{ id: 'shared' }])
     } finally {
       delete shared.linkAccess
       await a.close()
       await b.close()
+    }
+  })
+
+  it('returns 50 open items by default and honors include_resolved and limit through MCP', async () => {
+    await note('done', 'c-watch', 'Fixed', 1, { resolvedAt: 2, resolvedBy: 'Ada' })
+    const open = Array.from({ length: 51 }, (_, i) => ({
+      id: 'open-' + i,
+      canvasId: 'c-watch',
+      fromName: 'Ada',
+      text: 'Review',
+      at: i + 3,
+      snippet: '',
+    }))
+    await db.insert(t.comments).values(open)
+    const { call, close } = await connect()
+    try {
+      await call('watch_canvas', { canvas_id: 'c-watch', agent_name: 'Robin' })
+      const query = { agent_name: 'Robin', canvas_ids: ['c-watch'] }
+      const inbox = await call('get_comment_inbox', query)
+      expect(inbox.parsed).toMatchObject(open.slice(0, 50).map(({ id }) => ({ id })))
+      const options = { ...query, include_resolved: true, limit: 1 }
+      const first = await call('get_comment_inbox', options)
+      expect(first.parsed).toMatchObject([{ id: 'done', text: 'Fixed', at: 1, resolvedAt: 2, resolvedBy: 'Ada' }])
+      expect((await call('get_comment_inbox', options)).parsed).toEqual(first.parsed)
+    } finally {
+      await close()
     }
   })
 
