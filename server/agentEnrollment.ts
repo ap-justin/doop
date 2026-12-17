@@ -86,8 +86,7 @@ interface EnrollmentRouterOptions {
 
 export function createAgentEnrollmentRouter(options: EnrollmentRouterOptions = {}): Router {
   const router = express.Router()
-  const limiter =
-    options.limiter ?? rateLimiter({ limit: ENROLLMENT_RATE_LIMIT, windowMs: ENROLLMENT_RATE_WINDOW_MS })
+  const limiter = options.limiter ?? rateLimiter({ limit: ENROLLMENT_RATE_LIMIT, windowMs: ENROLLMENT_RATE_WINDOW_MS })
   const getClientIp = options.getClientIp ?? clientAddress
   const parseJson = express.json({ limit: ENROLLMENT_MAX_BODY_BYTES })
 

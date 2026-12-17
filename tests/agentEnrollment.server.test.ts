@@ -338,7 +338,11 @@ describe('agent enrollment with an active owner account', () => {
     ['empty workspaceIds', () => ({ name: 'empty-ws', workspaceIds: [] }), /at least one workspace/],
     ['unknown workspaceIds', () => ({ name: 'unknown-ws', workspaceIds: ['no-such-workspace'] }), /no workspace/],
     ['stranger workspaceIds', () => ({ name: 'foreign-ws', workspaceIds: [wsStranger] }), /no workspace/],
-    ['mixed owned and stranger workspaceIds', () => ({ name: 'mixed-ws', workspaceIds: [wsA, wsStranger] }), /no workspace/],
+    [
+      'mixed owned and stranger workspaceIds',
+      () => ({ name: 'mixed-ws', workspaceIds: [wsA, wsStranger] }),
+      /no workspace/,
+    ],
     ['non-string workspaceIds items', () => ({ name: 'num-ws', workspaceIds: [123] }), /list of workspace ids/],
     ['non-array workspaceIds', () => ({ name: 'str-ws', workspaceIds: 'all' }), /list of workspace ids/],
     ['non-object body', () => ['not-an-object'], /JSON object/],

@@ -124,7 +124,9 @@ describe('server/env.ts', () => {
     stubEnv('DOOP_MAX_AGENT_KEYS', '1000')
     expect(env.DOOP_MAX_AGENT_KEYS).toBe(1000)
     for (const bad of ['0', '-5', '1001', '25.5', 'many']) {
-      expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', bad)).toThrow(/DOOP_MAX_AGENT_KEYS: Invalid integer \(expected 1\.\.1000\)/)
+      expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', bad)).toThrow(
+        /DOOP_MAX_AGENT_KEYS: Invalid integer \(expected 1\.\.1000\)/,
+      )
       stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
     }
   })
