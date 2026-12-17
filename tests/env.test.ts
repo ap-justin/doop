@@ -114,6 +114,26 @@ describe('server/env.ts', () => {
     expect(() => (env as unknown as Record<string, unknown>).MCP_UPLOAD_PER_MIN).toThrow(/MCP_UPLOAD_PER_MIN/)
   })
 
+  it('parses DOOP_MAX_AGENT_KEYS within 1..1000 and defaults to 25', () => {
+    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
+    expect(env.DOOP_MAX_AGENT_KEYS).toBe(25)
+    stubEnv('DOOP_MAX_AGENT_KEYS', '1')
+    expect(env.DOOP_MAX_AGENT_KEYS).toBe(1)
+    stubEnv('DOOP_MAX_AGENT_KEYS', '100')
+    expect(env.DOOP_MAX_AGENT_KEYS).toBe(100)
+    stubEnv('DOOP_MAX_AGENT_KEYS', '1000')
+    expect(env.DOOP_MAX_AGENT_KEYS).toBe(1000)
+    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', '0')).toThrow(/DOOP_MAX_AGENT_KEYS/)
+    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
+    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', '-5')).toThrow(/DOOP_MAX_AGENT_KEYS/)
+    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
+    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', '1001')).toThrow(/DOOP_MAX_AGENT_KEYS/)
+    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
+    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', '25.5')).toThrow(/DOOP_MAX_AGENT_KEYS/)
+    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
+    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', 'many')).toThrow(/DOOP_MAX_AGENT_KEYS/)
+  })
+
   it('documents every declared variable in .env.example', () => {
     const example = ['../.env.example'].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n')
     const documented = new Set([...example.matchAll(/^#?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]))

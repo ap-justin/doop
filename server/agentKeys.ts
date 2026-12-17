@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { db } from './db/index.ts'
+import { db, type Db } from './db/index.ts'
 import { agentKeys } from './db/schema.ts'
+import { env } from './env.ts'
 import { describeWorkspaceLimit, type LimitWorkspace, type WorkspaceLimit } from './workspaceLimit.ts'
-import { session as authSession } from './db/auth-schema.ts'
+import { session as authSession, user as authUser } from './db/auth-schema.ts'
 
 /**
  * Agent keys: account-scoped bearer credentials for the /mcp endpoint.
@@ -35,8 +36,8 @@ export function isAgentKeyScope(value: unknown): value is AgentKeyScope {
 /** A stored scope this build does not know gets the narrower one. */
 const asScope = (value: string): AgentKeyScope => (isAgentKeyScope(value) ? value : 'comment')
 
-/** Keys per account. A ceiling against unbounded growth, not a plan limit. */
-const MAX_KEYS = 25
+/** Maximum length of a stored agent key name. */
+export const MAX_AGENT_KEY_NAME_LENGTH = 60
 
 export interface AgentKeyInfo {
   id: string
@@ -70,7 +71,38 @@ export function isAgentKeySecret(bearer: string): boolean {
   return bearer.startsWith(PREFIX)
 }
 
-/** null = the account is at MAX_KEYS. The ceiling is enforced by the insert
+async function insertAgentKey(
+  executor: Pick<Db, 'insert'>,
+  userId: string,
+  name: string,
+  scope: AgentKeyScope,
+  workspaceIds: string[] | null,
+  maxKeys: number,
+): Promise<(AgentKeyInfo & { secret: string }) | null> {
+  const secret = PREFIX + nanoid(32)
+  const info: AgentKeyInfo = {
+    id: nanoid(8),
+    name,
+    start: secret.slice(0, PREFIX.length + 4),
+    scope,
+    workspaces: describeWorkspaceLimit(workspaceIds, userId),
+    createdAt: Date.now(),
+    lastUsedAt: null,
+  }
+  const inserted = await executor
+    .insert(agentKeys)
+    .select(
+      sql`select ${info.id}::text, ${hash(secret)}::text, ${userId}::text, ${info.name}::text, ${info.start}::text,
+          ${info.scope}::text, ${info.createdAt}::bigint, null::bigint,
+          ${workspaceIds ? JSON.stringify(workspaceIds) : null}::jsonb
+          where (select count(*) from ${agentKeys} where ${agentKeys.userId} = ${userId}) < ${maxKeys}`,
+    )
+    .returning({ id: agentKeys.id })
+  if (!inserted.length) return null
+  return { ...info, secret }
+}
+
+/** null = the account is at DOOP_MAX_AGENT_KEYS. The ceiling is enforced by the insert
  *  itself (guarded INSERT ... SELECT, the same shape as allowance.ts's
  *  guarded upsert): counting first and inserting after would let concurrent
  *  requests each see room and all take it. An empty `returning` is the
@@ -81,27 +113,41 @@ export async function createAgentKey(
   scope: AgentKeyScope = 'full',
   workspaceIds: string[] | null = null,
 ): Promise<(AgentKeyInfo & { secret: string }) | null> {
-  const secret = PREFIX + nanoid(32)
-  const info: AgentKeyInfo = {
-    id: nanoid(8),
-    name: name.trim().slice(0, 60) || 'Agent key',
-    start: secret.slice(0, PREFIX.length + 4),
-    scope,
-    workspaces: describeWorkspaceLimit(workspaceIds, userId),
-    createdAt: Date.now(),
-    lastUsedAt: null,
-  }
-  const inserted = await db
-    .insert(agentKeys)
-    .select(
-      sql`select ${info.id}::text, ${hash(secret)}::text, ${userId}::text, ${info.name}::text, ${info.start}::text,
-          ${info.scope}::text, ${info.createdAt}::bigint, null::bigint,
-          ${workspaceIds ? JSON.stringify(workspaceIds) : null}::jsonb
-          where (select count(*) from ${agentKeys} where ${agentKeys.userId} = ${userId}) < ${MAX_KEYS}`,
-    )
-    .returning({ id: agentKeys.id })
-  if (!inserted.length) return null
-  return { ...info, secret }
+  const displayName = name.trim().slice(0, MAX_AGENT_KEY_NAME_LENGTH) || 'Agent key'
+  return insertAgentKey(db, userId, displayName, scope, workspaceIds, env.DOOP_MAX_AGENT_KEYS)
+}
+
+type CreateUniqueAgentKeyResult =
+  | { ok: true; key: AgentKeyInfo & { secret: string } }
+  | { ok: false; reason: 'owner_not_found' | 'owner_banned' | 'duplicate_name' | 'limit_reached' }
+
+/** Atomic enrollment mint: locks the owner row so concurrent enrollment calls
+ *  cannot race past the ban check, duplicate-name check, or per-account cap. */
+export async function createUniqueAgentKey(
+  userId: string,
+  name: string,
+  scope: AgentKeyScope = 'full',
+  workspaceIds: string[] | null = null,
+): Promise<CreateUniqueAgentKeyResult> {
+  const trimmedName = name.trim()
+  return db.transaction(async (tx) => {
+    const [owner] = await tx
+      .select({ id: authUser.id, banned: authUser.banned })
+      .from(authUser)
+      .where(eq(authUser.id, userId))
+      .for('update')
+    if (!owner) return { ok: false, reason: 'owner_not_found' }
+    if (owner.banned) return { ok: false, reason: 'owner_banned' }
+    const [duplicate] = await tx
+      .select({ id: agentKeys.id })
+      .from(agentKeys)
+      .where(and(eq(agentKeys.userId, userId), eq(sql`lower(${agentKeys.name})`, trimmedName.toLowerCase())))
+      .limit(1)
+    if (duplicate) return { ok: false, reason: 'duplicate_name' }
+    const created = await insertAgentKey(tx, userId, trimmedName, scope, workspaceIds, env.DOOP_MAX_AGENT_KEYS)
+    if (!created) return { ok: false, reason: 'limit_reached' }
+    return { ok: true, key: created }
+  })
 }
 
 export async function listAgentKeys(userId: string): Promise<AgentKeyInfo[]> {
