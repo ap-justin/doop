@@ -102,10 +102,13 @@ const DEV_SECRET_KEYS: SecretKey[] = [
   { id: 'dev', key: createHash('sha256').update('doop-dev-secrets-key-not-for-production').digest() },
 ]
 
-const int = (minimum: number) =>
+const int = (minimum: number, maximum?: number) =>
   makeExactValidator<number>((input) => {
     const n = Number(input)
-    if (!Number.isInteger(n) || n < minimum) throw new TypeError(`Invalid integer (expected >= ${minimum}): "${input}"`)
+    if (!Number.isInteger(n) || n < minimum || (maximum !== undefined && n > maximum)) {
+      const range = maximum !== undefined ? `${minimum}..${maximum}` : `>= ${minimum}`
+      throw new TypeError(`Invalid integer (expected ${range}): "${input}"`)
+    }
     return n
   })
 
@@ -148,6 +151,13 @@ const schema = {
   AUTH_TRUSTED_PROXIES: list({ default: [] }),
   SIGNUP_EMAIL_DOMAINS: list({ default: [] }),
   ADMIN_EMAILS: list({ default: [] }),
+  /* maximum active agent keys per account (server/agentKeys.ts) */
+  DOOP_MAX_AGENT_KEYS: int(1, 1000)({ default: 25 }),
+  /* opt-in server-side agent key enrollment (POST /api/v1/enrollment/keys): both
+     variables must be set, and the secret must be at least 32 characters and not
+     start with `dpk_`; otherwise the endpoint answers 404 */
+  DOOP_ENROLLMENT_SECRET: str({ default: undefined }),
+  DOOP_ENROLLMENT_OWNER_EMAIL: str({ default: undefined }),
   REQUIRE_EMAIL_VERIFICATION: bool({ default: true }),
   OIDC_ISSUER: str({ default: undefined }),
   OIDC_CLIENT_ID: str({ default: undefined }),

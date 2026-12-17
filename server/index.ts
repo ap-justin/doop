@@ -49,6 +49,7 @@ import { encryptionConfigured } from './secretBox.ts'
 import * as authSchema from './db/auth-schema.ts'
 import * as persist from './db/persist.ts'
 import { mountAgentApi } from './agentApi.ts'
+import { enrollmentConfigWarning, mountAgentEnrollmentRoutes } from './agentEnrollment.ts'
 import { reportError } from './errorReports.ts'
 import { reconcileAssetRefs } from './assets.ts'
 import * as ingest from './ingest.ts'
@@ -503,6 +504,11 @@ for (const extension of activeExtensions(extensions)) {
   if (extension.webhookRouter) app.use(`/webhooks/${extension.id}`, extension.webhookRouter())
 }
 
+/* opt-in agent key enrollment: ahead of the global JSON parser, /api/v1 agent-key
+   auth, and the /api session gate so disabled and unauthenticated requests are
+   refused before any body parsing */
+mountAgentEnrollmentRoutes(app)
+
 app.use(express.json({ limit: '10mb' }))
 
 app.use(emptyBodyByDefault)
@@ -802,6 +808,8 @@ server.listen({ port: PORT, host: HOST }, () => {
     console.warn(
       `⟡ lean mode         off: DOOP_LEAN=${JSON.stringify(ignoredLean)} is not 1 or true, so it was ignored`,
     )
+  const enrollmentWarning = enrollmentConfigWarning()
+  if (enrollmentWarning !== null) console.warn(`⟡ agent enrollment  off: ${enrollmentWarning}`)
   /* frame HTML is loaded per canvas; a canvas nobody has used for
      CANVAS_IDLE_MS gives it back, unless a room, agent or stream is on it.
      Started here, once the room state it asks about exists. */

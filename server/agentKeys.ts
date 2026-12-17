@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, count, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { db } from './db/index.ts'
 import { agentKeys } from './db/schema.ts'
+import { env } from './env.ts'
 import { describeWorkspaceLimit, type LimitWorkspace, type WorkspaceLimit } from './workspaceLimit.ts'
-import { session as authSession } from './db/auth-schema.ts'
+import { session as authSession, user as authUser } from './db/auth-schema.ts'
 
 /**
  * Agent keys: account-scoped bearer credentials for the /mcp endpoint.
@@ -35,8 +36,8 @@ export function isAgentKeyScope(value: unknown): value is AgentKeyScope {
 /** A stored scope this build does not know gets the narrower one. */
 const asScope = (value: string): AgentKeyScope => (isAgentKeyScope(value) ? value : 'comment')
 
-/** Keys per account. A ceiling against unbounded growth, not a plan limit. */
-const MAX_KEYS = 25
+/** Maximum length of a stored agent key name. */
+export const MAX_AGENT_KEY_NAME_LENGTH = 60
 
 export interface AgentKeyInfo {
   id: string
@@ -70,38 +71,99 @@ export function isAgentKeySecret(bearer: string): boolean {
   return bearer.startsWith(PREFIX)
 }
 
-/** null = the account is at MAX_KEYS. The ceiling is enforced by the insert
- *  itself (guarded INSERT ... SELECT, the same shape as allowance.ts's
- *  guarded upsert): counting first and inserting after would let concurrent
- *  requests each see room and all take it. An empty `returning` is the
- *  database refusing, and the column order below must match the schema's. */
-export async function createAgentKey(
+type KeyTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/** Serialize all key creations for one account across both settings and enrollment,
+ *  so concurrent calls under Postgres READ COMMITTED cannot race past DOOP_MAX_AGENT_KEYS
+ *  or the enrollment duplicate-name check. */
+async function lockUserKeyMint(tx: KeyTransaction, userId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${userId}, 0))`)
+}
+
+async function insertAgentKey(
+  tx: KeyTransaction,
   userId: string,
   name: string,
-  scope: AgentKeyScope = 'full',
-  workspaceIds: string[] | null = null,
+  scope: AgentKeyScope,
+  workspaceIds: string[] | null,
+  maxKeys: number,
 ): Promise<(AgentKeyInfo & { secret: string }) | null> {
+  const [existing] = await tx.select({ total: count() }).from(agentKeys).where(eq(agentKeys.userId, userId))
+  if ((existing?.total ?? 0) >= maxKeys) return null
+
   const secret = PREFIX + nanoid(32)
   const info: AgentKeyInfo = {
     id: nanoid(8),
-    name: name.trim().slice(0, 60) || 'Agent key',
+    name,
     start: secret.slice(0, PREFIX.length + 4),
     scope,
     workspaces: describeWorkspaceLimit(workspaceIds, userId),
     createdAt: Date.now(),
     lastUsedAt: null,
   }
-  const inserted = await db
-    .insert(agentKeys)
-    .select(
-      sql`select ${info.id}::text, ${hash(secret)}::text, ${userId}::text, ${info.name}::text, ${info.start}::text,
-          ${info.scope}::text, ${info.createdAt}::bigint, null::bigint,
-          ${workspaceIds ? JSON.stringify(workspaceIds) : null}::jsonb
-          where (select count(*) from ${agentKeys} where ${agentKeys.userId} = ${userId}) < ${MAX_KEYS}`,
-    )
-    .returning({ id: agentKeys.id })
-  if (!inserted.length) return null
+  await tx.insert(agentKeys).values({
+    id: info.id,
+    secretHash: hash(secret),
+    userId,
+    name: info.name,
+    start: info.start,
+    scope: info.scope,
+    createdAt: info.createdAt,
+    lastUsedAt: null,
+    workspaceIds,
+  })
   return { ...info, secret }
+}
+
+/** null = the account is at DOOP_MAX_AGENT_KEYS. Acquires a per-user advisory
+ *  transaction lock before counting and inserting so concurrent requests cannot
+ *  race past the ceiling on either Postgres or embedded PGlite. */
+export async function createAgentKey(
+  userId: string,
+  name: string,
+  scope: AgentKeyScope = 'full',
+  workspaceIds: string[] | null = null,
+): Promise<(AgentKeyInfo & { secret: string }) | null> {
+  const displayName = name.trim().slice(0, MAX_AGENT_KEY_NAME_LENGTH) || 'Agent key'
+  return db.transaction(async (tx) => {
+    await lockUserKeyMint(tx, userId)
+    return insertAgentKey(tx, userId, displayName, scope, workspaceIds, env.DOOP_MAX_AGENT_KEYS)
+  })
+}
+
+type CreateUniqueAgentKeyResult =
+  | { ok: true; key: AgentKeyInfo & { secret: string } }
+  | { ok: false; reason: 'owner_not_found' | 'owner_banned' | 'duplicate_name' | 'limit_reached' }
+
+/** Atomic enrollment mint: takes the shared per-user advisory lock and a non-key
+ *  row lock on the owner so concurrent enrollment or settings calls cannot race
+ *  past the ban check, case-insensitive duplicate-name check, or per-account cap. */
+export async function createUniqueAgentKey(
+  userId: string,
+  name: string,
+  scope: AgentKeyScope = 'full',
+  workspaceIds: string[] | null = null,
+): Promise<CreateUniqueAgentKeyResult> {
+  const trimmedName = name.trim()
+  return db.transaction(async (tx) => {
+    await lockUserKeyMint(tx, userId)
+    const [owner] = await tx
+      .select({ id: authUser.id, banned: authUser.banned })
+      .from(authUser)
+      .where(eq(authUser.id, userId))
+      .for('no key update')
+    if (!owner) return { ok: false, reason: 'owner_not_found' }
+    if (owner.banned) return { ok: false, reason: 'owner_banned' }
+    const [duplicate] = await tx
+      .select({ id: agentKeys.id })
+      .from(agentKeys)
+      .where(and(eq(agentKeys.userId, userId), eq(sql`lower(${agentKeys.name})`, sql`lower(${trimmedName})`)))
+      .limit(1)
+    if (duplicate) return { ok: false, reason: 'duplicate_name' }
+    const created = await insertAgentKey(tx, userId, trimmedName, scope, workspaceIds, env.DOOP_MAX_AGENT_KEYS)
+    if (!created) return { ok: false, reason: 'limit_reached' }
+    return { ok: true, key: created }
+  })
 }
 
 export async function listAgentKeys(userId: string): Promise<AgentKeyInfo[]> {

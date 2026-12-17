@@ -114,6 +114,23 @@ describe('server/env.ts', () => {
     expect(() => (env as unknown as Record<string, unknown>).MCP_UPLOAD_PER_MIN).toThrow(/MCP_UPLOAD_PER_MIN/)
   })
 
+  it('parses DOOP_MAX_AGENT_KEYS within 1..1000 and defaults to 25', () => {
+    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
+    expect(env.DOOP_MAX_AGENT_KEYS).toBe(25)
+    stubEnv('DOOP_MAX_AGENT_KEYS', '1')
+    expect(env.DOOP_MAX_AGENT_KEYS).toBe(1)
+    stubEnv('DOOP_MAX_AGENT_KEYS', '100')
+    expect(env.DOOP_MAX_AGENT_KEYS).toBe(100)
+    stubEnv('DOOP_MAX_AGENT_KEYS', '1000')
+    expect(env.DOOP_MAX_AGENT_KEYS).toBe(1000)
+    for (const bad of ['0', '-5', '1001', '25.5', 'many']) {
+      expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', bad)).toThrow(
+        /DOOP_MAX_AGENT_KEYS: Invalid integer \(expected 1\.\.1000\)/,
+      )
+      stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
+    }
+  })
+
   it('documents every declared variable in .env.example', () => {
     const example = ['../.env.example'].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n')
     const documented = new Set([...example.matchAll(/^#?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]))
