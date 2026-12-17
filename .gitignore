@@ -13,9 +13,10 @@ desktop/src-tauri-chromium/gen
 .env*
 !.env.example
 
-# .claude/ is committed (skills, slash commands, settings.json define the
-# agent contract for this repo). Only the per-contributor and per-session
-# files are ignored.
+# .agents/ and .claude/ are committed (rules, skills, and launch.json define
+# the agent contract for this repo). Only per-contributor and per-session files
+# are ignored.
+.agents/plugins.json
 .claude/settings.local.json
 .claude/.current-tool
 .claude/agent-memory-local/

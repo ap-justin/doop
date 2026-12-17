@@ -24,6 +24,7 @@
     "ios/BlitzKit/rust/target/",
     "ios/BlitzKit/lib/",
     "storybook-static/",
+    ".agents/",
     ".claude/",
     "android/.gradle/",
     "android/.kotlin/",
