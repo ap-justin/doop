@@ -151,11 +151,11 @@ const schema = {
   AUTH_TRUSTED_PROXIES: list({ default: [] }),
   SIGNUP_EMAIL_DOMAINS: list({ default: [] }),
   ADMIN_EMAILS: list({ default: [] }),
-  /* Maximum active agent keys per account (server/agentKeys.ts). */
+  /* maximum active agent keys per account (server/agentKeys.ts) */
   DOOP_MAX_AGENT_KEYS: int(1, 1000)({ default: 25 }),
-  /* Opt-in server-side agent key enrollment (POST /api/v1/enrollment/keys).
-     Both variables must be set and the secret must be at least 32 characters
-     and not start with `dpk_`; otherwise the endpoint answers 404. */
+  /* opt-in server-side agent key enrollment (POST /api/v1/enrollment/keys): both
+     variables must be set, and the secret must be at least 32 characters and not
+     start with `dpk_`; otherwise the endpoint answers 404 */
   DOOP_ENROLLMENT_SECRET: str({ default: undefined }),
   DOOP_ENROLLMENT_OWNER_EMAIL: str({ default: undefined }),
   REQUIRE_EMAIL_VERIFICATION: bool({ default: true }),

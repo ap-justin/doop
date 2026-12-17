@@ -110,7 +110,7 @@ export function createAgentEnrollmentRouter(options: EnrollmentRouterOptions = {
       if (!limiter.take(bucket)) {
         const retryAfterSeconds = Math.max(1, Math.ceil(limiter.retryAfter(bucket) / 1000))
         res.set('Retry-After', String(retryAfterSeconds))
-        return fail(res, 429, 'rate_limited', 'too many enrollment requests — try again later')
+        return fail(res, 429, 'rate_limited', 'too many enrollment requests; try again later')
       }
 
       const bearer = extractBearer(req.headers.authorization)
@@ -182,7 +182,7 @@ export function createAgentEnrollmentRouter(options: EnrollmentRouterOptions = {
         if (created.reason === 'duplicate_name') {
           return fail(res, 409, 'duplicate_name', 'an agent key with that name already exists')
         }
-        return fail(res, 409, 'limit_reached', 'agent key limit reached — revoke one you no longer use')
+        return fail(res, 409, 'limit_reached', 'agent key limit reached; revoke one you no longer use')
       }
 
       const { id, name: keyName, start, scope: keyScope, workspaces, createdAt, secret } = created.key
