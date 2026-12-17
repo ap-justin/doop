@@ -198,6 +198,7 @@ const ROUTES = [
   '/api/tasks/:id',
   '/api/tasks/:id/feedback',
   '/api/v1/canvases/:id/frames',
+  '/api/v1/enrollment/keys',
   '/api/v1/frames/:id/html',
   '/api/webhooks',
   '/api/webhooks/:id',
