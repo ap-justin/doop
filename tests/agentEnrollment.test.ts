@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net'
 import express from 'express'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createAgentEnrollmentRouter, enrollmentConfig, enrollmentConfigWarning } from '../server/agentEnrollment.ts'
-import { emptyBodyByDefault } from '../server/http.ts'
 import { rateLimiter } from '../server/rateLimit.ts'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
 
@@ -19,35 +18,46 @@ describe('enrollmentConfig', () => {
     expect(enrollmentConfigWarning()).toBeNull()
   })
 
-  it('rejects partial, short, dpk_-prefixed, or invalid-email configs without echoing the secret', () => {
+  it('rejects partial, short, dpk_-prefixed, or malformed-email configs without echoing the secret', () => {
     stubEnv('DOOP_ENROLLMENT_SECRET', VALID_SECRET)
     stubEnv('DOOP_ENROLLMENT_OWNER_EMAIL', undefined)
     expect(enrollmentConfig()).toBeNull()
     expect(enrollmentConfigWarning()).toContain('DOOP_ENROLLMENT_OWNER_EMAIL')
     expect(enrollmentConfigWarning()).not.toContain(VALID_SECRET)
 
+    stubEnv('DOOP_ENROLLMENT_SECRET', undefined)
+    stubEnv('DOOP_ENROLLMENT_OWNER_EMAIL', 'owner@example.com')
+    expect(enrollmentConfig()).toBeNull()
+    expect(enrollmentConfigWarning()).toContain('DOOP_ENROLLMENT_SECRET')
+
     const shortSecret = 'short-secret-value-under-32-chr'
-    stubEnv('DOOP_ENROLLMENT_SECRET', shortSecret)
+    stubEnv('DOOP_ENROLLMENT_SECRET', `  ${shortSecret}  `)
     stubEnv('DOOP_ENROLLMENT_OWNER_EMAIL', 'owner@example.com')
     expect(enrollmentConfig()).toBeNull()
     expect(enrollmentConfigWarning()).not.toContain(shortSecret)
 
     const keyLikeSecret = 'dpk_0123456789abcdef0123456789abcdef012345'
     stubEnv('DOOP_ENROLLMENT_SECRET', keyLikeSecret)
+    stubEnv('DOOP_ENROLLMENT_OWNER_EMAIL', 'owner@example.com')
     expect(enrollmentConfig()).toBeNull()
     expect(enrollmentConfigWarning()).not.toContain(keyLikeSecret)
 
-    stubEnv('DOOP_ENROLLMENT_SECRET', VALID_SECRET)
-    stubEnv('DOOP_ENROLLMENT_OWNER_EMAIL', 'not-an-email')
-    expect(enrollmentConfig()).toBeNull()
-    expect(enrollmentConfigWarning()).not.toBeNull()
+    for (const badEmail of ['not-an-email', '@', 'owner@', '@example.com', 'a@b@c', 'a b@example.com']) {
+      stubEnv('DOOP_ENROLLMENT_SECRET', VALID_SECRET)
+      stubEnv('DOOP_ENROLLMENT_OWNER_EMAIL', badEmail)
+      expect(enrollmentConfig()).toBeNull()
+      const warning = enrollmentConfigWarning()
+      expect(warning).toContain('DOOP_ENROLLMENT_OWNER_EMAIL')
+      expect(warning).not.toContain(VALID_SECRET)
+    }
   })
 
-  it('normalizes valid secret and owner email', () => {
-    stubEnv('DOOP_ENROLLMENT_SECRET', `  ${VALID_SECRET}  `)
+  it('normalizes valid secret (including exact 32-char boundary) and owner email', () => {
+    const exact32 = 'a'.repeat(32)
+    stubEnv('DOOP_ENROLLMENT_SECRET', `  ${exact32}  `)
     stubEnv('DOOP_ENROLLMENT_OWNER_EMAIL', '  Owner@Example.COM  ')
     expect(enrollmentConfig()).toEqual({
-      secret: VALID_SECRET,
+      secret: exact32,
       ownerEmail: 'owner@example.com',
     })
     expect(enrollmentConfigWarning()).toBeNull()
@@ -55,18 +65,17 @@ describe('enrollmentConfig', () => {
 })
 
 describe('enrollment rate limiting', () => {
-  it('throttles bursts with 429, Retry-After and Cache-Control: no-store', async () => {
+  it('throttles per-IP bursts, isolates distinct IPs, and falls back to a global bucket when IP is null', async () => {
     stubEnv('DOOP_ENROLLMENT_SECRET', VALID_SECRET)
     stubEnv('DOOP_ENROLLMENT_OWNER_EMAIL', 'owner@example.com')
 
+    let currentIp: string | null = '203.0.113.10'
     const app = express()
-    app.use(express.json())
-    app.use(emptyBodyByDefault)
     app.use(
       '/api/v1/enrollment',
       createAgentEnrollmentRouter({
         limiter: rateLimiter({ limit: 2, windowMs: 60_000 }),
-        getClientIp: () => '203.0.113.10',
+        getClientIp: () => currentIp,
       }),
     )
 
@@ -75,19 +84,37 @@ describe('enrollment rate limiting', () => {
     try {
       const { port } = server.address() as AddressInfo
       const url = `http://127.0.0.1:${port}/api/v1/enrollment/keys`
-      const postBadSecret = () =>
+      const post = (secret: string, body: unknown) =>
         fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer wrong' },
-          body: JSON.stringify({ name: 'bot-a' }),
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+          body: JSON.stringify(body),
         })
 
-      expect((await postBadSecret()).status).toBe(401)
-      expect((await postBadSecret()).status).toBe(401)
-      const throttled = await postBadSecret()
+      /* both 401 and 400 consume the IP bucket */
+      expect((await post('wrong', { name: 'bot-a' })).status).toBe(401)
+      expect((await post(VALID_SECRET, { name: '' })).status).toBe(400)
+      const throttled = await post(VALID_SECRET, { name: 'bot-a' })
       expect(throttled.status).toBe(429)
       expect(throttled.headers.get('cache-control')).toBe('no-store')
       expect(Number(throttled.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
+      expect((await throttled.json()) as { error: { code: string } }).toMatchObject({
+        error: { code: 'rate_limited' },
+      })
+
+      /* a distinct IP gets its own bucket */
+      currentIp = '203.0.113.11'
+      expect((await post('wrong', { name: 'bot-b' })).status).toBe(401)
+
+      /* null IP falls back to the shared global bucket instead of bypassing limits */
+      currentIp = null
+      expect((await post('wrong', { name: 'bot-c' })).status).toBe(401)
+      expect((await post('wrong', { name: 'bot-c' })).status).toBe(401)
+      const globalThrottled = await post('wrong', { name: 'bot-c' })
+      expect(globalThrottled.status).toBe(429)
+      expect((await globalThrottled.json()) as { error: { code: string } }).toMatchObject({
+        error: { code: 'rate_limited' },
+      })
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }

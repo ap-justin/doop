@@ -123,15 +123,10 @@ describe('server/env.ts', () => {
     expect(env.DOOP_MAX_AGENT_KEYS).toBe(100)
     stubEnv('DOOP_MAX_AGENT_KEYS', '1000')
     expect(env.DOOP_MAX_AGENT_KEYS).toBe(1000)
-    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', '0')).toThrow(/DOOP_MAX_AGENT_KEYS/)
-    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
-    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', '-5')).toThrow(/DOOP_MAX_AGENT_KEYS/)
-    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
-    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', '1001')).toThrow(/DOOP_MAX_AGENT_KEYS/)
-    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
-    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', '25.5')).toThrow(/DOOP_MAX_AGENT_KEYS/)
-    stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
-    expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', 'many')).toThrow(/DOOP_MAX_AGENT_KEYS/)
+    for (const bad of ['0', '-5', '1001', '25.5', 'many']) {
+      expect(() => stubEnv('DOOP_MAX_AGENT_KEYS', bad)).toThrow(/DOOP_MAX_AGENT_KEYS: Invalid integer \(expected 1\.\.1000\)/)
+      stubEnv('DOOP_MAX_AGENT_KEYS', undefined)
+    }
   })
 
   it('documents every declared variable in .env.example', () => {

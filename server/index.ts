@@ -504,6 +504,11 @@ for (const extension of activeExtensions(extensions)) {
   if (extension.webhookRouter) app.use(`/webhooks/${extension.id}`, extension.webhookRouter())
 }
 
+/* opt-in agent key enrollment: ahead of the global JSON parser, /api/v1 agent-key
+   auth, and the /api session gate so disabled and unauthenticated requests are
+   refused before any body parsing */
+mountAgentEnrollmentRoutes(app)
+
 app.use(express.json({ limit: '10mb' }))
 
 app.use(emptyBodyByDefault)
@@ -511,9 +516,6 @@ app.use(emptyBodyByDefault)
 mountEditorPublicRoutes(app)
 
 mountCliPublicRoutes(app)
-
-/* opt-in agent key enrollment: ahead of /api/v1 agent-key auth and /api session gate */
-mountAgentEnrollmentRoutes(app)
 
 /* agent keys, not browser sessions: ahead of the session gate on /api */
 mountAgentApi(app)
