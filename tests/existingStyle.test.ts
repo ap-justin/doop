@@ -19,7 +19,7 @@ vi.mock('../server/db/persist.ts', () => ({
   saveCanvasCopy: async () => {},
   saveFrameVersion: () => {},
 }))
-vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [] }))
+vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 
 const actions = await import('../server/actions.ts')
 const { store } = await import('../server/store.ts')
@@ -93,11 +93,11 @@ describe('the existing style of a canvas', () => {
 })
 
 describe('the guide on adding to an established canvas', () => {
-  it('turns established frames into tokens and keeps rewriting the pages for an asked-for clean-up', () => {
+  it('turns established frames into tokens and keeps replacing the copies for an asked-for clean-up', () => {
     expect(DESIGN_BRIEF).toContain("get_canvas's existingStyle lists the colors")
     expect(DESIGN_BRIEF).toContain('Leave the existing frames as they are unless asked')
     expect(COMPONENTS).toContain('make the block a component from one existing copy')
-    expect(COMPONENTS).toContain('do it\n  when the human asked for that clean-up')
+    expect(COMPONENTS).toContain('do it when the human\n  asked for that clean-up')
     expect(COMPONENTS).not.toContain('replace_matching')
   })
 })

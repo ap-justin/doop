@@ -118,7 +118,7 @@ interface CanvasInviteRef {
  *  deletion land in one transaction, so a failed write keeps the invite for a
  *  retry rather than spending it on nothing. */
 async function acceptCanvasInvite(invite: CanvasInviteRef, userId: string): Promise<void> {
-  const canvas = store.getCanvas(invite.canvasId)
+  const canvas = await store.open(invite.canvasId)
   if (!canvas) return
   await db.transaction(async (tx) => {
     if (canvas.ownerId !== userId)
@@ -159,8 +159,9 @@ async function resolve(token: string): Promise<ResolvedInvite | null> {
   const [row] = await db.select().from(t.canvasInvites).where(eq(t.canvasInvites.tokenHash, hash))
   const expired = !!row && row.expiresAt <= Date.now()
   if (row && expired) await dropExpiredCanvasInvites(eq(t.canvasInvites.id, row.id))
-  const canvas = row && store.getCanvas(row.canvasId)
-  if (!row || !canvas || expired) return null
+  if (!row || expired) return null
+  const canvas = await store.open(row.canvasId)
+  if (!canvas) return null
   return {
     kind: 'canvas',
     email: row.email,
@@ -220,7 +221,7 @@ interface SpentLink {
   userId: string
   landing: string
   spentAt: number
-  stillMember: () => boolean
+  stillMember: () => boolean | Promise<boolean>
 }
 const SPENT_MEMORY_MS = 60 * 60 * 1000
 const spent = new Map<string, SpentLink>()
@@ -229,7 +230,7 @@ function rememberSpent(hash: string, found: ResolvedInvite, userId: string): voi
   const stillMember =
     found.kind === 'workspace'
       ? () => isWorkspaceMember(found.workspaceInvite.workspaceId, userId)
-      : () => !!store.getCanvas(found.canvasInvite.canvasId)?.memberIds?.includes(userId)
+      : async () => !!(await store.open(found.canvasInvite.canvasId))?.memberIds?.includes(userId)
   const now = Date.now()
   spent.set(hash, { userId, landing: found.landing, spentAt: now, stillMember })
   if (spent.size > 5000) for (const [k, v] of spent) if (now - v.spentAt > SPENT_MEMORY_MS) spent.delete(k)
@@ -345,7 +346,7 @@ inviteLinksRouter.post('/:token/join', async (req, res) => {
   const found = await resolve(token)
   if (!found) {
     const prior = spent.get(hash)
-    if (prior?.userId === session.user.id && prior.stillMember()) return res.json({ landing: prior.landing })
+    if (prior?.userId === session.user.id && (await prior.stillMember())) return res.json({ landing: prior.landing })
     return refuse(res, 404, 'invalid')
   }
   if (found.email !== email) return refuse(res, 404, 'invalid')

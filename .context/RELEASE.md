@@ -24,8 +24,11 @@ per package, driven by conventional commits (`release-please-config.json`,
   cut the release; a merged PR left `pending` makes every later run abort with "untagged, merged
   release PRs outstanding". Pushing a `desktop-v*` tag by hand still builds a release, for one
   release-please did not prepare.
+- `ios/` updates `ios/version.txt`, the app and activity target versions, and `ios/CHANGELOG.md`.
+  Merging its release PR requests App Review and automatic public release after approval.
+  See [Shipping an update](../ios/README.md#shipping-an-update) for TestFlight and retries.
 
-Both packages are 0.x, so breaking changes bump the minor, not the major. With the default
+All three packages are 0.x, so breaking changes bump the minor, not the major. With the default
 `GITHUB_TOKEN` the release PR gets no CI run; a `RELEASE_PLEASE_TOKEN` PAT secret fixes that.
 
 ### Discord announcements
@@ -65,14 +68,15 @@ in `.github/actions/setup-desktop`:
   hand) -> `dmg-macos` builds a universal (Apple Silicon + Intel) DMG
   of the Chromium shell with `desktop/scripts/macos-universal.sh` (below), `nsis-windows` builds
   `doop_<version>_x64-setup.exe` with `bunx tauri build --bundles nsis`, `linux` builds the
-  x64 AppImage, .deb and .rpm on Ubuntu 22.04 (`ubuntu-22.04`, the oldest image, for a low glibc floor) with
-  `bunx tauri build --bundles deb,rpm,appimage`, and a final `release` job (`needs` all three)
-  attaches them to one GitHub Release - so a tag is never published with an installer missing.
-- The AppImage is repacked after the build by `desktop/scripts/appimage-drop-wayland.sh` (pinned
-  `appimagetool` and type2 runtime, both checksummed), which drops the bundled `libwayland-*`: copies from the 22.04 runner are older
-  than current distros' Mesa and make WebKitGTK abort with `EGL_BAD_PARAMETER`. Tauri passes
-  linuxdeploy no extra flags, so `--exclude-library` cannot do it. The script re-signs the
-  updater `.sig` when the key is set.
+  x64 AppImage, .deb and .rpm of the Chromium shell on Ubuntu 24.04 (`ubuntu-24.04`) with
+  `bun run build:chromium --bundles deb,rpm,appimage`. After `sign-linux` signs the Linux
+  packages, the final `release` job attaches all installers to one GitHub Release.
+- The Linux .deb and .rpm require GTK 4.14 or newer. This drops support for Ubuntu 22.04
+  and Debian 12. CEF uses X11, so Wayland sessions need XWayland. Both workflows run
+  `desktop/scripts/check-linux-packages.sh` to check the filenames and GTK dependencies.
+  Tauri CLI 3.0.0-alpha.7 pins the AppImage bundling script to a commit and supports the
+  CEF layout since Chromium 152. A separate runner signs the three finished packages so
+  the bundler never receives the updater key.
 - Self-update (`tauri-plugin-updater`, `desktop/src-tauri/src/updates.rs`): with the
   `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets set, every build also
   emits signed updater packages, and the `release` job writes `latest.json`, attaches it and copies
@@ -129,6 +133,11 @@ in `.github/actions/setup-desktop`:
   `server.rs`, `serverSettings.test.tsx`.
 - The shell tells the page its platform via `window.__DOOP_DESKTOP_PLATFORM__` (read in
   `src/lib/shell.ts`); only macOS gets the overlay title bar / traffic-light inset.
+- The canvas handles pinch through Ctrl+wheel. WebKitGTK intercepted the gesture and scaled
+  the entire app. Linux now uses Chromium. On Windows, wry ties WebView2 pinch handling
+  to `zoom_hotkeys_enabled(true)` in `main.rs`. This also enables browser zoom on pages that
+  leave Ctrl+wheel and Ctrl+plus/minus/0 unhandled. Check both platforms on a touchpad
+  before release, including a Wayland session on Linux.
 - Tab shortcuts (`TAB_SHORTCUTS` / `tabShortcutTarget` in `src/lib/desktop.ts`), shell only: ⌘1
   (Ctrl+1 elsewhere) opens Home and ⌘2…⌘9 the open canvas tabs in strip order, as in Figma's
   desktop app; ⌘, (Ctrl+,) opens Settings (`SETTINGS_SHORTCUT`, `shellShortcutTarget`); read
@@ -148,9 +157,11 @@ in `.github/actions/setup-desktop`:
   release needed. Tests: `desktopNewCanvasShortcut.test.ts`, `createCanvasBeside.test.ts`.
 - Desktop app version is tracked separately from the root `package.json` and bumped by
   release-please (see above); merging its release PR tags `desktop-vX.Y.Z` and builds it.
-- The macOS app is the Chromium (CEF) build in `desktop/src-tauri-chromium`; Windows and Linux
-  stay on the system-webview build in `desktop/src-tauri` (Tauri 2: WebView2, itself Chromium, on
-  Windows; WebKitGTK on Linux), which these notes call the WebKit build after its old macOS engine. It ships as `doop` / `design.doop.desktop` with the executable
+- The macOS and Linux apps are the Chromium (CEF) build in `desktop/src-tauri-chromium`; Windows
+  stays on the system-webview build in `desktop/src-tauri` (Tauri 2: WebView2, itself Chromium), which these
+  notes call the WebKit build after its old macOS and Linux engines. On Linux the profile is
+  `$XDG_DATA_HOME/design.doop.desktop/cef` (defaults under `~/.local/share`). Linux users
+  sign in again because the web storage migration only runs on macOS. The app ships as `doop` / `design.doop.desktop` with the executable
   `doop-desktop`, exactly as the WebKit app did, so the updater swaps the bundle in place and
   relaunches it by its old path. The Tauri 3 CLI bundles CEF for one architecture at a time
   (its universal target ships one architecture's framework), so `dmg-macos` runs
@@ -162,7 +173,7 @@ in `.github/actions/setup-desktop`:
   runtime, notarized, packed with `create-dmg`, and tarred and signed with `tauri signer` for the
   updater. The outputs keep the WebKit build's names (`doop_<version>_universal.dmg`,
   `doop.app.tar.gz`), so the release job and the download link are unchanged; the app is about
-  600 MB, Chromium for both architectures. The first Chromium launch brings the
+  600 MB, Chromium for both architectures. The first macOS Chromium launch brings the
   WebKit app's cookies and localStorage over (`src/webkit_migration.rs`), so the switch keeps
   people signed in. Each Chromium security release needs a CEF bump (`tauri-runtime-cef`) and a
   desktop release. Rolling back means publishing a WebKit macOS build with a higher version to
@@ -221,12 +232,10 @@ it, then push the tag `cli-v<version>`. The workflow checks the tag matches, pac
 publishes. A manual run packs and uploads the package as an artifact without publishing. npm refuses a version
 that is already published.
 
-Publishing uses npm trusted publishing: the package's settings on npmjs.com name this repository and
-`publish-cli.yml` as its trusted publisher, and no npm token is stored as a secret. npm's conditions
-(docs.npmjs.com/trusted-publishers): a GitHub-hosted runner, which is why this job does not run on the self-hosted
-ones; npm 11.5.1 or newer, which the workflow installs; and a `repository.url` in the manifest that is the
-repository of the publishing workflow (`repository.url` in `cli/package.json`: moving the workflow to another
-repository means changing it too). Published from a private repository, the package carries no provenance.
+The CLI uses npm trusted publishing. Configure `publish-cli.yml` in this repository as the package's
+trusted publisher on npmjs.com. The workflow runs on a GitHub-hosted runner with `id-token: write`
+and installs the latest npm before publishing. The `repository.url` in `cli/package.json` must match
+the publishing repository. No npm token is needed.
 
 Done by hand, once: the `doop-design` organisation on npmjs.com; the first publish, since a trusted publisher is
 set on a package that exists (`bun run pack:cli`, then `npm publish ./cli/dist --access public` signed in as an
@@ -254,10 +263,8 @@ metadata, logo, and license. It needs no build artifact or release download. The
 **Connect AI → Cursor → Add to Cursor** uses Cursor's MCP install link for the current Doop
 instance and is available independently of marketplace publication.
 
-After local Cursor smoke testing, sync the plugin commit to public `doop-design/doop` through the
-existing cherry-pick workflow. Confirm the root marketplace manifest and `cursor-plugin/` are
-present at the same paths. The OSS export script was removed; do not recreate a wipe-and-export
-step. This development repository is private and cannot serve as a public listing source. A maintainer submits the public repository
+After local Cursor smoke testing, confirm that `.cursor-plugin/marketplace.json` points to
+`cursor-plugin/` on the published branch. A maintainer submits `https://github.com/doop-design/doop`
 at `https://cursor.com/marketplace/publish`. Cursor must approve the plugin before it appears in
 the public marketplace. No workflow submits or publishes it automatically. Bump the version
 in `cursor-plugin/.cursor-plugin/plugin.json` for plugin updates; full setup and reviewer steps

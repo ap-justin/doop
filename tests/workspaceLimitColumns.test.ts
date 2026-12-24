@@ -114,17 +114,17 @@ describe('webhooks.workspace_ids', () => {
   })
 })
 
-describe('migration 0050 over a database that already holds rows', () => {
+describe('migration 0091 over a database that already holds rows', () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'doop-migrations-'))
   afterAll(() => rmSync(folder, { recursive: true, force: true }))
 
   it('leaves existing keys and webhooks without a limit', async () => {
-    /* the journal up to the migration before 0050, then the full one */
+    /* the journal up to the migration before 0091, then the full one */
     cpSync('server/db/migrations', folder, { recursive: true })
     const journalPath = path.join(folder, 'meta', '_journal.json')
     const full = readFileSync(journalPath, 'utf8')
     const journal = JSON.parse(full) as { entries: { tag: string }[] }
-    const before = { ...journal, entries: journal.entries.filter((e) => e.tag < '0050') }
+    const before = { ...journal, entries: journal.entries.filter((e) => e.tag < '0091') }
     writeFileSync(journalPath, JSON.stringify(before))
     const old = drizzle(new PGlite(), { schema })
     await migrate(old, { migrationsFolder: folder })

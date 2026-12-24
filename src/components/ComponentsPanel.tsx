@@ -1,14 +1,16 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { activeComponents, type WireComponentDef } from '../../shared/components'
-import { api, type ComponentLibrary } from '../lib/api'
+import { api, noticeFailure } from '../lib/api'
+import { trackComponentInteraction } from '../lib/componentEvents'
 import { COMPONENT_DRAG_TYPE, goToMain, placeComponent, removeComponent, renameComponent } from '../lib/components'
 import { useT } from '../lib/i18n'
-import { useCanvasLibrary } from '../lib/library'
+import { useLean } from '../lib/lean'
+import type { useCanvasLibrary } from '../lib/library'
 import { useLibraryResume } from '../lib/libraryResume'
 import { cn } from '@/lib/utils'
 import { canEditOpenCanvas, useStore } from '../lib/store'
-import { ImportCanvasList, ImportComponentsModal } from './ComponentImport'
-import { ComponentThumb, useTokenStamp } from './ComponentThumb'
+import { ImportBrowser } from './ComponentImport'
+import { ComponentThumb, usePreviewStamp } from './ComponentThumb'
 import { LibraryNotices, LibrarySection, LibraryUpgradeFlow, PublishLibraryDialog } from './LibrarySection'
 import { ConfirmDialog } from './ui/alert-dialog'
 import { Button } from './ui/button'
@@ -26,7 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu'
-import { BookOpenIcon, ComponentIcon, MoreHorizontalIcon } from './ui/icons'
+import { BookOpenIcon, ComponentIcon, MoreHorizontalIcon, WebIcon } from './ui/icons'
 import { IconButton } from './ui/icon-button'
 import { Input } from './ui/input'
 import { PanelSearch } from './ui/panel'
@@ -73,14 +75,14 @@ interface CardAction {
 
 /** The library rail: what this canvas has, what it could turn into components,
  *  and what other canvases offer. */
-export function ComponentsPanel() {
+export function ComponentsPanel({ shared }: { shared: ReturnType<typeof useCanvasLibrary> }) {
   const t = useT()
   const canvasId = useStore((s) => s.canvas?.id)
   const components = useStore((s) => s.canvas?.components)
   const canvasName = useStore((s) => s.canvas?.name)
   const canEdit = useStore(canEditOpenCanvas)
-  const tokenStamp = useTokenStamp()
-  const shared = useCanvasLibrary(canvasId ?? '', canEdit)
+  const lean = useLean()
+  const previewStamp = usePreviewStamp()
   /* the publish dialog (`only` = opened from that component's menu) and the way to a library */
   const [publishing, setPublishing] = useState<{ only?: string } | null>(null)
   const [wall, setWall] = useState<{ workspaceId?: string; reason: string; only?: string } | null>(null)
@@ -94,9 +96,7 @@ export function ComponentsPanel() {
   })
   const [query, setQuery] = useState('')
   /* importing: the panel lists the other canvases, and one picked opens its components */
-  const [browsing, setBrowsing] = useState(false)
-  const [libraries, setLibraries] = useState<ComponentLibrary[] | null>(null)
-  const [picking, setPicking] = useState<ComponentLibrary | null>(null)
+  const [browsing, setBrowsing] = useState<'canvases' | 'community' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<WireComponentDef | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   /* Rename was picked from a card's menu, and its field waits for the menu to close */
@@ -140,6 +140,7 @@ export function ComponentsPanel() {
   const run = (def: WireComponentDef, action: CardAction['id']) => {
     switch (action) {
       case 'insert':
+        trackComponentInteraction('insert_instance')
         return void placeComponent(def)
       case 'rename':
         /* the field opens once the menu has closed (`closeAutoFocus` below) */
@@ -150,6 +151,7 @@ export function ComponentsPanel() {
       case 'publish':
         return share(def)
       case 'pull':
+        trackComponentInteraction('pull_update')
         api
           .syncComponent(canvasId, def.id)
           .then(({ updated }) =>
@@ -157,7 +159,7 @@ export function ComponentsPanel() {
               .getState()
               .pushNotice(updated ? t('components.pulled', { name: def.name }) : t('components.upToDate')),
           )
-          .catch(console.error)
+          .catch(noticeFailure(t('components.pullFailed')))
         return
       case 'delete':
         return setConfirmDelete(def)
@@ -171,34 +173,14 @@ export function ComponentsPanel() {
     event.preventDefault()
     setRenaming(def.id)
   }
-  const browse = () => {
-    setBrowsing(true)
-    setLibraries(null)
-    api
-      .componentLibraries(canvasId)
-      .then((all) => setLibraries(all.filter((library) => !library.library)))
-      .catch((error: unknown) => {
-        console.error(error)
-        setLibraries([])
-      })
-  }
-
   if (browsing)
     return (
-      <>
-        <ImportCanvasList sources={libraries} onBack={() => setBrowsing(false)} onPick={setPicking} />
-        {picking && (
-          <ImportComponentsModal
-            canvasId={canvasId}
-            source={picking}
-            onBack={() => setPicking(null)}
-            onDone={() => {
-              setPicking(null)
-              setBrowsing(false)
-            }}
-          />
-        )}
-      </>
+      <ImportBrowser
+        key={canvasId}
+        canvasId={canvasId}
+        community={browsing === 'community'}
+        onBack={() => setBrowsing(null)}
+      />
     )
 
   return (
@@ -209,10 +191,16 @@ export function ComponentsPanel() {
       >
         <LibraryNotices canvasId={canvasId} canEdit={canEdit} status={status} onPublish={() => share()} />
         {canEdit && (
-          <div className="flex flex-col border-b border-line-soft pb-2.5">
-            <Button size="sm" onClick={browse}>
+          <div className="flex flex-col gap-1.5 border-b border-line-soft pb-2.5">
+            <Button size="sm" onClick={() => setBrowsing('canvases')}>
               {t('components.importFromCanvas')}
             </Button>
+            {!lean && (
+              <Button size="sm" onClick={() => setBrowsing('community')}>
+                <WebIcon size="rail" aria-hidden />
+                {t('components.browseCommunity')}
+              </Button>
+            )}
           </div>
         )}
         {shown.length === 0 && (
@@ -241,7 +229,7 @@ export function ComponentsPanel() {
                   >
                     <ComponentThumb
                       title={t('components.previewTitle', { name: def.name })}
-                      sheetKey={`${def.id}:${def.rev}:${tokenStamp}`}
+                      sheetKey={`${canvasId}:${def.id}:${def.rev}:${previewStamp}`}
                       load={() => api.componentPreview(canvasId, def.id)}
                     />
                     <span className="flex min-w-0 items-center gap-1.5 text-body text-ink">

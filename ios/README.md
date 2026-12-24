@@ -7,11 +7,13 @@ HTML/CSS engine (Stylo + Taffy + Parley), compiled into the app as a static libr
 
 ## Architecture
 
-- **SwiftUI**: email/password sign-in and registration, Google / Microsoft / SSO and native
+- **SwiftUI**: email/password sign-in and registration, Google / Microsoft / GitHub / SSO and native
   Sign in with Apple (whichever the server advertises on `/api/oidc-config`), canvas library, search,
   workspace filtering, canvas creation/rename/duplicate/delete, navigation,
-  account/server settings, frame list and properties, HTML editing, frame and
-  element comments, agent tasks, sharing, and PNG/HTML export.
+  account/server settings, frame list and properties, frame and element comments,
+  agent tasks, sharing, and PNG/HTML export. Frame properties shows read-only HTML
+  that you can scroll, select and copy. Save sends only changes to the name,
+  width and height.
 - **Swift networking**: `DoopClient` talks to the existing REST API using session
   cookies. `CanvasModel` owns the canvas state and its authenticated WebSocket room,
   including reconnection, frame updates, agent tasks, comments and presence.
@@ -197,7 +199,7 @@ HTTPS self-hosted origin. Native session cookies persist; the client can also im
 an existing WKWebView login for the selected host. Passwords are never saved by the app.
 Cookies follow normal domain/path scoping, not port isolation.
 
-Google, Microsoft and SSO sign-in reuse the desktop app's browser handoff
+Google, Microsoft, GitHub and SSO sign-in reuse the desktop app's browser handoff
 (`src/lib/desktopAuth.ts`): the app opens `/desktop/signin` in an
 `ASWebAuthenticationSession`, the provider round trip runs there, and the handoff page
 returns a one-time token over `doop://auth`, which the app redeems for its session cookie
@@ -297,10 +299,10 @@ fallback and inline SVG `<pattern>` fills.
 
 ## Run
 
-1. Open `ios/Doop.xcodeproj` in Xcode.
+1. Open `ios/Doop.xcodeproj` in Xcode 27.1 or newer for full iPhone Duo support.
 2. Select **Doop** and an iPhone or iPad simulator, then Run. The first build compiles
    the Rust library (a few minutes); later builds are incremental.
-3. Sign in with your Doop email and password, or choose another server in Settings.
+3. Sign in with your Doop email and password or a provider offered by the server. You can switch servers in Settings.
 4. For a physical device, set your development team and registered bundle identifier
    under Signing & Capabilities.
 
@@ -311,6 +313,11 @@ xcrun simctl launch booted design.doop.ios -serverOrigin https://localhost:18443
 ```
 
 ## Validation
+
+The [iPhone Duo layout](https://developer.apple.com/iphone-duo/prepare/) depends on the SDK
+linked into the app. SDK 26.x centers the app in a phone-sized window. SDK 27.0 leaves
+space for the status bar. CI checks the simulator app and the release archive for SDK
+27.1 or newer so the canvas can extend behind the side rail. The deployment target stays at iOS 16.2.
 
 ```sh
 swift run --package-path ios DoopCoreChecks
@@ -369,8 +376,6 @@ exists only on the local dev database.
 
 ## Remaining work
 
-- Native SSO needs a browser authentication session plus a secure server callback /
-  single-use session exchange. Email/password is the implemented sign-in path.
 - Model-account setup currently opens Doop's account settings in the system browser.
 - Comment threads can be replied to natively; resolving still happens on the web.
 - Frames that depend on scripts render as static HTML. A per-frame WebKit fallback
@@ -399,13 +404,26 @@ What the project carries for review, and what still happens outside the repo:
 - Settings links to `/privacy` and `/terms` on the configured server (the
   server proxies both from the marketing site) and to support@doop.design as
   the channel for support requests and for reporting a canvas.
-- `.github/workflows/ios-release.yml` archives a Release build with Xcode-managed
-  signing and uploads it to App Store Connect on an `ios-v*` tag (secrets listed
-  in the workflow). `ios/ExportOptions.plist` holds the export settings.
 
-Still manual: the App Store Connect record, screenshots, the review demo account
-on the public server, and a run on physical iPhone and iPad hardware before the
-first TestFlight build goes out.
+### Shipping an update
+
+Release Please opens an iOS PR for changes under `ios/`. Review its version and the
+customer-facing entries in `ios/CHANGELOG.md` before merging. Features, fixes, performance
+changes and reverts become the English (U.S.) What’s New text. Test the update on iPhone
+and iPad and check the reviewer account, screenshots and privacy information in App Store
+Connect. Resolve agreements and compliance questions there.
+
+Merging the release PR tags its commit `ios-vX.Y.Z` and dispatches iOS Release with
+`submit=true`. This requests **automatic public release after Apple approves**. The workflow
+checks the tag against the manifest, `ios/version.txt` and Xcode targets. The upload keeps
+the workflow run number as its build number. The review job waits up to 55 minutes for
+that exact build and uses the App Manager key in the `ios-release` environment.
+
+For TestFlight alone, dispatch iOS Release on main with Submit unchecked. A manually
+pushed version tag also only uploads. If Apple needs more time, re-run just the failed
+review job to reuse the uploaded build. Check App Store Connect before retrying a
+rejected version, an incomplete draft, or a version with additional languages. The job
+stops if the selected build changes or a draft includes other items.
 
 ## Brand typography
 
@@ -423,7 +441,7 @@ The library and canvas use floating capsule controls with native Liquid Glass on
 iOS 26+, material on older systems, and an opaque accessible fallback when Reduce
 Transparency is enabled. The canvas renders underneath the controls; Fit reserves
 space for the top-right vertical tool rail and bottom prompt. Undo at the top of
-that rail reverses this session's saved frame additions, property/HTML edits,
+that rail reverses this session's saved frame additions, property and element edits,
 moves and deletions through the normal API. Failed edits do not enter history,
 and a failed undo remains available to retry. Inspection is always active.
 Canvas layers are clipped at the native view boundary, below the header, even

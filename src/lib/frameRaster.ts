@@ -53,6 +53,19 @@ export async function rasterizeFrame(frame: Frame, opts: RasterOptions): Promise
   return drawSvg(svg, { width: frame.width, height: frame.height, ...opts })
 }
 
+/** A small backing layer for the live document during a deep zoom out. Never
+ * open a page, fall back to saved HTML or ask the server for a screenshot. */
+export async function zoomPreview(frameId: string, width: number, height: number, signal: AbortSignal) {
+  const snapshot = await snapshotFrame(frameId)
+  if (!snapshot?.html || signal.aborted) return null
+  const svg = await inlineDocument(snapshot.html, { width, height, signal, preview: true })
+  signal.throwIfAborted()
+  // The preview only needs to cover the overview. Bound its longest edge
+  // even on a very tall document.
+  const scale = Math.min(1, 768 / Math.max(width, height))
+  return paintSvg(svg, { width, height, scale, signal })
+}
+
 /** The HTML of a frame that is not on screen: read with its page first when
  *  this browser has not loaded that page, so it never draws a blank or old copy. */
 async function savedHtml(frame: Frame): Promise<string> {
@@ -114,6 +127,8 @@ export async function cropRaster(
 }
 
 interface InlineOptions {
+  /** Automatic previews can only fetch public Doop assets. */
+  preview?: boolean
   width: number
   height: number
   signal: AbortSignal
@@ -268,7 +283,7 @@ export async function inlineDocument(html: string, opts: InlineOptions): Promise
   const base = new URL(doc.querySelector('base[href]')?.getAttribute('href') ?? '', document.baseURI).href
   const viewport = opts.standalone ? new FrameViewport(opts) : null
   try {
-    return await inlineInto(doc, base, new ResourceCache(opts.signal, viewport), viewport, opts)
+    return await inlineInto(doc, base, new ResourceCache(opts.signal, viewport, opts.preview), viewport, opts)
   } finally {
     viewport?.dispose()
   }
@@ -421,8 +436,10 @@ class ResourceCache {
   readonly signal: AbortSignal
   /** settles each imported stylesheet as `inlineDocument` does the page's */
   private readonly viewport: FrameViewport | null
+  private readonly preview: boolean
 
-  constructor(signal: AbortSignal, viewport: FrameViewport | null = null) {
+  constructor(signal: AbortSignal, viewport: FrameViewport | null, preview = false) {
+    this.preview = preview
     this.signal = signal
     this.viewport = viewport
   }
@@ -430,7 +447,20 @@ class ResourceCache {
   private blob(url: string): Promise<Blob> {
     let pending = this.pending.get(url)
     if (!pending) {
-      const local = localAssetCopy(url, location.origin)
+      // A design can name arbitrary URLs. Zooming must not issue authenticated
+      // requests or contact third-party hosts on behalf of a sandboxed iframe.
+      if (this.preview) {
+        const asset = new URL(url)
+        if (
+          asset.origin !== location.origin ||
+          asset.search ||
+          asset.username ||
+          asset.password ||
+          !/^\/a\/[\w-]+\.\w+$/.test(asset.pathname)
+        )
+          return Promise.resolve(new Blob())
+      }
+      const local = this.preview ? null : localAssetCopy(url, location.origin)
       pending = local ? this.load(local).catch(() => this.load(url)) : this.load(url)
       this.pending.set(url, pending)
     }
@@ -438,7 +468,10 @@ class ResourceCache {
   }
 
   private async load(url: string): Promise<Blob> {
-    const res = await fetch(url, { signal: this.signal, credentials: 'same-origin' })
+    const res = await fetch(url, {
+      signal: this.signal,
+      ...(this.preview ? { credentials: 'omit', cache: 'force-cache' } : { credentials: 'same-origin' }),
+    })
     if (!res.ok) throw new Error(`${res.status} fetching ${url}`)
     return res.blob()
   }
@@ -506,6 +539,10 @@ interface DrawOptions extends RasterOptions {
  *  renderer paints a frame with no background, and a JPEG has no alpha to
  *  keep. */
 async function drawSvg(svg: string, opts: DrawOptions): Promise<Blob> {
+  return encode(await paintSvg(svg, opts), opts)
+}
+
+async function paintSvg(svg: string, opts: Omit<DrawOptions, 'type'>): Promise<HTMLCanvasElement> {
   /* a data: URL, not a blob: one — Chromium taints the canvas for a
      foreignObject SVG drawn from a blob URL, and the export needs toBlob */
   const image = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, opts.signal)
@@ -525,7 +562,7 @@ async function drawSvg(svg: string, opts: DrawOptions): Promise<Blob> {
     Math.round(opts.width * opts.scale),
     Math.round(opts.height * opts.scale),
   )
-  return encode(canvas, opts)
+  return canvas
 }
 
 function loadImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement> {

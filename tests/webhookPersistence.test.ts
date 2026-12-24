@@ -33,7 +33,11 @@ vi.mock('../server/access.ts', () => ({
   },
 }))
 vi.mock('../server/store.ts', () => ({
-  store: { getCanvas: (id: string) => CANVASES.find((c) => c.id === id) },
+  store: {
+    getCanvas: (id: string) => CANVASES.find((c) => c.id === id),
+    canvasIfLoaded: (id: string) => CANVASES.find((c) => c.id === id),
+    open: async (id: string) => CANVASES.find((c) => c.id === id),
+  },
 }))
 vi.mock('../server/workspaces.ts', () => ({
   getWorkspace: (id: string) => ({ id, name: id === 'ws-a' ? 'Alpha' : 'Beta' }),
@@ -106,7 +110,7 @@ describe('webhook workspace limit persistence', () => {
   it('keeps a limit across a restart, so the hook still hears only its workspaces', async () => {
     const { info } = await register(['ws-a'])
     await restart()
-    expect(webhooks.listWebhooks('alice').find((h) => h.id === info.id)?.workspaces).toEqual([
+    expect((await webhooks.listWebhooks('alice')).find((h) => h.id === info.id)?.workspaces).toEqual([
       { id: 'ws-a', name: 'Alpha' },
     ])
     expect(await delivered()).toEqual(['c-a'])

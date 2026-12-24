@@ -1,6 +1,16 @@
-import { isHollow, type ComponentDef } from './components.ts'
-import { referencedTokens, tokensCss, placeTokenBlock, tokensUsedBy, type DesignToken } from './designTokens.ts'
+import type { ComposedHtml } from './frameHtml.ts'
+import { findComponent, isHollow, type ComponentDef } from './components.ts'
+import {
+  TOKEN_BLOCK,
+  referencedTokens,
+  tokenDependencyNames,
+  tokensCss,
+  placeTokenBlock,
+  tokensUsedBy,
+  type DesignToken,
+} from './designTokens.ts'
 import { DOOP_ATTR } from './doopAttrs.ts'
+import { withoutBlocks } from './htmlBlocks.ts'
 import { headSlots } from './htmlSlots.ts'
 
 /**
@@ -24,7 +34,8 @@ import { headSlots } from './htmlSlots.ts'
 export const COMPOSES_HEADER = 'x-doop-composes-frames'
 
 /** What a component contributes to the frames using it. */
-export type SharedComponent = Pick<ComponentDef, 'id' | 'name' | 'template' | 'css' | 'head'>
+export type SharedComponent = Pick<ComponentDef, 'id' | 'name' | 'template' | 'css' | 'head'> &
+  Partial<Pick<ComponentDef, 'status' | 'createdAt'>>
 
 /** What a canvas supplies to every one of its frames. */
 export interface FrameResources {
@@ -39,11 +50,25 @@ export interface ComposeOptions {
 }
 
 /** A complete `<head>` or `<body>` tag: before one has arrived, the place a block
- *  would go can still be a half-written tag (`<!doctype html><ht`). */
+ *  would go in a document can still be a half-written tag (`<!doctype html><ht`). */
 const SETTLED_TOP = /<(?:head|body)\b[^>]*>/i
+const LEADING_COMMENTS = /^\s*(?:<!--[\s\S]*?-->\s*)*/
+const HTML_OPEN = /^<html(?:[\s>/]|$)/i
 
-function topSettled(html: string): boolean {
-  return SETTLED_TOP.test(html)
+/** Whether a stream so far is, or may still turn out to be, a whole document: it opens
+ *  (after any comments) with a doctype, an `<html>` tag, a comment not yet closed, or a
+ *  first tag too short to tell from `<html`. Anything else is a fragment, which
+ *  create_frame accepts and agents stream, and which never gets a head or body tag. */
+function mayBeDocument(html: string): boolean {
+  const top = html.replace(LEADING_COMMENTS, '')
+  if (!top || top.startsWith('<!') || HTML_OPEN.test(top)) return true
+  return top.length < '<html'.length && '<html'.startsWith(top.toLowerCase())
+}
+
+/** Whether blocks can be placed in a document still streaming in: a fragment takes them
+ *  at its start from its first chunk; a document once its head or body tag is complete. */
+export function topSettled(html: string): boolean {
+  return SETTLED_TOP.test(html) || !mayBeDocument(html)
 }
 
 /** Every component an instance in this document uses, nested ones included. */
@@ -65,7 +90,7 @@ export function componentClosure<T extends SharedComponent>(ids: Iterable<string
     if (!def) continue
     seen.set(id, def)
     for (const match of def.template.matchAll(/component="([^"]+)"/g)) {
-      const nested = defs.find((candidate) => candidate.id === match[1] || candidate.name === match[1])
+      const nested = findComponent(defs, match[1] ?? '')
       if (nested) stack.push(nested.id)
     }
   }
@@ -79,20 +104,19 @@ export function componentsUsedBy<T extends SharedComponent>(html: string, defs: 
   return componentClosure(usedComponentIds(html), defs)
 }
 
+const COMPONENT_CSS = new RegExp(`\\b${DOOP_ATTR.componentCss}="([^"]*)"`, 'i')
+const COMPONENT_HEAD = new RegExp(`\\s${DOOP_ATTR.componentHead}(?=[\\s=/>])`, 'i')
+
 /** Everything a component put in the head: its stylesheet, and the links and scripts it brought.
  *  The stylesheets of the components in `keep` stay. */
 export function stripComponentHead(html: string, keep: ReadonlySet<string> = new Set()): string {
   if (!html.includes(DOOP_ATTR.componentCss) && !html.includes(DOOP_ATTR.componentHead)) return html
-  return html
-    .replace(
-      new RegExp(`<style[^>]*\\b${DOOP_ATTR.componentCss}="([^"]*)"[^>]*>[\\s\\S]*?</style>\\n?`, 'gi'),
-      (block, id: string) => (keep.has(id) ? block : ''),
-    )
-    .replace(
-      new RegExp(`<script[^>]*\\s${DOOP_ATTR.componentHead}(?:="[^"]*")?[\\s>][^>]*>[\\s\\S]*?</script>\\n?`, 'gi'),
-      '',
-    )
-    .replace(new RegExp(`<link[^>]*\\s${DOOP_ATTR.componentHead}(?:="[^"]*")?[\\s>/][^>]*>\\n?`, 'gi'), '')
+  const styled = withoutBlocks(html, 'style', COMPONENT_CSS, {
+    line: true,
+    drop: ({ tag }) => !keep.has(COMPONENT_CSS.exec(tag)?.[1] ?? ''),
+  })
+  const scripted = withoutBlocks(styled, 'script', COMPONENT_HEAD, { line: true })
+  return withoutBlocks(scripted, 'link', COMPONENT_HEAD, { line: true })
 }
 
 /** A head tag with the mark that says a component brought it, so `frameHeadTags` and the next
@@ -127,8 +151,6 @@ export function insertIntoHead(html: string, block: string): string {
   return insert(start, `${block}\n`)
 }
 
-const TOKEN_BLOCKS = new RegExp(`<style\\b[^>]*\\b${DOOP_ATTR.tokens}\\b[^>]*>[\\s\\S]*?</style>`, 'gi')
-
 /** The hollow components this document has instances of: their stylesheets are the
  *  only copy left, so they stay in the frame (shared/components.ts `isHollow`). */
 function hollowIdsIn(html: string, defs: readonly SharedComponent[]): Set<string> {
@@ -149,7 +171,7 @@ export function stripSharedBlocks(html: string, keep: ReadonlySet<string> = new 
 }
 
 function stripTokenBlocks(html: string): string {
-  return html.includes(DOOP_ATTR.tokens) ? html.replace(TOKEN_BLOCKS, '') : html
+  return html.includes(DOOP_ATTR.tokens) ? withoutBlocks(html, 'style', TOKEN_BLOCK) : html
 }
 
 /** The source of a document on a canvas with these components. */
@@ -157,8 +179,27 @@ export function sourceOf(html: string, components: readonly SharedComponent[]): 
   return stripSharedBlocks(html, hollowIdsIn(html, components))
 }
 
+/** A composed document as a frame is stored: its source where frames are stored lean (the
+ *  server's `DOOP_LEAN_FRAME_STORAGE`), else the document itself. */
+export function storedForm(composed: string, components: readonly SharedComponent[], leanFrames: boolean): string {
+  return leanFrames ? sourceOf(composed, components) : composed
+}
+
+/** Would storing `next` (already in stored form) change a frame now holding `current`? A frame
+ *  still holding blocks from before lean storage is unchanged when its source is: a
+ *  shared-style change is no reason to write it. */
+export function sameSource(
+  next: string,
+  current: string,
+  components: readonly SharedComponent[],
+  leanFrames: boolean,
+): boolean {
+  if (next === current) return true
+  return leanFrames && next === sourceOf(current, components)
+}
+
 export interface ComposedFrame {
-  html: string
+  html: ComposedHtml
   /** what the canvas supplied to it: equal for two compositions exactly when the same
    *  stylesheets, head tags and token values went in, whatever the source was */
   shared: string
@@ -172,7 +213,7 @@ export interface ComposedFrame {
  * whatever they held. `html` is the input itself when nothing changed.
  */
 export function composeFrame(source: string, resources: FrameResources, options: ComposeOptions = {}): ComposedFrame {
-  if (options.partial && !topSettled(source)) return { html: source, shared: '' }
+  if (options.partial && !topSettled(source)) return { html: source as ComposedHtml, shared: '' }
   /* from the source every time: a token block the document already carries would
      otherwise keep the place it has, and the result depend on what was there */
   const design = stripTokenBlocks(source)
@@ -181,11 +222,15 @@ export function composeFrame(source: string, resources: FrameResources, options:
   const tokens = tokensCss(tokensUsedBy(withComponents, resources.tokens), resources.themes)
   const html = placeTokenBlock(withComponents, tokens)
   const shared = [tokens, ...defs.map((def) => `${def.id}\n${def.css}\n${def.head.join('\n')}`)].join('\u0000')
-  return { html: html === source ? source : html, shared }
+  return { html: (html === source ? source : html) as ComposedHtml, shared }
 }
 
 /** The self-contained document alone (`composeFrame`). */
-export function composeFrameHtml(source: string, resources: FrameResources, options: ComposeOptions = {}): string {
+export function composeFrameHtml(
+  source: string,
+  resources: FrameResources,
+  options: ComposeOptions = {},
+): ComposedHtml {
   return composeFrame(source, resources, options).html
 }
 
@@ -200,7 +245,7 @@ export function sharedDependencies(
   const design = stripTokenBlocks(source)
   const defs = componentsUsedBy(design, resources.components)
   const withComponents = syncComponentHead(design, defs)
-  const tokens = new Set(tokensUsedBy(withComponents, resources.tokens).map((token) => token.name))
+  const tokens = tokenDependencyNames(withComponents, resources.tokens)
   for (const name of referencedTokens(withComponents)) tokens.add(name)
   return { tokens: [...tokens], components: defs.map((def) => def.id) }
 }

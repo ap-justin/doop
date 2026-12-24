@@ -2,7 +2,7 @@ import { createServer, type Server as HttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { withDefaultHeaders } from '../server/defaultHeaders.ts'
-import { Client, startServer, type Server } from './harness.ts'
+import { Client, sharedServer, startServer, type Server } from './harness.ts'
 
 /*
  * The agent API (/api/v1, server/agentApi.ts) against the real server: frames as raw HTML
@@ -43,7 +43,7 @@ interface Written {
 }
 
 beforeAll(async () => {
-  server = await startServer()
+  server = await sharedServer()
   owner = await new Client(server).signUp('agent-api@test.dev', 'Owner')
   key = await keyFor(owner)
   strangerKey = await keyFor(await new Client(server).signUp('agent-api-stranger@test.dev', 'Stranger'))

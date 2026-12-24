@@ -97,6 +97,9 @@ describe('invite links over time', () => {
       ws: await query(`select * from workspace_invites where email = 'rest-ws@example.com'`),
       cv: await query(`select * from canvas_invites where email = 'rest-cv@example.com'`),
     }))
+    /* the restarted server has the canvas out of memory, so its link reads it back in */
+    const info = await new Client(server).get(`/api/invite-links/${tokenOf(cv.link)}`)
+    expect(info.status, await info.clone().text()).toBe(200)
     for (const [row, link] of [
       [rows.ws[0]!, ws.link],
       [rows.cv[0]!, cv.link],

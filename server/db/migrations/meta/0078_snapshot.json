@@ -1,6 +1,6 @@
 {
-  "id": "99258750-aae0-4d35-8e59-7bcedba35b0c",
-  "prevId": "5e67de12-e945-44e7-8828-aadad22d4c51",
+  "id": "8ec6c540-672f-418a-b00a-733ede5ec5e4",
+  "prevId": "24528bab-9230-4ee3-9eba-46f93c21648e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -82,6 +82,79 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.actor_cleanups": {
+      "name": "actor_cleanups",
+      "schema": "",
+      "columns": {
+        "canvas_id": {
+          "name": "canvas_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.actor_content_outbox": {
+      "name": "actor_content_outbox",
+      "schema": "",
+      "columns": {
+        "canvas_id": {
+          "name": "canvas_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "actor_content_outbox_canvas_id_kind_key_pk": {
+          "name": "actor_content_outbox_canvas_id_kind_key_pk",
+          "columns": ["canvas_id", "kind", "key"]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -247,13 +320,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'full'"
-        },
         "created_at": {
           "name": "created_at",
           "type": "bigint",
@@ -263,12 +329,6 @@
         "last_used_at": {
           "name": "last_used_at",
           "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "workspace_ids": {
-          "name": "workspace_ids",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }
@@ -309,12 +369,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "agent_keys_workspace_ids_nonempty": {
-          "name": "agent_keys_workspace_ids_nonempty",
-          "value": "\"agent_keys\".\"workspace_ids\" IS NULL OR (jsonb_typeof(\"agent_keys\".\"workspace_ids\") = 'array' AND jsonb_array_length(\"agent_keys\".\"workspace_ids\") > 0)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.agent_overrides": {
@@ -922,113 +977,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.canvas_invites": {
-      "name": "canvas_invites",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "canvas_id": {
-          "name": "canvas_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invited_by": {
-          "name": "invited_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "canvas_invites_canvas_email_idx": {
-          "name": "canvas_invites_canvas_email_idx",
-          "columns": [
-            {
-              "expression": "canvas_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "canvas_invites_email_idx": {
-          "name": "canvas_invites_email_idx",
-          "columns": [
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "canvas_invites_token_idx": {
-          "name": "canvas_invites_token_idx",
-          "columns": [
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.canvas_members": {
       "name": "canvas_members",
       "schema": "",
@@ -1089,6 +1037,12 @@
         },
         "guides": {
           "name": "guides",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "print_colors": {
+          "name": "print_colors",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -1160,6 +1114,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "frame_store": {
+          "name": "frame_store",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_store": {
+          "name": "content_store",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "thumbnail_frame_id": {
           "name": "thumbnail_frame_id",
           "type": "text",
@@ -1185,7 +1151,53 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "canvases_owner_idx": {
+          "name": "canvases_owner_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "canvases_workspace_idx": {
+          "name": "canvases_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "canvases_link_access_idx": {
+          "name": "canvases_link_access_idx",
+          "columns": [
+            {
+              "expression": "link_access",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -1239,101 +1251,6 @@
           "columns": ["user_id", "agent"]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.comment_watches": {
-      "name": "comment_watches",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "canvas_id": {
-          "name": "canvas_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_key": {
-          "name": "agent_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "comment_watches_canvas_agent_unique": {
-          "name": "comment_watches_canvas_agent_unique",
-          "columns": [
-            {
-              "expression": "canvas_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "agent_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "comment_watches_agent_idx": {
-          "name": "comment_watches_agent_idx",
-          "columns": [
-            {
-              "expression": "agent_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "comment_watches_owner_idx": {
-          "name": "comment_watches_owner_idx",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -2021,6 +1938,42 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.feature_flags": {
+      "name": "feature_flags",
+      "schema": "",
+      "columns": {
+        "flag": {
+          "name": "flag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "feature_flags_flag_user_id_pk": {
+          "name": "feature_flags_flag_user_id_pk",
+          "columns": ["flag", "user_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.feedback": {
       "name": "feedback",
       "schema": "",
@@ -2123,6 +2076,12 @@
         },
         "reply": {
           "name": "reply",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ran_on": {
+          "name": "ran_on",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -3014,6 +2973,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "refresh_token": {
+          "name": "refresh_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "bigint",
@@ -3031,6 +2996,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "api_base": {
+          "name": "api_base",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "connected_at": {
           "name": "connected_at",
@@ -3904,6 +3875,43 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.onboarding_profiles": {
+      "name": "onboarding_profiles",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intent": {
+          "name": "intent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.resident_usage": {
       "name": "resident_usage",
       "schema": "",
@@ -4748,6 +4756,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "ran_on": {
+          "name": "ran_on",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -4953,12 +4967,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "workspace_ids": {
-          "name": "workspace_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "enabled": {
           "name": "enabled",
           "type": "boolean",
@@ -5031,12 +5039,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "webhooks_workspace_ids_nonempty": {
-          "name": "webhooks_workspace_ids_nonempty",
-          "value": "\"webhooks\".\"workspace_ids\" IS NULL OR (jsonb_typeof(\"webhooks\".\"workspace_ids\") = 'array' AND jsonb_array_length(\"webhooks\".\"workspace_ids\") > 0)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.workspace_invites": {
@@ -5078,18 +5081,6 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -5119,21 +5110,6 @@
           "columns": [
             {
               "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "workspace_invites_token_idx": {
-          "name": "workspace_invites_token_idx",
-          "columns": [
-            {
-              "expression": "token_hash",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -5311,12 +5287,6 @@
         "link_sharing": {
           "name": "link_sharing",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "frame_statuses": {
-          "name": "frame_statuses",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

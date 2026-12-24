@@ -162,14 +162,12 @@ type Target = {
   commentId: string
   /** an earlier version of the frame, for restore_frame_version */
   versionId: string
-  /** a pinned style reference, for get_reference */
-  referenceId: string
   /** the canvas's pages as get_canvas lists them, for set_canvas_pages */
   pages: { id: string; name: string }[]
 }
 
 /** Gives a seeded canvas what the id-taking tools need to succeed on it: a
- *  frame with a history, a pinned reference, a guide and its page list. `secret` is a
+ *  frame with a history, a guide and its page list. `secret` is a
  *  key that reaches the canvas. */
 async function withToolInputs(who: Client, secret: string, seeded: Awaited<ReturnType<typeof seedCanvas>>) {
   const bot = { agent_name: 'Seeder' }
@@ -185,14 +183,10 @@ async function withToolInputs(who: Client, secret: string, seeded: Awaited<Retur
   const versions = JSON.parse((await callTool(secret, 'list_frame_versions', { frame_id: seeded.frameId })).text) as {
     versions: { id: string }[]
   }
-  const reference = await (
-    await who.post(`/api/canvases/${seeded.canvasId}/references`, { frameId: seeded.frameId })
-  ).json()
   const canvas = await (await who.get(`/api/canvases/${seeded.canvasId}`)).json()
   const target: Target = {
     ...seeded,
     versionId: versions.versions[0]!.id,
-    referenceId: reference.id,
     pages: canvas.pages.map((p: { id: string; name: string }) => ({ id: p.id, name: p.name })),
   }
   return target
@@ -327,7 +321,6 @@ describe('a key limited to one workspace over /mcp', () => {
     ],
     ['set_tokens', (t) => ({ canvas_id: t.canvasId, tokens: [{ name: '--x', value: '#fff' }], ...bot })],
     ['set_token_themes', (t) => ({ canvas_id: t.canvasId, themes: ['dark'], ...bot })],
-    ['get_reference', (t) => ({ canvas_id: t.canvasId, reference_id: t.referenceId })],
     ['save_decision', (t) => ({ canvas_id: t.canvasId, decision: 'rounder corners', ...bot })],
     ['set_status', (t) => ({ canvas_id: t.canvasId, status: 'Working', ...bot })],
     ['get_comments', (t) => ({ canvas_id: t.canvasId })],
@@ -391,6 +384,7 @@ describe('a key limited to one workspace over /mcp', () => {
     ['update_library_everywhere', (t) => ({ canvas_id: t.canvasId, dry_run: true, ...bot })],
     ['update_canvas', (t) => ({ canvas_id: t.canvasId, name: 'Renamed canvas', ...bot })],
     ['set_canvas_thumbnail', (t) => ({ canvas_id: t.canvasId, frame_id: t.frameId, ...bot })],
+    ['duplicate_canvas', (t) => ({ canvas_id: t.canvasId })],
     ['move_canvas', (t) => ({ canvas_id: t.canvasId, folder_id: null })],
     ['delete_canvas', (t) => ({ canvas_id: t.canvasId, name: 'Not its name' })],
     [
@@ -413,7 +407,6 @@ describe('a key limited to one workspace over /mcp', () => {
     frameId: 'zz-no-frame',
     commentId: 'zz-no-comment',
     versionId: 'zz-no-version',
-    referenceId: 'zz-no-reference',
     pages: [{ id: 'zz-no-page', name: 'No page' }],
   }
   const masked = (text: string, t: Target) =>
@@ -423,7 +416,6 @@ describe('a key limited to one workspace over /mcp', () => {
       .replaceAll(t.frameId, '<frame>')
       .replaceAll(t.commentId, '<comment>')
       .replaceAll(t.versionId, '<version>')
-      .replaceAll(t.referenceId, '<reference>')
 
   /* tools whose canvas_id is optional and only lets human feedback reach the agent */
   const optionalCanvasCalls: [string, Record<string, unknown>][] = [
@@ -900,9 +892,9 @@ describe('a webhook a limited key creates', () => {
 })
 
 describe('extension tools under a workspace limit', () => {
-  /* Linear reaches the account's whole workspace, so a limited key loses it; Storybook's tools act on
+  /* Linear and PostHog reach whatever the account connected, so a limited key loses them; Storybook's tools act on
      a canvas and check access to it themselves, so a limited key keeps them */
-  const outsideTools = ['list_linear_issues', 'get_linear_issue']
+  const outsideTools = ['list_linear_issues', 'get_linear_issue', 'list_posthog_pages', 'get_page_insights']
   const storybookTools = ['list_storybook_components', 'import_storybook', 'sync_storybook']
 
   const rpc = async (secret: string, method: string, params?: Record<string, unknown>) => {
@@ -1135,6 +1127,59 @@ describe('workspace folders and moves under a limited key', () => {
       expect(inside.isError, inside.text).toBe(false)
     })
 
+    it('move_canvas keeps a canvas in the key’s workspaces', async () => {
+      const own = await seedCanvas(owner, 'Stays in A', wsA)
+      const move = (secret: string, workspace_id: string | null) =>
+        callTool(secret, 'move_canvas', { canvas_id: own.canvasId, workspace_id })
+      const outside = await move(limited, wsB)
+      const missing = await move(limited, noWorkspace)
+      expect(outside.isError).toBe(true)
+      expect(said(outside, wsB)).toBe(said(missing, noWorkspace))
+      const personal = await move(limited, null)
+      expect(personal.isError).toBe(true)
+      expect(personal.text).toContain('cannot move a canvas to personal space')
+      const canvas = async () => (await owner.get(`/api/canvases/${own.canvasId}`)).json()
+      expect((await canvas()).workspaceId).toBe(wsA)
+      const both = await mint({ name: 'folders-a-b', workspaceIds: [wsA, wsB] })
+      const between = await move(both, wsB)
+      expect(between.isError, between.text).toBe(false)
+      expect((await canvas()).workspaceId).toBe(wsB)
+    })
+
+    it('duplicate_canvas copies only into the key’s workspaces', async () => {
+      const own = await seedCanvas(owner, 'Copied in A', wsA)
+      const beside = await callTool(limited, 'duplicate_canvas', { canvas_id: own.canvasId })
+      expect(beside.isError, beside.text).toBe(false)
+      expect(JSON.parse(beside.text)).toMatchObject({ workspace_id: wsA })
+
+      /* invited to one canvas in a folder closed to them, the owner's own copy of it is a personal one */
+      const host = await new Client(server).signUp('folder-host@test.dev', 'Folder Host')
+      const wsHost = (await (await host.post('/api/workspaces', { name: 'Hosted' })).json()).id
+      const added = await host.post(`/api/workspaces/${wsHost}/members`, { email: 'folder-owner@test.dev' })
+      expect(added.status).toBe(200)
+      const folder = await (await host.post(`/api/workspaces/${wsHost}/folders`, { name: 'Closed' })).json()
+      const closed = await host.patch(`/api/workspaces/${wsHost}/folders/${folder.id}`, { access: 'none' })
+      expect(closed.status).toBe(200)
+      const made = await host.post('/api/canvases', { name: 'Hosted', workspaceId: wsHost, folderId: folder.id })
+      const canvas_id = (await made.json()).id
+      const invited = await host.post(`/api/canvases/${canvas_id}/members`, {
+        email: 'folder-owner@test.dev',
+        role: 'edit',
+      })
+      expect(invited.status).toBe(200)
+      const names = async () =>
+        ((await (await owner.get('/api/canvases')).json()) as { name: string }[]).map((c) => c.name)
+      const refused = await callTool(await mint({ name: 'hosted', workspaceIds: [wsHost] }), 'duplicate_canvas', {
+        canvas_id,
+      })
+      expect(refused.isError).toBe(true)
+      expect(refused.text).toContain('works only in its workspaces')
+      expect(await names()).not.toContain('Hosted copy')
+      const open = await callTool(unlimited, 'duplicate_canvas', { canvas_id })
+      expect(open.isError, open.text).toBe(false)
+      expect(JSON.parse(open.text)).not.toHaveProperty('workspace_id')
+    })
+
     it('still creates, lists, renames and deletes folders in its workspace, and creates and lists in every workspace with no limit', async () => {
       const made = await callTool(limited, 'create_folder', { name: 'Made by key', workspace_id: wsA })
       expect(made.isError, made.text).toBe(false)
@@ -1168,6 +1213,8 @@ describe('workspace folders and moves under a limited key', () => {
         ['delete_folder', { folder_id: inA }],
         ['delete_folder', { folder_id: inB }],
         ['move_canvas', { canvas_id: own.canvasId, folder_id: inA }],
+        ['move_canvas', { canvas_id: own.canvasId, workspace_id: wsB }],
+        ['duplicate_canvas', { canvas_id: own.canvasId }],
         ['delete_canvas', { canvas_id: own.canvasId, name: 'Comment key folders' }],
         ['set_canvas_thumbnail', { canvas_id: own.canvasId, frame_id: own.frameId, ...bot }],
       ]

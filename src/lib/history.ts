@@ -1,12 +1,15 @@
+import { push } from './history/push'
 import { beginMutation, settleSaves, trackSave } from './editorMutation'
 import { editorSession } from './editorSession'
 import { stackOf, type StackWrite } from '../../shared/frameStack'
 import { samePages } from '../../shared/pages'
+import { relinkHistory } from './history/frameCommands'
 import type { CanvasGuide, CanvasPageInfo, Frame } from '../../shared/types'
-import type { Entry, Patch, Snapshot, Direction } from './history/entries'
-import { apply, PrerequisiteFailed } from './history/replay'
+import type { Entry, Patch, Recreation, Snapshot, Direction } from './history/entries'
+import { apply, PrerequisiteFailed, recreateFailed, recreates } from './history/replay'
 import { t } from './i18n'
 import { api } from './api'
+import { relinkCopies } from './copiedFrames'
 import { settleFrames } from './frameBridge'
 import { useStore } from './store'
 import { frameHtmlReady } from './pages'
@@ -20,7 +23,6 @@ export { guidesLeaving } from './history/pageCommands'
  *  inverse through the normal API, so every collaborator sees it live —
  *  remote actors' work is never undone from here. */
 
-const MAX = 100
 /* consecutive edits to the same fields land as one entry within this window
    (the Inspector autosaves every 700ms while typing) */
 const COALESCE_MS = 1500
@@ -31,19 +33,12 @@ export function clearHistory() {
   editorSession().dispose()
 }
 
-function push(entry: Entry) {
-  const { undo, redo } = editorSession().history
-  undo.push(entry)
-  if (undo.length > MAX) undo.shift()
-  redo.length = 0
-}
-
-function snapshot(f: Frame): Snapshot {
+function snapshot(f: Frame, html = f.html): Snapshot {
   return {
     canvasId: f.canvasId,
     pageId: f.pageId,
     name: f.name,
-    html: f.html,
+    html,
     x: f.x,
     y: f.y,
     width: f.width,
@@ -351,9 +346,13 @@ export function recordPageCopy(
 }
 
 /** Several frames created together (a multi-frame paste): one undo step. */
-export function recordCreates(frames: Frame[]) {
+export function recordCreates(frames: Frame[], retryHtml?: ReadonlyMap<string, string>) {
   if (!frames.length) return
-  const entries: Entry[] = frames.map((f) => ({ type: 'create', frameId: f.id, snapshot: snapshot(f) }))
+  const entries: Entry[] = frames.map((f) => ({
+    type: 'create',
+    frameId: f.id,
+    snapshot: snapshot(f, retryHtml?.get(f.id)),
+  }))
   const [first] = entries
   push(entries.length === 1 && first ? first : { type: 'group', entries })
 }
@@ -375,6 +374,7 @@ export function replaceFramesTracked(replacements: { target: Frame; created: Fra
   const entry: Entry & { type: 'transfer' } = {
     type: 'transfer',
     canvasId: first.canvasId,
+    replacement: { cleanup: [] },
     entries: [
       ...created.map((f): Entry => ({ type: 'create', frameId: f.id, snapshot: snapshot(f) })),
       ...removed.map((f): Entry => ({ type: 'delete', frameId: f.id, snapshot: snapshot(f) })),
@@ -433,8 +433,7 @@ function selectionIds(e: Entry, direction: Direction): string[] {
   if (e.type === 'group' || e.type === 'transfer') return e.entries.flatMap((child) => selectionIds(child, direction))
   if (e.type === 'pages' || e.type === 'guide' || e.type === 'page-background' || e.type === 'stack') return []
   if (e.type === 'update' && 'pageId' in (direction === 'redo' ? e.after : e.before)) return [e.frameId]
-  const recreated = e.type === (direction === 'redo' ? 'create' : 'delete')
-  return recreated ? [e.frameId] : []
+  return recreates(e, direction) ? [e.frameId] : []
 }
 
 /* The canvas a page change belongs to: a pages entry's own, or the one its
@@ -445,12 +444,68 @@ function pagesCanvasId(e: Entry): string | undefined {
   return first ? pagesCanvasId(first) : undefined
 }
 
+function recreations(e: Entry, direction: Direction): Recreation[] {
+  if (e.type === 'transfer' && e.replacement) return []
+  if (e.type === 'group' || e.type === 'transfer') return e.entries.flatMap((child) => recreations(child, direction))
+  return recreates(e, direction) ? [{ entry: e, sourceId: e.frameId }] : []
+}
+
+const madeAgain = ({ entry, sourceId }: Recreation) => entry.frameId !== sourceId
+
+/* The frames of the group that an earlier try made, as they are now. One whose page can't be read goes
+   without its HTML, so it is not written over: the others are still pointed at it. */
+async function cameBackEarlier(earlier: Recreation[]) {
+  const session = editorSession()
+  const live = () => {
+    const state = useStore.getState()
+    const frames = new Map(state.canvas?.frames.map((frame) => [frame.id, frame]))
+    return earlier.flatMap(({ entry, sourceId }) => {
+      const frame = frames.get(entry.frameId)
+      return frame ? [{ sourceId, frame: { ...frame, html: frameHtmlReady(state, frame.id) ? frame.html : '' } }] : []
+    })
+  }
+  try {
+    await loadFramePages(live().map(({ frame }) => frame.id))
+  } catch (error) {
+    console.error('Reading the frames to link failed', error)
+    if (!session.disposed) useStore.getState().pushNotice(t('inspector.saveFailed'))
+  }
+  return live()
+}
+
+/** Point the links between frames made again at their new ids. */
+async function relinkRecreations(pending: Recreation[]) {
+  const session = editorSession()
+  const earlier = [...new Set(pending.filter(madeAgain).flatMap(({ entry }) => entry.cameBack ?? []))]
+  const copies = pending.flatMap(({ entry, sourceId }) =>
+    madeAgain({ entry, sourceId }) && entry.version !== undefined
+      ? [{ sourceId, frame: { id: entry.frameId, html: entry.snapshot.html, updatedAt: entry.version } }]
+      : [],
+  )
+  if (earlier.length) copies.push(...(await cameBackEarlier(earlier)))
+  if (session.disposed) return
+  const { ids, saved, retryHtml } = await relinkCopies(copies)
+  if (session.disposed) return
+  relinkHistory(ids)
+  for (const { entry } of [...pending, ...earlier]) {
+    const frame = saved.get(entry.frameId)
+    entry.snapshot.html = frame?.html ?? retryHtml.get(entry.frameId) ?? entry.snapshot.html
+    if (frame) entry.version = frame.updatedAt
+  }
+  const made = pending.filter(madeAgain)
+  for (const recreation of pending) {
+    if (madeAgain(recreation)) delete recreation.entry.cameBack
+    else recreation.entry.cameBack = [...(recreation.entry.cameBack ?? []), ...made]
+  }
+}
+
 async function step(direction: Direction) {
   const session = editorSession()
   const { history } = session
   if (history.busy) return
   history.busy = true
   let entry: Entry | undefined
+  let pending: Recreation[] = []
   try {
     await settleFrames()
     await settleSaves(session)
@@ -458,7 +513,9 @@ async function step(direction: Direction) {
     const from = direction === 'undo' ? history.undo : history.redo
     entry = from.pop()
     if (!entry) return
+    pending = recreations(entry, direction)
     const applied = await apply(entry, direction)
+    if (applied && !session.disposed && pending.length) await relinkRecreations(pending)
     if (applied && !session.disposed) {
       const to = direction === 'undo' ? history.redo : history.undo
       to.push(applied)
@@ -468,14 +525,18 @@ async function step(direction: Direction) {
     }
   } catch (err) {
     if (session.disposed) return
-    /* a page change that did not land stays on its stack for another try */
+    /* a page change that did not land, or a frame that was not made again, stays on its stack for another try */
     const retry =
       err instanceof PrerequisiteFailed
         ? err
         : entry?.type === 'pages'
           ? new PrerequisiteFailed(entry, null, err)
-          : null
+          : entry && recreates(entry, direction)
+            ? recreateFailed(entry, null, err, entry.snapshot.canvasId)
+            : null
     if (retry && (retry.canvasId ?? pagesCanvasId(retry.remaining)) === useStore.getState().canvas?.id) {
+      if (retry.applied && entry?.type === 'group') await relinkRecreations(pending)
+      if (session.disposed) return
       const from = direction === 'undo' ? history.undo : history.redo
       from.push(retry.remaining)
       if (retry.applied) (direction === 'undo' ? history.redo : history.undo).push(retry.applied)

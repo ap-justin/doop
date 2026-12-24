@@ -12,16 +12,16 @@ import {
 } from 'react'
 import type { Frame } from '../../shared/types'
 import type { WireComponentDef } from '../../shared/components'
-import { canEditOpenCanvas, pickedSelectors, useStore } from '../lib/store'
+import { canEditOpenCanvas, pickedSelectors, useStore, type State } from '../lib/store'
 import { layerPlacement } from '../lib/frameBridge'
-import { currentPageCanvas, usePageFramesIgnoringBoxes } from '../lib/pages'
+import { currentPageCanvas, usePageFramesIgnoringBoxes, usePageLoading } from '../lib/pages'
 import { PagesPanel, sectionHeading } from './PagesPanel'
-import { PageFind } from './PageFind'
+import { FindPanel } from './FindPanel'
 import { getIdentity } from '../lib/identity'
-import { renameComponent, rootPartKey } from '../lib/components'
+import { renameComponent } from '../lib/components'
 import {
   ancestorsOf,
-  filterLayers,
+  componentRowName,
   holdingLayerTrees,
   holdsChildren,
   layerTreeOf,
@@ -30,6 +30,7 @@ import {
   type DropPlace,
   type DropTarget,
   type LayerNode,
+  rootPartKey,
 } from '../lib/layers'
 import {
   deleteLayers,
@@ -57,7 +58,7 @@ import {
 } from '../lib/layerEdits'
 import { cn } from '@/lib/utils'
 import { AgentIcon } from './AgentIcon'
-import { LayerKindIcon } from './LayerKindIcon'
+import { LayerIcon } from './LayerKindIcon'
 import { ComponentsPanel } from './ComponentsPanel'
 import { FrameContextMenu } from './FrameContextMenu'
 import { FrameApprovalBadge } from './FrameApproval'
@@ -67,7 +68,6 @@ import {
   PanelClose,
   PanelHeader,
   PanelIconTab,
-  PanelSearch,
   PanelTabs,
   PanelTabsRoot,
   type PanelResize,
@@ -90,16 +90,14 @@ import {
   FrameIcon,
   LayersIcon,
   ComponentIcon,
-  InstanceIcon,
   BracesIcon,
   LockIcon,
   LockOpenIcon,
   PanelCollapseIcon,
-  PanelExpandIcon,
   PlusIcon,
 } from './ui/icons'
 import { useT } from '@/lib/i18n'
-import { libraryAttention, useLibraryStatus } from '../lib/library'
+import { libraryAttention, useCanvasLibrary } from '../lib/library'
 import { Dot } from './ui/dot'
 
 /* the tree indents 16px per level; frame rows sit at depth 0 */
@@ -184,25 +182,23 @@ function targetOf(row: VisibleRow, place: DropPlace): DropTarget {
 
 /** The tree's lines. `frames` is the page's paint order, back to front; the
  *  list runs the other way, so the frame in front is at the top. */
-function visibleRows(frames: Frame[], query: string, expanded: Set<string>): VisibleRow[] {
+function visibleRows(frames: Frame[], expanded: Set<string>): VisibleRow[] {
   const rows: VisibleRow[] = []
   for (const frame of [...frames].reverse()) {
-    const tree = query ? filterLayers(layerTreeOf(frame), query) : null
-    if (query && !frame.name.toLowerCase().includes(query) && tree?.length === 0) continue
     const walk = (list: LayerNode[], depth: number, parentKey: string, dim: boolean) => {
       for (const node of list) {
         const key = rowKey(frame.id, node.selector)
-        const nodeOpen = node.children.length > 0 && (!!query || expanded.has(key))
+        const nodeOpen = node.children.length > 0 && expanded.has(key)
         rows.push({ kind: 'node', key, frame, node, depth, open: nodeOpen, parentKey, dim })
         if (nodeOpen) walk(node.children, depth + 1, key, dim || node.hidden)
       }
     }
     /* a standalone element is its one layer, at the root */
     const standalone = standaloneSelector(frame)
-    const shape = standalone ? (tree ?? layerTreeOf(frame)).find((n) => n.selector === standalone) : undefined
+    const shape = standalone ? layerTreeOf(frame).find((n) => n.selector === standalone) : undefined
     if (standalone && shape) {
       const key = rowKey(frame.id, shape.selector)
-      const open = shape.children.length > 0 && (!!query || expanded.has(key))
+      const open = shape.children.length > 0 && expanded.has(key)
       rows.push({
         kind: 'node',
         key,
@@ -217,8 +213,8 @@ function visibleRows(frames: Frame[], query: string, expanded: Set<string>): Vis
       if (open) walk(shape.children, 1, key, !!frame.hidden || shape.hidden)
       continue
     }
-    const open = !!query || expanded.has(frame.id)
-    const nodes = open ? (tree ?? layerTreeOf(frame)) : []
+    const open = expanded.has(frame.id)
+    const nodes = open ? layerTreeOf(frame) : []
     rows.push({ kind: 'frame', key: frame.id, frame, open, empty: open && nodes.length === 0 })
     walk(nodes, 1, frame.id, !!frame.hidden)
   }
@@ -243,8 +239,7 @@ export function LayersPanel({
 }) {
   /* a row's pointerleave never fires if the panel goes away under it */
   useEffect(() => () => useStore.getState().setHoveredLayer(null), [])
-  /* which of the panel's two faces shows: the layer tree, or the design
-     tokens; in the store so the collapsed rail can open straight onto one */
+  /* The collapsed rail can open straight onto any of the three tabs. */
   const tab = useStore((s) => s.layersTab)
   const setTab = useStore((s) => s.setLayersTab)
   /* view and comment links browse the tree; nothing in it moves or changes */
@@ -252,11 +247,12 @@ export function LayersPanel({
   /* the Components tab wears a dot while its library waits on someone: changes
      not yet published, or published updates not yet taken */
   const canvasId = useStore((s) => s.canvas?.id)
-  const libraryStatus = useLibraryStatus(canvasId)
-  const attention = libraryAttention(libraryStatus)
+  const library = useCanvasLibrary(canvasId, !readOnly, tab === 'components')
+  const attention = libraryAttention(library.status)
   const libraryWaits = !readOnly && attention.unpublished + attention.updates > 0
   /* the rows show no frame's box, so a drag or a resize does not draw the rail again */
   const frames = usePageFramesIgnoringBoxes()
+  const pageLoading = usePageLoading()
   const selectedId = useStore((s) => s.selectedId)
   const selectedIds = useStore((s) => s.selectedIds)
   const selectedElement = useStore((s) => s.selectedElement)
@@ -270,11 +266,15 @@ export function LayersPanel({
       : '',
   )
   const pickedRows = useMemo(() => new Set(pickedKeys.split('\n')), [pickedKeys])
-  const setLayersOpen = useStore((s) => s.setLayersOpen)
+  function collapsePanel(restoreFocus: boolean) {
+    useStore.getState().setLayersOpen(false)
+    if (restoreFocus) {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-layers-shortcut="${tab}"]`)?.focus())
+    }
+  }
   const t = useT()
-  const [query, setQuery] = useState('')
-  /* Find across every page, from the Pages heading's magnifier, in place of the two lists */
-  const [finding, setFinding] = useState(false)
+  /* Find, from ⌘F or the Pages heading's magnifier, in place of the two lists */
+  const finding = useStore((s) => !!s.find)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   /* the row being dragged and where it would land; the pointer handlers are
      bound to the window for the length of the press, so they read the rows
@@ -330,13 +330,9 @@ export function LayersPanel({
     })
   }
 
-  const q = query.trim().toLowerCase()
   /* the panel holds the trees its rows show, so a read of one frame elsewhere never drops them */
   const holder = useId()
-  const rows = useMemo(
-    () => holdingLayerTrees(holder, () => visibleRows(frames, q, expanded)),
-    [holder, frames, q, expanded],
-  )
+  const rows = useMemo(() => holdingLayerTrees(holder, () => visibleRows(frames, expanded)), [holder, frames, expanded])
   useEffect(() => () => releaseLayerTrees(holder), [holder])
   useEffect(() => {
     rowsRef.current = rows
@@ -346,14 +342,14 @@ export function LayersPanel({
     ? rowKey(selectedElement.frameId, selectedElement.selector)
     : (rows.find((r) => isRoot(r) && r.frame.id === selectedId)?.key ?? selectedId)
 
-  /* a layer row opens the element properties panel; a frame row closes it
-     and leaves the frame's own inspector to the frame-name click */
+  /* A layer row opens element properties. A frame row updates the frame
+     Inspector if it's already open. */
   function pick(row: VisibleRow, toggle = false) {
     const s = useStore.getState()
     /* ⌘/Ctrl-click on a frame or a canvas shape adds it to the selection,
        or drops it, as ⇧-click does on the canvas */
     if (toggle && isRoot(row)) {
-      s.toggleSelect(row.frame.id)
+      s.toggleSelect(row.frame.id, { keepInspector: row.kind === 'frame' })
       return
     }
     /* ⌘/Ctrl-click adds a layer to the frame's picked set, or drops it */
@@ -361,7 +357,7 @@ export function LayersPanel({
       s.toggleElement({ frameId: row.frame.id, selector: row.node.selector })
       return
     }
-    s.select(row.frame.id)
+    s.select(row.frame.id, { keepInspector: row.kind === 'frame' })
     /* a plain click narrows a multi-element pick to this row, as on the canvas */
     s.pickElement(row.kind === 'node' ? { frameId: row.frame.id, selector: row.node.selector } : null, true)
   }
@@ -385,7 +381,7 @@ export function LayersPanel({
     if (isRoot(anchor) && isRoot(row)) {
       /* the layers of an expanded frame between two root rows are not part of it */
       const ids = between.filter(isRoot).map((r) => r.frame.id)
-      s.selectMany([...ids.filter((id) => id !== row.frame.id), row.frame.id])
+      s.selectMany([...ids.filter((id) => id !== row.frame.id), row.frame.id], { keepInspector: row.kind === 'frame' })
       /* an element pick clears, as a plain root click clears it */
       s.pickElement(null, true)
       return true
@@ -770,10 +766,18 @@ export function LayersPanel({
         surface === 'docked' && 'left-0 w-[264px] border-r',
       )}
     >
-      {/* the panel's two faces as icon tabs, the collapse control at the far end */}
+      {/* The tabs take the place of the shortcuts above the drawing tools. */}
       <PanelTabsRoot value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="flex-none">
-        <PanelHeader className="h-10 pl-2">
-          <PanelTabs aria-label={t('panels.layersTabsAria')}>
+        <PanelHeader
+          className="h-10 pl-2"
+          onKeyDown={(event) => {
+            if (surface === 'inline' || event.key !== 'Escape' || event.defaultPrevented) return
+            event.preventDefault()
+            event.stopPropagation()
+            collapsePanel(true)
+          }}
+        >
+          <PanelTabs data-layers-tabs aria-label={t('panels.layersTabsAria')}>
             <PanelIconTab value="layers" icon={<LayersIcon />} title={t('panels.layersTitle')}>
               {t('panels.layersTitle')}
             </PanelIconTab>
@@ -802,7 +806,7 @@ export function LayersPanel({
                 size="icon-sm"
                 className="size-7 shrink-0 rounded-row text-ink-faint hover:bg-paper-deep hover:text-ink"
                 aria-label={t('panels.layersCollapsePanel')}
-                onClick={() => setLayersOpen(false)}
+                onClick={(event) => collapsePanel(event.detail === 0)}
               >
                 <PanelCollapseIcon className="size-3.5" />
               </Button>
@@ -810,20 +814,20 @@ export function LayersPanel({
           )}
         </PanelHeader>
       </PanelTabsRoot>
-      {tab === 'components' && <ComponentsPanel />}
+      {tab === 'components' && <ComponentsPanel shared={library} />}
       {tab === 'tokens' && (
         <PanelBody className="flex flex-col pb-2">
           <TokensSection />
         </PanelBody>
       )}
-      {tab === 'layers' && finding && canvasId && (
-        <PageFind key={canvasId} canvasId={canvasId} onClose={() => setFinding(false)} />
-      )}
+      {tab === 'layers' && finding && canvasId && <FindPanel key={canvasId} canvasId={canvasId} />}
       {tab === 'layers' && !(finding && canvasId) && (
         <>
           {/* Figma's order: the pages at the top, the frames of the active page
-          under them, the search at the bottom within thumb's reach */}
-          {canvasId && <PagesPanel key={canvasId} canvasId={canvasId} onFind={() => setFinding(true)} />}
+          under them */}
+          {canvasId && (
+            <PagesPanel key={canvasId} canvasId={canvasId} onFind={() => useStore.getState().openFind('find')} />
+          )}
           <div className={cn('mt-1.5 flex h-6 flex-none items-center justify-between pr-2.5 pl-3.5', sectionHeading)}>
             <span data-slot="frame-section-heading" className={sectionHeading}>
               {t('panels.layersTitle')}
@@ -847,6 +851,7 @@ export function LayersPanel({
                     size="icon-sm"
                     className={sectionBtn}
                     aria-label={t('panels.layersNewFrame')}
+                    disabled={pageLoading}
                     onClick={onAddFrame}
                   >
                     <PlusIcon className="size-3.5" />
@@ -868,13 +873,8 @@ export function LayersPanel({
                 e.stopPropagation()
               }}
             >
-              {frames.length === 0 && (
+              {!pageLoading && frames.length === 0 && (
                 <div className="px-3 py-6 text-center text-label text-ink-faint">{t('panels.layersEmpty')}</div>
-              )}
-              {frames.length > 0 && rows.length === 0 && (
-                <div className="px-3 py-6 text-center text-label text-ink-faint">
-                  {t('panels.layersNoMatch', { query: query.trim() })}
-                </div>
               )}
               {rows.map((row) =>
                 row.kind === 'frame' ? (
@@ -912,60 +912,54 @@ export function LayersPanel({
               )}
             </PanelBody>
           </ContextMenuArea>
-          <PanelSearch value={query} placeholder={t('panels.layersSearch')} onChange={setQuery} />
         </>
       )}
     </Panel>
   )
 }
 
-/** The collapsed rail: a narrow column at the panel's spot with the expand
- *  control and the Layers mark. The frame count lives in the tooltip only. */
+/** The upper island when the panel is closed. Each shortcut opens its own tab. */
 export function LayersRailToggle({ docked = false }: { docked?: boolean }) {
-  const setLayersOpen = useStore((s) => s.setLayersOpen)
   const count = usePageFramesIgnoringBoxes().length
   const t = useT()
+  function openTab(tab: State['layersTab'], event: ReactMouseEvent) {
+    const s = useStore.getState()
+    s.setLayersTab(tab)
+    s.setLayersOpen(true)
+    /* Keyboard focus follows the shortcut into the header and back on collapse. */
+    if (event.detail === 0) {
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>('[data-layers-tabs] [aria-selected="true"]')?.focus(),
+      )
+    }
+  }
   return (
     <Toolbar
       aria-label={t('panels.layersRailAria')}
       orientation="vertical"
-      className={cn(
-        'pointer-events-auto absolute z-[35]',
-        docked
-          ? 'inset-y-0 left-0 w-10 items-center rounded-none border-r border-line-soft shadow-none'
-          : 'top-2.5 left-3.5',
-      )}
+      className={cn('shrink-0', docked && 'rounded-none border-r border-b border-line-soft shadow-none')}
     >
-      <ToolbarControl label={t('panels.layersExpandPanel')} side="right" onClick={() => setLayersOpen(true)}>
-        <PanelExpandIcon />
-      </ToolbarControl>
       <ToolbarControl
+        data-layers-shortcut="layers"
         label={t('panels.layersRailCount', { count })}
         side="right"
-        onClick={() => {
-          useStore.getState().setLayersTab('layers')
-          setLayersOpen(true)
-        }}
+        onClick={(e) => openTab('layers', e)}
       >
         <LayersIcon />
       </ToolbarControl>
       <ToolbarControl
+        data-layers-shortcut="components"
         label={t('components.title')}
         side="right"
-        onClick={() => {
-          useStore.getState().setLayersTab('components')
-          setLayersOpen(true)
-        }}
+        onClick={(e) => openTab('components', e)}
       >
         <ComponentIcon />
       </ToolbarControl>
       <ToolbarControl
+        data-layers-shortcut="tokens"
         label={t('panels.layersTabTokens')}
         side="right"
-        onClick={() => {
-          useStore.getState().setLayersTab('tokens')
-          setLayersOpen(true)
-        }}
+        onClick={(e) => openTab('tokens', e)}
       >
         <BracesIcon />
       </ToolbarControl>
@@ -1169,6 +1163,7 @@ function NodeRow({
 }) {
   const { frame, node } = row
   const readOnly = useStore((s) => !canEditOpenCanvas(s))
+  const internal = useStore((s) => !!s.canvas?.propertyWriter && !!node.internal)
   const hasChildren = node.children.length > 0
   const component = useStore((s) =>
     node.componentId ? s.canvas?.components?.find((def) => def.id === node.componentId) : undefined,
@@ -1181,12 +1176,10 @@ function NodeRow({
      renames the component, renaming an instance's names that layer alone (an
      override the instance keeps, still linked) */
   const main = node.component === 'main' ? component : undefined
-  /* a name inherited from the main is not the instance's own */
   const rootKey = useMemo(() => (component ? rootPartKey(component) : undefined), [component])
-  const ownName = node.component === 'instance' && !!rootKey && !!node.namedParts?.includes(rootKey)
   const { label, startRename } = useItemRename(
-    standalone ? frame.name : ownName ? node.label : (componentName ?? node.label),
-    !readOnly && !frame.locked && !node.locked,
+    standalone ? frame.name : component ? componentRowName(node, component, rootKey) : node.label,
+    !readOnly && !internal && !frame.locked && !node.locked,
     (value) => {
       if (main) void renameMain(main, frame, standalone, value)
       else if (standalone) renameFrame(frame.id, value)
@@ -1202,15 +1195,7 @@ function NodeRow({
       drop={drop}
       caret={<Caret open={row.open} present={hasChildren} />}
       onCaret={hasChildren ? onToggle : undefined}
-      icon={
-        node.component === 'main' ? (
-          <ComponentIcon width={14} height={14} className="text-brand" data-component-icon="main" />
-        ) : node.component === 'instance' ? (
-          <InstanceIcon width={14} height={14} className="text-brand" data-component-icon="instance" />
-        ) : (
-          <LayerKindIcon kind={node.kind} />
-        )
-      }
+      icon={<LayerIcon node={node} />}
       label={label}
       detail={standalone || componentName ? undefined : node.detail}
       selected={selected}
@@ -1221,7 +1206,7 @@ function NodeRow({
       hidden={standalone ? !!frame.hidden || node.hidden : node.hidden}
       dimmed={row.dim || node.hidden}
       onToggleHidden={
-        readOnly
+        readOnly || internal
           ? undefined
           : standalone
             ? () => {
@@ -1237,7 +1222,7 @@ function NodeRow({
              lock clears both or locks the frame */
       locked={standalone ? !!frame.locked || node.locked : node.locked}
       onToggleLocked={
-        readOnly
+        readOnly || (internal && !node.locked)
           ? undefined
           : standalone
             ? () => {
@@ -1266,7 +1251,7 @@ function NodeRow({
         const picked = pickedSelectors(s)
         s.pickElements(frame.id, [...picked.filter((sel) => sel !== node.selector), node.selector])
       }}
-      onPointerDown={onPointerDown}
+      onPointerDown={internal ? undefined : onPointerDown}
       /* the row under the pointer is outlined on the canvas too, as a
              hover over the frame itself would */
       onPointerEnter={() => useStore.getState().setHoveredLayer({ frameId: frame.id, selector: node.selector })}

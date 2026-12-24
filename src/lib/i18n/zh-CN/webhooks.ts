@@ -65,7 +65,7 @@ export const webhooks: Catalog['webhooks'] = {
   limitSome: '仅部分工作区',
   limitAria: '该 Webhook 接收事件的画布',
   limitPickOne: '请至少选择一个工作区。',
-  limitedTo: '仅限 {names}',
+  limitedTo: '仅限工作区：{names}',
   limitGroupAria: '该 Webhook 接收事件的工作区',
   limitAriaFor: '{host} 接收事件的画布',
   limitGroupAriaFor: '{host} 接收事件的工作区',

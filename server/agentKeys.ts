@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { and, count, desc, eq, sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { db } from './db/index.ts'
+import { capture } from './analytics.ts'
+import { agentConnectionEvent } from './extensions.ts'
 import { agentKeys } from './db/schema.ts'
 import { env } from './env.ts'
 import { describeWorkspaceLimit, type LimitWorkspace, type WorkspaceLimit } from './workspaceLimit.ts'
@@ -115,6 +117,12 @@ async function insertAgentKey(
   return { ...info, secret }
 }
 
+/** Reported once the key is stored, never from inside its transaction. */
+function reportKeyCreated(userId: string): void {
+  const event = agentConnectionEvent()
+  if (event) capture(userId, event, { kind: 'key' })
+}
+
 /** null = the account is at DOOP_MAX_AGENT_KEYS. Acquires a per-user advisory
  *  transaction lock before counting and inserting so concurrent requests cannot
  *  race past the ceiling on either Postgres or embedded PGlite. */
@@ -125,10 +133,12 @@ export async function createAgentKey(
   workspaceIds: string[] | null = null,
 ): Promise<(AgentKeyInfo & { secret: string }) | null> {
   const displayName = name.trim().slice(0, MAX_AGENT_KEY_NAME_LENGTH) || 'Agent key'
-  return db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     await lockUserKeyMint(tx, userId)
     return insertAgentKey(tx, userId, displayName, scope, workspaceIds, env.DOOP_MAX_AGENT_KEYS)
   })
+  if (created) reportKeyCreated(userId)
+  return created
 }
 
 type CreateUniqueAgentKeyResult =
@@ -145,7 +155,7 @@ export async function createUniqueAgentKey(
   workspaceIds: string[] | null = null,
 ): Promise<CreateUniqueAgentKeyResult> {
   const trimmedName = name.trim()
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx): Promise<CreateUniqueAgentKeyResult> => {
     await lockUserKeyMint(tx, userId)
     const [owner] = await tx
       .select({ id: authUser.id, banned: authUser.banned })
@@ -164,6 +174,8 @@ export async function createUniqueAgentKey(
     if (!created) return { ok: false, reason: 'limit_reached' }
     return { ok: true, key: created }
   })
+  if (result.ok) reportKeyCreated(userId)
+  return result
 }
 
 export async function listAgentKeys(userId: string): Promise<AgentKeyInfo[]> {

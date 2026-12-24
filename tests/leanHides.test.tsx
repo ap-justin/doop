@@ -43,6 +43,7 @@ const { TooltipProvider } = await import('../src/components/ui/tooltip')
 const { GeneralSettings } = await import('../src/components/GeneralSettings')
 const { Settings } = await import('../src/pages/Settings')
 const { workspacePanesFor } = await import('../src/components/AppRail')
+const { ComponentsPanel } = await import('../src/components/ComponentsPanel')
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -88,6 +89,26 @@ describe('the Agents tab with no tasks', () => {
     await renderPanel()
     expect(container.textContent).toContain('No tasks yet. Connect an MCP agent')
     expect(container.textContent).not.toContain('Ask the Doop Agent below')
+  })
+})
+
+describe('the Components tab', () => {
+  const renderPanel = async () => {
+    useStore.setState({ canvas })
+    const shared = { status: null, reload: () => {} } as unknown as Parameters<typeof ComponentsPanel>[0]['shared']
+    await act(async () => root.render(<ComponentsPanel shared={shared} />))
+  }
+
+  it('offers Community components when lean is off', async () => {
+    await renderPanel()
+    expect(container.textContent).toContain('Browse Community')
+  })
+
+  it('offers only other canvases when lean is on, as the server refuses Community', async () => {
+    setLean(true)
+    await renderPanel()
+    expect(container.textContent).toContain('Import from another canvas')
+    expect(container.textContent).not.toContain('Browse Community')
   })
 })
 

@@ -13,8 +13,8 @@ import type { CustomFont, FontScope } from '../shared/fonts.ts'
  */
 
 /** The library a canvas's fonts live in, if this person may add to it. */
-function scopeFor(canvasId: string, userId: string): FontScope {
-  const canvas = store.getCanvas(canvasId)
+async function scopeFor(canvasId: string, userId: string): Promise<FontScope> {
+  const canvas = store.canvasIfLoaded(canvasId) ?? (await store.open(canvasId))
   if (!canvas) throw new FontInputError('canvas not found')
   if (canvas.workspaceId) {
     const scope = { workspaceId: canvas.workspaceId }
@@ -36,7 +36,7 @@ export async function addCanvasFont(
   fileName: string,
   override: FontOverride = {},
 ): Promise<AddedFont> {
-  return addFontDetailed(scopeFor(canvasId, user.id), user, buf, fileName, override)
+  return addFontDetailed(await scopeFor(canvasId, user.id), user, buf, fileName, override)
 }
 
 export interface AddedFont {

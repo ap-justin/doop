@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CustomFont } from '../shared/fonts'
+import type { Canvas } from '../shared/types'
 import { fontFaceRule } from '../shared/fonts'
 
 /* The swap that follows a replacing upload runs after the upload is stored, so nothing it
@@ -7,7 +8,9 @@ import { fontFaceRule } from '../shared/fonts'
    persistence is stubbed, and the announcement is the one the library module makes. */
 
 const stored = vi.hoisted(() => ({
+  canvases: new Map<string, Canvas>(),
   rows: new Map<string, { id: string; html: string }[]>(),
+  workspaces: new Map<string, string>(),
   failLoad: new Set<string>(),
 }))
 const holding = vi.hoisted(() => ({
@@ -31,7 +34,17 @@ vi.mock('../server/db/persist.ts', () => ({
   saveLibraryComponent: () => {},
   frameWritePending: () => false,
   componentWritePending: () => false,
+  canvasWritesPending: () => false,
+  forgetRevisionsFiled: () => {},
   retryFrameWrite: () => {},
+  readCanvas: async (id: string) => {
+    const { unloadHtml } = await import('../server/frameHtml.ts')
+    const canvas = stored.canvases.get(id)
+    if (!canvas) return undefined
+    const frames = canvas.frames.map((frame) => ({ ...frame }))
+    frames.forEach(unloadHtml)
+    return { ...canvas, frames }
+  },
   loadFrameHtml: async (frameIds: readonly string[]) => {
     const html = new Map<string, string>()
     for (const [canvasId, rows] of stored.rows) {
@@ -42,6 +55,10 @@ vi.mock('../server/db/persist.ts', () => ({
     }
     return html
   },
+  canvasesForFaces: async (library: { workspaceId: string }) =>
+    [...stored.workspaces]
+      .filter(([, workspaceId]) => workspaceId === library.workspaceId)
+      .map(([id]) => ({ id, carries: false })),
   canvasesWithFrameText: (ids: readonly string[], texts: readonly string[]) => holding.find(ids, texts),
 }))
 
@@ -94,6 +111,8 @@ function canvasNaming(workspaceId: string, face: CustomFont) {
   const html = `<!doctype html><html><head><style data-doop-fonts>\n${fontFaceRule(face)}\n</style></head><body><p style="font-family:'Fail Sans'">Hi</p></body></html>`
   store.updateFrame(frame.id, { html }, 'Tester', { annotation: true })
   stored.rows.set(canvas.id, [{ id: frame.id, html }])
+  stored.workspaces.set(canvas.id, workspaceId)
+  stored.canvases.set(canvas.id, structuredClone({ ...canvas, frames: [{ ...canvas.frames[0]!, html }] }))
   return { canvasId: canvas.id, frameId: frame.id }
 }
 
@@ -140,7 +159,7 @@ describe('a swap that fails somewhere', () => {
 
       announce('ws-idle-live', face)
 
-      await expect.poll(() => store.getFrame(only.frameId)!.html.includes(NEXT.url), { timeout: 5000 }).toBe(true)
+      await expect.poll(() => store.getFrame(only.frameId)?.html.includes(NEXT.url), { timeout: 5000 }).toBe(true)
       expect(holding.find).toHaveBeenCalledWith([only.canvasId], [face.url])
     })
 
@@ -169,7 +188,7 @@ describe('a swap that fails somewhere', () => {
 
       announce('ws-idle-read', face)
 
-      await expect.poll(() => store.getFrame(fine.frameId)!.html.includes(NEXT.url), { timeout: 5000 }).toBe(true)
+      await expect.poll(() => store.getFrame(fine.frameId)?.html.includes(NEXT.url), { timeout: 5000 }).toBe(true)
       expect(error).toHaveBeenCalledWith(expect.stringContaining(broken.canvasId), expect.any(Error))
     })
   })

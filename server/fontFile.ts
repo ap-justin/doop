@@ -169,7 +169,8 @@ function nameRecords(name: Buffer): Map<number, string> {
     const rank = platform === 3 ? (language === 0x409 ? 0 : 1) : platform === 0 ? 2 : platform === 1 ? 3 : 9
     if (rank === 9) continue
     const value = (platform === 1 ? bytes.toString('latin1') : utf16be(bytes)).replace(/\0/g, '').trim()
-    if (!value) continue
+    /* Some files store "false" in place of a name. Let another language or family record win. */
+    if (!value || /^false$/i.test(value)) continue
     const prior = best.get(id)
     if (!prior || rank < prior.rank) best.set(id, { rank, value })
   }
@@ -269,12 +270,20 @@ function formatOf(buf: Buffer): FontFormat | undefined {
   if (sig === 'wOFF') return 'woff'
   if (sig === 'OTTO') return 'opentype'
   if (sig === 'true' || buf.readUInt32BE(0) === 0x00010000) return 'truetype'
-  if (sig === 'ttcf') fail('font collections are not supported — upload one face per file')
   return undefined
+}
+
+/** An imported @font-face already supplies its descriptors. Only the file
+ * type is needed to serve it, even for a subset without a family name. */
+export function sniffFont(buf: Buffer) {
+  const format = formatOf(buf)
+  return format && FORMATS[format]
 }
 
 /** The format and identity of an uploaded font, or a reason it is refused. */
 export function readFontFile(buf: Buffer, fileName = '', override: FontOverride = {}): FontFileInfo {
+  if (buf.length >= 12 && buf.toString('latin1', 0, 4) === 'ttcf')
+    fail('font collections are not supported — upload one face per file')
   const format = formatOf(buf)
   if (!format) fail('not a font file — ttf, otf, woff and woff2 are accepted')
   let tables: Tables
@@ -289,7 +298,7 @@ export function readFontFile(buf: Buffer, fileName = '', override: FontOverride 
   const names = nameRecords(name)
   /* typographic family (16) groups weights that legacy family (1) splits */
   const family = (names.get(16) ?? names.get(1) ?? '').replace(/\s+/g, ' ').slice(0, 100)
-  if (!family) fail('the font does not name its family')
+  if (!family) fail('the font has no valid family name — try another font file')
   const subfamily = names.get(17) ?? names.get(2)
   const read = weightOf(tables, subfamily)
   const weight = override.weight === undefined ? read : { weight: String(override.weight), source: 'override' as const }
