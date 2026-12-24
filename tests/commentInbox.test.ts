@@ -383,6 +383,24 @@ describe('comment inbox MCP tools', () => {
     }
   })
 
+  it('reads a watched share-link canvas that has left memory', async () => {
+    const shared = store.getCanvas('c-private')!
+    await db.update(t.canvases).set({ linkAccess: 'view' }).where(eq(t.canvases.id, 'c-private'))
+    await note('linked', 'c-private', 'Seen through the link', 1)
+    const { call, close } = await connect()
+    try {
+      shared.linkAccess = 'view'
+      expect((await call('watch_canvas', { canvas_id: 'c-private', agent_name: 'Robin' })).isError).toBe(false)
+      store.canvases.delete('c-private')
+      expect((await call('get_comment_inbox', { agent_name: 'Robin' })).parsed).toMatchObject([{ id: 'linked' }])
+    } finally {
+      await db.update(t.canvases).set({ linkAccess: null }).where(eq(t.canvases.id, 'c-private'))
+      delete shared.linkAccess
+      store.canvases.set('c-private', shared)
+      await close()
+    }
+  })
+
   it('separates watches by account and exact agent name', async () => {
     const shared = store.getCanvas('c-watch')!
     shared.linkAccess = 'view'

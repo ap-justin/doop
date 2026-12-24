@@ -302,6 +302,9 @@ describe.skipIf(!findBrowserPath())('components in the editor', { timeout: 60_00
       const width = document.querySelector<HTMLInputElement>('input[aria-label="Width"]')
       return width && width.value !== '160' && !document.querySelector('button[aria-label="Reset width"]')
     })
+    /* a canvas opens on the Comment tool, which shows no resize handles */
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.keyboard.press('v')
     const handle = await page.waitForSelector('[data-resize-handle="e"]', { visible: true })
     const box = await handle!.boundingBox()
     const x = box!.x + box!.width / 2

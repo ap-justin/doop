@@ -153,8 +153,8 @@ it.each(cases)(
   30_000,
 )
 
-/* This deployment ran its own migrations (0090 to 0093 here) between two of the earlier journal's,
-   ending at the comment watches. */
+/* This deployment ran its own migrations (0090 to 0093 here) at other places in the
+   earlier journal: the first three midway, the comment watches last. */
 const DEPLOYMENT_OWN = [90, 91, 92, 93]
 const LAST_DEPLOYED = 1797320259247
 

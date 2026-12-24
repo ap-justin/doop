@@ -205,7 +205,7 @@ export function registerFolderTools(server: McpServer, ctx: ToolContext): void {
       const canvas = await canvasFor(canvas_id, 'edit')
       if (!canvas) return noCanvas(canvas_id)
       if (workspace_id !== undefined) {
-        /* nor does it take a canvas out of them */
+        /* a limited key never moves a canvas out of its workspaces */
         if (workspaceLimit && workspace_id === null)
           return err('this agent key works only in its workspaces, so it cannot move a canvas to personal space')
         if (workspace_id !== null && !limitIncludes(workspaceLimit, workspace_id))

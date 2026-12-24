@@ -743,7 +743,7 @@ describe.skipIf(!ACTORS)('every command family on the actor host', { timeout: 24
       const { canvasId, frames } = pair[side]
       for (const name of ['Screen', 'Other']) {
         const html = store.getFrame(frames[name]!)!.html
-        const use = /<span class="badge"[^>]*data-doop-instance="cmp-Badge-0"[^>]*>[^<]*<\/span>/.exec(html)![0]
+        const use = /<span class="badge[^"]*"[^>]*data-doop-instance="cmp-Badge-0"[^>]*>[^<]*<\/span>/.exec(html)![0]
         const edited =
           name === 'Other'
             ? html.replace(use, use.replace(/ data-doop-id="[^"]*"/, ''))

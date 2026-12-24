@@ -106,7 +106,7 @@ export interface FrameWriteStore {
    *  there (shared/frameCommands.ts `CanvasSupplies`): templates are then read and derived in
    *  that form too, so an instance whose icon a write rehosted is not an override */
   readonly iconOrigin?: string
-  /** A frame's stylesheets with the faces a published font replaced read as the canvas's own:
+  /** A frame's stylesheets with the faces an uploaded font replaced read as the library's own:
    *  a main whose rule still loads a replaced face's file derives the library's face. A store
    *  that leaves this out derives the rules as they are written. */
   faceRules?(css: string): string

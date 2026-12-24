@@ -4,6 +4,7 @@ import { api, noticeFailure } from '../lib/api'
 import { trackComponentInteraction } from '../lib/componentEvents'
 import { COMPONENT_DRAG_TYPE, goToMain, placeComponent, removeComponent, renameComponent } from '../lib/components'
 import { useT } from '../lib/i18n'
+import { useLean } from '../lib/lean'
 import type { useCanvasLibrary } from '../lib/library'
 import { useLibraryResume } from '../lib/libraryResume'
 import { cn } from '@/lib/utils'
@@ -80,6 +81,7 @@ export function ComponentsPanel({ shared }: { shared: ReturnType<typeof useCanva
   const components = useStore((s) => s.canvas?.components)
   const canvasName = useStore((s) => s.canvas?.name)
   const canEdit = useStore(canEditOpenCanvas)
+  const lean = useLean()
   const previewStamp = usePreviewStamp()
   /* the publish dialog (`only` = opened from that component's menu) and the way to a library */
   const [publishing, setPublishing] = useState<{ only?: string } | null>(null)
@@ -193,10 +195,12 @@ export function ComponentsPanel({ shared }: { shared: ReturnType<typeof useCanva
             <Button size="sm" onClick={() => setBrowsing('canvases')}>
               {t('components.importFromCanvas')}
             </Button>
-            <Button size="sm" onClick={() => setBrowsing('community')}>
-              <WebIcon size="rail" aria-hidden />
-              {t('components.browseCommunity')}
-            </Button>
+            {!lean && (
+              <Button size="sm" onClick={() => setBrowsing('community')}>
+                <WebIcon size="rail" aria-hidden />
+                {t('components.browseCommunity')}
+              </Button>
+            )}
           </div>
         )}
         {shown.length === 0 && (
