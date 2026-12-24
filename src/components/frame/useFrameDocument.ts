@@ -72,9 +72,12 @@ export function useFrameDocument({
   }, [frame.id, starting])
   /* the saved source of the runtime's last edit, and which edit it was built
      from. It is sent back in when the save changed it (a hosted font's link
-     added) or it needs more from the canvas (a token's value); the runtime
-     takes it only if it has made no edit since */
+     added) or what the canvas supplies to it changed (a token's value); the
+     runtime takes it only if it has made no edit since */
   const savedEdit = useRef<{ html: string; edit: number } | null>(null)
+  /* counts the runtime's saves: one that leaves the html as it was still has to send the
+     document again when the runtime dropped the last one */
+  const [saves, setSaves] = useState(0)
 
   /* serialized edits stream out of the iframe; save through the human path */
   function saveEdited(serialized: string, discrete: boolean, edit: number | null) {
@@ -99,6 +102,7 @@ export function useFrameDocument({
     savedEdit.current = edit !== null ? { html, edit } : null
     const before = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)?.html
     if (before !== undefined) commitFrameEdit(frame.id, { html: before }, { html }, discrete)
+    setSaves((n) => n + 1)
   }
 
   const runtime = useFrameRuntime({
@@ -145,7 +149,7 @@ export function useFrameDocument({
     return () => {
       cancelled = true
     }
-  }, [runtimeReady, html, composed, shared, frame.html, frame.id, editing, suspendPost])
+  }, [runtimeReady, html, composed, shared, frame.html, frame.id, editing, suspendPost, saves])
 
   // The same HTML can be posted twice. A hit test must wait for the latest acknowledgement.
   const isDocumentCurrent = useCallback(

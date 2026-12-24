@@ -367,7 +367,7 @@ const handlers: { [T in CommandType]: (d: EditorMessageOf<T>, ev: MessageEvent) 
        whose save is still waiting, or one already sent. Rendering it would
        put those edits back as they were, and the waiting save would then
        send the older document. It is dropped; the newer edit's save comes
-       back the same way, built from that one. */
+       back the same way if it needs to, built from that one. */
     if (typeof d.basis === 'number' && (d.basis !== editsSent || styleSavePending())) {
       if (d.reqId) answer('doop:html-result', d.reqId, { outdated: true })
       return
