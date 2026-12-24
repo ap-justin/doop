@@ -8,6 +8,7 @@ import type { Canvas } from '../shared/types'
    welcome survey, whose answers a self-hosted canvas has no use for. */
 
 const onboarding = vi.hoisted(() => vi.fn(() => Promise.resolve({ profile: null })))
+const account = vi.hoisted(() => ({ loaded: true }))
 
 vi.mock('../src/lib/api', () => ({
   api: {
@@ -27,7 +28,7 @@ vi.mock('../src/lib/posthog', () => ({ posthog: { capture: vi.fn() } }))
 vi.mock('../src/lib/auth', () => ({ authClient: { useSession: () => ({ data: { user: { id: 'alice' } } }) } }))
 vi.mock('../src/lib/me', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useMe: (userId: string | undefined) => (userId ? { id: userId } : null),
+  useMe: (userId: string | undefined) => (userId && account.loaded ? { id: userId } : null),
 }))
 vi.mock('../src/lib/accountPassword', () => ({ accountHasPassword: () => Promise.resolve(false) }))
 vi.mock('../src/components/DeleteAccount', () => ({ DeleteAccountCard: () => null }))
@@ -190,16 +191,29 @@ describe('the welcome survey', () => {
     onboarding.mockClear()
   })
 
-  it('opens for an account with no answers when lean is off, holding other prompts until it is known', async () => {
+  afterEach(() => {
+    account.loaded = true
+  })
+
+  /* the page is up before the account has loaded, as on a real visit */
+  async function openPage() {
+    account.loaded = false
     await act(async () => root.render(<Page />))
+    account.loaded = true
+    await act(async () => root.render(<Page />))
+  }
+
+  it('opens for an account with no answers when lean is off, holding other prompts until it is known', async () => {
+    await openPage()
     expect(survey()).not.toBeNull()
     expect(pending[0]).toBe(true)
+    expect(pending.slice(0, -1)).not.toContain(false)
     expect(pending.at(-1)).toBe(false)
   })
 
   it('never opens, loads or holds other prompts when lean is on', async () => {
     setLean(true)
-    await act(async () => root.render(<Page />))
+    await openPage()
     expect(survey()).toBeNull()
     expect(onboarding).not.toHaveBeenCalled()
     expect(pending).not.toContain(true)
