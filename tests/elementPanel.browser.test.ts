@@ -1506,6 +1506,8 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
       window.holdNextDocument = true
     })
     await page.click('[data-slot="popover-content"] [role="option"]:nth-child(2)')
+    /* the closing menu gives focus back to its button */
+    await page.waitForFunction(() => !document.querySelector('[data-slot="popover-content"]'))
     await frame.waitForFunction(() => window.heldDocument)
     const held = await frame.evaluate(() => window.heldDocument)
     /* the frame takes messages from the editor page alone, so the page posts it again */

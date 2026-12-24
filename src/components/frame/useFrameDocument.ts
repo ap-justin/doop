@@ -135,7 +135,7 @@ export function useFrameDocument({
     noteFrameDocument(frame.id, null)
     let cancelled = false
     void requestFrame(frame.id, 'doop:html', { html: composed, basis }).then((reply) => {
-      /* outdated: the runtime has edited since; that edit's save comes back instead */
+      /* outdated: the runtime has edited since; that edit's save comes back instead if it needs to */
       if (!reply || reply.outdated) return
       shownShared.current = shared
       /* the runtime shows documents in the order they were posted: a crop
