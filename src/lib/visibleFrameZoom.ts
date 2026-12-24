@@ -90,8 +90,8 @@ export function releaseFrameDensity(frame: HTMLIFrameElement, zoom: number | 'pa
 }
 
 /** Shrinks a holder to the part of its frame inside the stage, in whole design
- *  px. Chromium captures all of an element at its size on screen, so a whole
- *  frame at 8x takes gigabytes. Returns the change without making it, so many
+ *  px. Chromium captures all of an element at its size on screen, so a large
+ *  frame at 8x can take gigabytes. Returns the change without making it, so many
  *  frames share one layout, or null when no part is inside: a turned frame's
  *  bounds can overlap the stage while the frame itself does not. */
 function crop(holder: HTMLElement, frame: HTMLIFrameElement, stage: DOMRect) {

@@ -273,7 +273,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       await visibleDrawing('Right', '#rect')
       await expect.poll(settled).toEqual(['2 ', '2 '])
       await answerZoomReady(page)
-      /* 1s instead of 64ms, so a slow runner still sees it; a pan ends it early */
+      /* hold the picture for 1s instead of 64ms, so a slow runner still sees it; a pan ends it early */
       await page.addStyleTag({
         content: '.zoom-settle::view-transition-group(*) { animation-duration: 1s !important }',
       })

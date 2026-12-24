@@ -211,9 +211,9 @@ export function FrameSurface({
           style={{ left: -bleed, top: -bleed, ...(bleed ? { pointerEvents: 'none' } : null) }}
         >
           {/* always there, so React never moves the iframe in the DOM (that
-              reloads it). Far off screen useParkedFrames moves the iframe out of
-              it and back, without a reload. It keeps the frame's size while the
-              box around it shrinks */}
+              reloads it). Off screen useParkedFrames moves the iframe out of it
+              and back, without a reload. It keeps the frame's size while the box
+              around it shrinks, so the zoom preview that fills it stays in place */}
           <div
             ref={homeRef}
             data-frame-home={frame.id}

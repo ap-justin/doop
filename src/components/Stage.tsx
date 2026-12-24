@@ -1018,7 +1018,7 @@ export function Stage({
 
   return (
     <>
-      {/* Keep parked documents outside the visible stage.
+      {/* Keep parked documents out of the world, which the camera moves.
           One transparent pixel inside the viewport keeps their paint available. */}
       <div
         ref={parkRef}
