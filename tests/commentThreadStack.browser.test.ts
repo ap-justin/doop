@@ -72,7 +72,7 @@ describe.skipIf(!findBrowserPath())('comment thread stacking', { timeout: 30_000
     )
     await page.waitForSelector('[aria-label="Canvas tools"]')
     await page.evaluate(() => window.rulersHarness.viewport({ x: 40, y: 40, zoom: 1 }))
-    /* an iframe can't be hit while Chromium takes the picture held over a zoom */
+    /* an iframe can't be hit until the picture held over a zoom is gone */
     await waitForFrameZoom(page, seededFrames.length)
   }
 

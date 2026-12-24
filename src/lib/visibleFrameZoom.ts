@@ -64,10 +64,10 @@ function showZoomPreview(frame: HTMLIFrameElement) {
   preview.cleanup = window.setTimeout(() => discardZoomPreview(frame), PREVIEW_LIFETIME_MS)
 }
 
-/* Scoped transitions are available in newer Chromium. While one captures an
-   element, a press on anything inside lands on an ancestor instead. So each
-   frame is captured on the box around its iframe: the surface's shield, the
-   pins and the titles are outside it and keep taking the pointer. */
+/* Scoped transitions are available in newer Chromium. Until one ends, a press
+   on anything inside its element lands on an ancestor instead. So each frame
+   is captured on the box around its iframe: the surface's shield, the pins
+   and the titles are outside it and keep taking the pointer. */
 type Holder = HTMLElement & Partial<Pick<Document, 'startViewTransition'>>
 
 /** Chromium passes an iframe's own CSS zoom into its document as pixel

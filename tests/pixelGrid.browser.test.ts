@@ -96,7 +96,7 @@ describe.skipIf(!findBrowserPath())('pixel grid', { timeout: 30_000 }, () => {
     )
     await page.waitForSelector('[aria-label="Canvas tools"]')
     await page.evaluate((vp) => window.rulersHarness.viewport(vp), CAMERA)
-    /* the iframe can't be hit while Chromium takes the picture held over a zoom */
+    /* the iframe can't be hit until the picture held over a zoom is gone */
     await waitForFrameZoom(page, 1)
     await page.waitForSelector('[data-pixel-grid="paper"]:not([hidden])')
     /* the pins pop in; their resting box is the one to hit */
