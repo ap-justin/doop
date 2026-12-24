@@ -17,14 +17,15 @@ ARG VITE_POSTHOG_HOST
 ARG VITE_POSTHOG_INTERNAL_DOMAINS
 
 RUN bun run build
-# The bundle directory holds server.mjs, the migrations, background seed and stall watcher worker
-# it loads from its own directory, and node_modules with just the external packages and their dependencies.
-# --without=@electric-sql/pglite leaves the embedded database out of both and starts the
-# bundle through a check that prints why and exits 1 when DATABASE_URL is unset.
+# The bundle directory holds server.mjs, the files it opens from its own directory (each module it
+# starts as a worker thread, the migrations and the background seed), and node_modules with just the
+# external packages and their dependencies. The script fails on a worker file it cannot find.
+# --without=@electric-sql/pglite leaves the embedded database out of the directory and starts the
+# server through a check that prints why and exits 1 when DATABASE_URL is unset.
 RUN bun scripts/bundle-server.mjs --without=@electric-sql/pglite
 
 # ---- runtime ----
-FROM node:26.13.1-slim
+FROM node:26.15.1-slim
 WORKDIR /app
 
 # Chromium for get_frame_screenshot (puppeteer-core drives the system browser). The
@@ -57,6 +58,16 @@ RUN out="$(env -u DATABASE_URL timeout 60 node server.mjs 2>&1)"; code=$?; \
     printf 'server.mjs without DATABASE_URL: exit %s, expected 1 and the no-embedded-database message\n%s\n' "$code" "$out" >&2; \
     exit 1; \
   fi
+# Fails the build if a worker cannot load here, as when it imports a package the bundle leaves
+# out: the server starts workers on demand, so it would boot and then fail someone's edit.
+# stallWatcher.mjs is not a pool worker and only runs inside the thread the server gives it.
+# NODE_ENV=development because workers read the server's settings as they load, and production
+# requires a sign-in secret and URL that a build does not have.
+RUN for worker in *.mjs; do \
+    case "$worker" in server.mjs | stallWatcher.mjs) continue ;; esac; \
+    NODE_ENV=development timeout 60 node -e "import('./$worker').then((m) => process.exit(typeof m.default === 'function' ? 0 : 1))" \
+      || { echo "$worker does not load as a worker" >&2; exit 1; }; \
+  done
 
 EXPOSE 4400
 HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://localhost:'+process.env.PORT+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

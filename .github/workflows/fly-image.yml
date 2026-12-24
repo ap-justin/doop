@@ -1,0 +1,58 @@
+name: Fly image
+
+# Dockerfile.fly ships one bundled server file, so what the server opens by path at run time can be
+# missing from the image while every other check passes. This builds the image and works in it.
+on:
+  pull_request:
+    # no `synchronize`: a push to an open pull request builds nothing, so start that run by hand
+    types: [opened, ready_for_review]
+    paths:
+      - Dockerfile.fly
+      - .github/workflows/fly-image.yml
+      - scripts/bundle-server.mjs
+      - scripts/check-fly-image.mjs
+      - server/**
+      - shared/**
+      - package.json
+      - bun.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fly-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: doop
+          POSTGRES_DB: doop
+          # reachable from this job's runner only, and gone with it
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U doop" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - run: docker build -f Dockerfile.fly -t doop-fly .
+      - name: Start the image
+        run: |
+          docker run -d --name doop --network host \
+            -e DATABASE_URL=postgres://doop@localhost:5432/doop \
+            -e BETTER_AUTH_URL=http://localhost:4400 \
+            -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
+            -e SECRETS_ENCRYPTION_KEYS="ci:$(openssl rand -base64 32)" \
+            doop-fly
+      - run: node scripts/check-fly-image.mjs http://localhost:4400 -- docker restart doop
+      - if: failure()
+        run: docker logs --tail 200 doop
