@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Canvas } from '../shared/types'
 
 /* What lean mode swaps or hides because the in-app Doop Agent is gone, and the
-   welcome survey, whose answers a self-hosted canvas has no use for. */
+   welcome survey, whose answers a lean server has no use for. */
 
 const onboarding = vi.hoisted(() => vi.fn(() => Promise.resolve({ profile: null })))
 const account = vi.hoisted(() => ({ loaded: true }))
@@ -179,7 +179,7 @@ describe('the welcome survey', () => {
     [...container.querySelectorAll('button')].find((button) => button.textContent === 'Update answers')
   let pending: boolean[]
 
-  /* what Home and a canvas do with the hook: render the survey, hold other prompts while it is pending */
+  /* renders the survey as Home and a canvas do, and records `pending`, which Home holds its other prompts on */
   function Page() {
     const ask = useOnboardingAsk('alice')
     pending.push(ask.pending)
