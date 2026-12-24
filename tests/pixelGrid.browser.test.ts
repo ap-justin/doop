@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import sharp from 'sharp'
 import { findBrowserPath } from '../server/screenshot'
-import { fixtureUrl, pagePerTest } from './browser'
+import { fixtureUrl, pagePerTest, waitForFrameZoom } from './browser'
 import type { ElementComment, Frame } from '../shared/types'
 
 /* The fixture's stage starts 40px down the page. At 800% the grid is fully on. */
@@ -96,6 +96,8 @@ describe.skipIf(!findBrowserPath())('pixel grid', { timeout: 30_000 }, () => {
     )
     await page.waitForSelector('[aria-label="Canvas tools"]')
     await page.evaluate((vp) => window.rulersHarness.viewport(vp), CAMERA)
+    /* the iframe can't be hit until the picture held over a zoom is gone */
+    await waitForFrameZoom(page, 1)
     await page.waitForSelector('[data-pixel-grid="paper"]:not([hidden])')
     /* the pins pop in; their resting box is the one to hit */
     await page.evaluate(() =>
@@ -126,12 +128,8 @@ describe.skipIf(!findBrowserPath())('pixel grid', { timeout: 30_000 }, () => {
     await page.evaluate((vp) => window.rulersHarness.viewport(vp), { ...CAMERA, zoom })
     await page.waitForFunction(
       (zoom) => {
-        const stage = document.querySelector('.stage')!
-        const frame = stage.querySelector<HTMLIFrameElement>('iframe[title="Card"]')!
-        return (
-          Number(frame.style.zoom) === zoom &&
-          (!('startViewTransition' in stage) || !stage.matches(':active-view-transition'))
-        )
+        const frame = document.querySelector<HTMLIFrameElement>('.stage iframe[title="Card"]')!
+        return Number(frame.style.zoom) === zoom && !frame.closest<HTMLElement>('.zoom-settle')?.style.overflow
       },
       {},
       zoom,

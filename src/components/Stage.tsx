@@ -1018,7 +1018,7 @@ export function Stage({
 
   return (
     <>
-      {/* Keep parked documents outside the visible stage's zoom snapshot.
+      {/* Keep parked documents out of the world, which the camera moves.
           One transparent pixel inside the viewport keeps their paint available. */}
       <div
         ref={parkRef}
@@ -1034,7 +1034,7 @@ export function Stage({
            `.stage` to map screen coordinates into the canvas. No CSS is
            attached to it — everything visual is in the utilities beside it. */
           className={cn(
-            'stage zoom-settle absolute inset-0 touch-none overflow-clip',
+            'stage absolute inset-0 touch-none overflow-clip',
             panning
               ? 'cursor-grabbing! [&_*]:cursor-grabbing!'
               : panMode || tool === 'hand'

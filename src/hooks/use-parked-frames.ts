@@ -139,8 +139,7 @@ export function useParkedFrames(
           const display = far ? 'none' : ''
           if (box && box.style.display !== display) box.style.display = display
         } else if (first && vp.zoom > 1) {
-          // A new document has no previous pixels to preserve. Start it sharp
-          // so a delayed stage capture cannot swallow the next drawing press.
+          // A new document has no previous pixels to preserve. Start it sharp.
           setFrameDensity(iframe, layoutZoomFor(vp.zoom, MAX_ZOOM))
         } else if (away) unpark(home)
         else releaseFrameDensity(iframe, vp.zoom)

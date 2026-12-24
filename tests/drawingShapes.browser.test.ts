@@ -54,7 +54,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await page.click('[aria-label="Circle"]')
     await drag([220, 200], [320, 260])
     expect((await waitForFrames(1))[0]).toMatchObject({ width: 50, height: 50 })
-    // The circle must already be sharp. A delayed stage capture can swallow the next press.
+    // A new shape has no earlier picture to hold, so it must already be sharp.
     expect(
       await page.$eval('iframe', (el) => ({
         background: getComputedStyle(el).backgroundColor,
@@ -973,6 +973,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     const source = layerFrame('<p id="text" style="width:100px;height:80px;margin:50px">Edit me</p>')
     await seedFrames([source])
     await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 }))
+    /* the presses inside the iframe below need the picture held over the zoom gone */
+    await waitForFrameZoom(page, 1)
     const text = await visibleDrawing('Layers', '#text')
     await page.mouse.click(text.x + 20, text.y + 10, { count: 2, delay: 60 })
     const iframe = (await (await page.$('iframe[title="Layers"]'))!.contentFrame())!

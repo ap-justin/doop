@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import { findBrowserPath } from '../server/screenshot'
-import { editingFrame, pagePerTest } from './browser'
+import { answerZoomReady, editingFrame, pagePerTest } from './browser'
 import { canvasFrame, openCanvasPage, showCanvasPage } from './canvasPageFixture'
 
 /* While a frame's text is being edited the canvas lifts its shield, so a
@@ -95,6 +95,31 @@ describe.skipIf(!findBrowserPath())('zooming over a frame being edited', { timeo
     await wheelWith('Control', at, -20)
     /* the stage's own mapping: exp(-deltaY / 100) */
     expect((await surface()).width / before).toBeCloseTo(Math.exp(0.2), 2)
+  })
+
+  it('keeps the edited text under the pointer while the frame sharpens', async () => {
+    const at = await editText()
+    await answerZoomReady(page)
+    const sampled = page.evaluate(async ({ x, y }) => {
+      const iframe = document.querySelector('iframe')!
+      const density = iframe.style.zoom
+      let missed = 0
+      /* a message loop, since animation frames wait while Chromium captures */
+      const { port1, port2 } = new MessageChannel()
+      await new Promise<void>((resolve, reject) => {
+        const giveUp = performance.now() + 10_000
+        port1.onmessage = () => {
+          if (document.elementFromPoint(x, y) !== iframe) missed++
+          if (iframe.style.zoom !== density) resolve()
+          else if (performance.now() > giveUp) reject(new Error(`still at zoom "${density}"`))
+          else port2.postMessage(null)
+        }
+        port2.postMessage(null)
+      })
+      return missed
+    }, at)
+    await wheelWith('Control', at, -100)
+    expect(await sampled).toBe(0)
   })
 
   it('zooms about the pointer on a rotated frame', async () => {

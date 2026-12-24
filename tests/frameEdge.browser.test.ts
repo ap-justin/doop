@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import sharp from 'sharp'
 import { findBrowserPath } from '../server/screenshot'
-import { fixtureUrl, pagePerTest } from './browser'
+import { answerZoomReady, fixtureUrl, pagePerTest } from './browser'
 import type { Canvas, Frame } from '../shared/types'
 
 /* the part of the rulers fixture's harness used here (rulers.browser.test.ts
@@ -61,7 +61,9 @@ describe.skipIf(!findBrowserPath())('frame edge', { timeout: 60_000 }, () => {
 
   /** a screenshot's pixels, as brightness (mean of R, G, B) per pixel */
   async function grab(clip: { x: number; y: number; width: number; height: number }) {
-    const png = await page.screenshot({ clip, type: 'png' })
+    /* By default Chrome makes the page 1×1 for a moment before a clipped shot. On a slow
+       machine the stage sees that resize and drops the picture it holds. */
+    const png = await page.screenshot({ clip, type: 'png', captureBeyondViewport: false })
     const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true })
     const at = (x: number, y: number) => {
       const i = (y * info.width + x) * 3
@@ -152,7 +154,7 @@ describe.skipIf(!findBrowserPath())('frame edge', { timeout: 60_000 }, () => {
 
   it('sharpens the visible frame without scoped transition support', async () => {
     await page.evaluate((x) => {
-      Object.defineProperty(document.querySelector('.stage'), 'startViewTransition', { value: undefined })
+      delete (Element.prototype as Partial<Pick<Document, 'startViewTransition'>>).startViewTransition
       window.rulersHarness.viewport({ x: 100 - x * 1.25, y: 40, zoom: 1.25 })
     }, DARK.x)
     await page.waitForFunction(
@@ -167,16 +169,17 @@ describe.skipIf(!findBrowserPath())('frame edge', { timeout: 60_000 }, () => {
 
   it('shows the whole design under the live document on a jump from 1600% to 8%', async () => {
     await page.evaluate((x) => window.rulersHarness.viewport({ x: 100 - x * 16, y: 40, zoom: 16 }), DARK.x)
-    await page.waitForFunction(
-      () =>
-        document.querySelector<HTMLIFrameElement>('iframe[title="Dark design"]')?.style.zoom === '16' &&
-        !document.querySelector('.stage')!.matches(':active-view-transition'),
-    )
+    await page.waitForFunction(() => {
+      const frame = document.querySelector<HTMLIFrameElement>('iframe[title="Dark design"]')
+      return frame?.style.zoom === '16' && !frame.closest<HTMLElement>('.zoom-settle')?.style.overflow
+    })
     // Simulate the missing tiles in an out-of-process iframe. The bottom
     // right of this frame was far outside the viewport at 1600%.
     const hide = await page.addStyleTag({ content: '.world iframe[title="Dark design"] { opacity: 0 }' })
     await settle(0.08)
     const selector = '[data-frame-home="dark"] > canvas'
+    /* the preview is drawn in the background, so it can show a moment after the zoom out */
+    await page.waitForSelector(selector)
     const preview = await page.$eval(selector, (canvas) => ({
       width: (canvas as HTMLCanvasElement).width,
       behind: canvas.nextElementSibling?.tagName,
@@ -196,21 +199,21 @@ describe.skipIf(!findBrowserPath())('frame edge', { timeout: 60_000 }, () => {
       const viewport = { x: 100 - DARK.x * 1.25, y: 40, zoom: 1.25 }
       if (density === 1) {
         await page.evaluate((vp) => window.rulersHarness.viewport(vp), viewport)
-        await page.waitForFunction(
-          () =>
-            document.querySelector<HTMLIFrameElement>('iframe[title="Dark design"]')?.style.zoom === '2' &&
-            !document.querySelector('.stage')!.matches(':active-view-transition'),
-        )
+        await page.waitForFunction(() => {
+          const frame = document.querySelector<HTMLIFrameElement>('iframe[title="Dark design"]')
+          return frame?.style.zoom === '2' && !frame.closest<HTMLElement>('.zoom-settle')?.style.overflow
+        })
         viewport.zoom = 0.9
         viewport.x = 100 - DARK.x * viewport.zoom
       }
+      await answerZoomReady(page)
       /* Puppeteer normally runs sandboxed iframes in process. Simulate the white
        gap before an out-of-process iframe paints at the new scale, and stretch the hold
        so that sampling it does not depend on the speed of the test runner. */
       await page.addStyleTag({
         content: `
         .world iframe[style*="zoom: ${density};"] { visibility: hidden }
-        .stage::view-transition-group(*) { animation-duration: 30s !important }
+        .zoom-settle::view-transition-group(*) { animation-duration: 30s !important }
       `,
       })
       await page.evaluate((vp) => window.rulersHarness.viewport(vp), viewport)

@@ -201,48 +201,56 @@ export function FrameSurface({
             }}
           />
         )}
-        {/* always there, so React never moves the iframe in the DOM (that
-                reloads it): it carries the iframe out by the bleed margin. Far
-                off screen useParkedFrames moves the iframe out of it and back,
-                without a reload */}
+        {/* carries the iframe out by the bleed margin; visibleFrameZoom shrinks
+            it to the part on screen while the frame sharpens */}
         <div
-          ref={homeRef}
-          data-frame-home={frame.id}
-          className="relative"
+          className="zoom-settle relative"
+          data-editing={editing || undefined}
           /* the margin is drawn, never pointed at: presses outside the box
-                 belong to the canvas, so neither this box nor the iframe takes them */
+             belong to the canvas, so neither this box nor the iframe takes them */
           style={{ left: -bleed, top: -bleed, ...(bleed ? { pointerEvents: 'none' } : null) }}
         >
-          <iframe
-            ref={iframeRef}
-            className="relative block border-none bg-transparent"
-            data-bleed={bleed || undefined}
-            data-standalone={standalone ? '' : undefined}
-            title={frame.name}
-            {...{ [DOOP_ATTR.frame]: '' }}
-            sandbox="allow-scripts"
-            srcDoc={FRAME_BOOTSTRAP}
-            /* Chromium's zoom and inverse transform are set on visible
-               iframes by visibleFrameZoom. WebKit needs the world's zoom
-               undone here to keep viewport units and measurements exact. */
-            style={{
-              width: frame.width + 2 * bleed,
-              height: frame.height + 2 * bleed,
-              ...(imageShown ? { opacity: 0 } : null),
-              /* while editing, the document takes the pointer back */
-              ...(bleed ? { pointerEvents: editing ? 'auto' : 'none' } : null),
-              ...(FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY
-                ? null
-                : { zoom: counterZoom(layoutZoom), transform: `scale(${layoutZoom})` }),
-              transformOrigin: '0 0',
-              /* Chromium paints an opaque backdrop behind an iframe whose
-                   color scheme differs from its document's; the page's dark
-                   scheme reaches this element by inheritance while a
-                   standalone element's document is light, so a shape on the
-                   dark canvas sat on a white square */
-              ...(standalone ? { colorScheme: 'light' } : null),
-            }}
-          />
+          {/* always there, so React never moves the iframe in the DOM (that
+              reloads it). Off screen useParkedFrames moves the iframe out of it
+              and back, without a reload. It keeps the frame's size while the box
+              around it shrinks, so the zoom preview that fills it stays in place */}
+          <div
+            ref={homeRef}
+            data-frame-home={frame.id}
+            className="relative"
+            style={{ width: frame.width + 2 * bleed, height: frame.height + 2 * bleed }}
+          >
+            <iframe
+              ref={iframeRef}
+              className="relative block border-none bg-transparent"
+              data-bleed={bleed || undefined}
+              data-standalone={standalone ? '' : undefined}
+              title={frame.name}
+              {...{ [DOOP_ATTR.frame]: '' }}
+              sandbox="allow-scripts"
+              srcDoc={FRAME_BOOTSTRAP}
+              /* Chromium's zoom and inverse transform are set on visible
+                 iframes by visibleFrameZoom. WebKit needs the world's zoom
+                 undone here to keep viewport units and measurements exact. */
+              style={{
+                width: frame.width + 2 * bleed,
+                height: frame.height + 2 * bleed,
+                ...(imageShown ? { opacity: 0 } : null),
+                /* while editing, the document takes the pointer back */
+                ...(bleed ? { pointerEvents: editing ? 'auto' : 'none' } : null),
+                ...(FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY
+                  ? null
+                  : { zoom: counterZoom(layoutZoom), transform: `scale(${layoutZoom})` }),
+                transformOrigin: '0 0',
+                /* Chromium paints an opaque backdrop behind an iframe whose
+                     color scheme differs from its document's; the page's dark
+                     scheme reaches this element by inheritance while a
+                     standalone element's document is light, so a shape on the
+                     dark canvas sat on a white square */
+                ...(standalone ? { colorScheme: 'light' } : null),
+              }}
+            />
+          </div>
         </div>
         {/* a standalone element is see-through: the paper's grid shows */}
         {!standalone && <PixelGrid />}

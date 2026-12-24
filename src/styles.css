@@ -1048,16 +1048,17 @@ body[data-panel-resizing] * {
   }
 }
 
-/* Keep the last complete stage visible for the first few paints at a new
-   iframe density. A crossfade would show the incomplete paint through it.
-   Stage clips the capture to the viewport, including on a very large board. */
+/* Keep a frame's last complete picture visible for the first few paints at a
+   new iframe density, then switch at once. A crossfade would show the incomplete
+   paint, and a see-through frame looks darker while both pictures show. */
 .zoom-settle::view-transition {
   pointer-events: none;
 }
 .zoom-settle::view-transition-group(*) {
   animation-duration: 64ms;
 }
-.zoom-settle::view-transition-old(*) {
+.zoom-settle::view-transition-old(*),
+.zoom-settle::view-transition-new(*) {
   animation-timing-function: step-end;
 }
 
