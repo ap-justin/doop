@@ -24,7 +24,7 @@ import {
   waitForFrames,
 } from './drawingPage'
 import type { Frame } from '../shared/types'
-import { screenshotPath, waitForFrameZoom } from './browser'
+import { answerZoomReady, screenshotPath, waitForFrameZoom } from './browser'
 
 describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }, () => {
   drawingPage()
@@ -211,6 +211,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       () => document.querySelector<HTMLIFrameElement>('iframe[title="Layers"]')?.style.zoom === '2',
     )
     await waitForFrameZoom(page, 1)
+    await answerZoomReady(page)
     const hits = await page.evaluate(async () => {
       const iframe = document.querySelector<HTMLIFrameElement>('iframe[title="Layers"]')!
       const surface = iframe.closest('[data-frame-surface]')!
@@ -234,7 +235,6 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
         return swap
       } as typeof proto.startViewTransition
       window.drawingHarness.viewport({ x: 40, y: 20, zoom: 3 })
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       const before = onTarget()
       const missed = { surface: 0, title: 0 }
       let captured = 0
@@ -270,7 +270,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       await seedFrames([left, { ...left, id: 'right', name: 'Right', x: 800, rotation: 90 }])
       await page.evaluate(() => window.drawingHarness.viewport({ x: -1000, y: 0, zoom: 2 }))
       await expect.poll(settled).toEqual(['2 ', '2 '])
-      /* longer than a slow runner takes to look, and gone with a pan or at the end of the test */
+      await answerZoomReady(page)
+      /* 1s instead of 64ms, so a slow runner still sees it; a pan ends it early */
       await page.addStyleTag({
         content: '.zoom-settle::view-transition-group(*) { animation-duration: 1s !important }',
       })
@@ -293,7 +294,6 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
         const stage = document.querySelector('.stage')!.getBoundingClientRect()
         const frames = [...document.querySelectorAll<HTMLIFrameElement>('[data-frame-home] > iframe')]
         window.drawingHarness.viewport({ x: -2600, y: -600, zoom: 4 })
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         const before = frames.map((el) => el.getBoundingClientRect())
         const farthest = (a: number[], b: number[]) => Math.max(...a.map((edge, i) => Math.abs(edge - b[i]!)))
         const edges = (r: DOMRect) => [r.left, r.top, r.right, r.bottom]

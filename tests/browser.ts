@@ -312,6 +312,21 @@ export async function waitForFrameZoom(page: Page, frameCount: number): Promise<
   )
 }
 
+/** Makes every frame on the page answer the editor's zoom check at once. A slow
+ *  runner misses its 150 ms limit, and the editor then sharpens without
+ *  holding a picture. */
+export async function answerZoomReady(page: Page): Promise<void> {
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame()) continue
+    await frame.evaluate(() =>
+      window.addEventListener('message', ({ data }) => {
+        if (data?.type !== 'doop:zoom-ready') return
+        parent.postMessage({ type: 'doop:zoom-ready-result', reqId: data.reqId }, '*')
+      }),
+    )
+  }
+}
+
 /** Two animation frames in the page: React has committed the last change and run its effects. */
 export function nextFrames(page: Page): Promise<void> {
   return page.evaluate(

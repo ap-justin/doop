@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import { findBrowserPath } from '../server/screenshot'
-import { editingFrame, pagePerTest } from './browser'
+import { answerZoomReady, editingFrame, pagePerTest } from './browser'
 import { canvasFrame, openCanvasPage, showCanvasPage } from './canvasPageFixture'
 
 /* While a frame's text is being edited the canvas lifts its shield, so a
@@ -99,6 +99,7 @@ describe.skipIf(!findBrowserPath())('zooming over a frame being edited', { timeo
 
   it('keeps the edited text under the pointer while the frame sharpens', async () => {
     const at = await editText()
+    await answerZoomReady(page)
     const sampled = page.evaluate(async ({ x, y }) => {
       const iframe = document.querySelector('iframe')!
       const density = iframe.style.zoom

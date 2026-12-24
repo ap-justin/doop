@@ -100,7 +100,7 @@ page: [INDEX.md](INDEX.md).
   density. k rounds up to a whole number from 1 to 16 so the iframe box stays on whole pixels.
   Newly mounted frames and standalone shapes start at the current density only on screen.
   If the camera zooms out during startup they drop the excess before showing the first document.
-  This avoids a stage capture during the next press (`drawingShapes.browser.test.ts`,
+  They have no previous pixels to hold, so they skip the snapshot below (`drawingShapes.browser.test.ts`,
   `drawingGeometry.browser.test.ts`, `parkedFrames.browser.test.ts`).
   During a deep zoom out, once k reaches four times the required density, the iframe returns
   to 1× immediately so Chrome can draw the newly exposed areas before the camera settles.
@@ -114,8 +114,10 @@ page: [INDEX.md](INDEX.md).
   shapes skip previews. Zooming never waits for a preview that is unavailable or still drawing.
   On browsers with scoped view transitions, each affected frame answers `doop:zoom-ready` after
   two recent animation callbacks. This avoids starting a capture while Chrome is still drawing
-  a large overview. A 64 ms snapshot of the clipped stage covers the density change in either
-  direction. Moving the camera cancels the wait or snapshot. Without scoped transitions or after
+  a large overview. A 64 ms snapshot of each frame's on-screen part covers the density change in
+  either direction. Chromium sends a press inside a captured element to an ancestor, so the snapshot is
+  taken on `.zoom-settle` around the iframe: the shield, pins and titles stay outside it. A frame whose
+  text is being edited has no shield and changes density without a snapshot. Moving the camera cancels the wait or snapshot. Without scoped transitions or after
   a 150 ms readiness timeout the editor changes density directly. Tests in `frameEdge.browser.test.ts`,
   `parkedFrames.browser.test.ts` and `drawingGeometry.browser.test.ts` cover these paths.
   Other engines lay the world out at CSS zoom k and transform it by `scale(zoom / k)`.

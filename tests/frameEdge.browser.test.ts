@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import sharp from 'sharp'
 import { findBrowserPath } from '../server/screenshot'
-import { fixtureUrl, pagePerTest } from './browser'
+import { answerZoomReady, fixtureUrl, pagePerTest } from './browser'
 import type { Canvas, Frame } from '../shared/types'
 
 /* the part of the rulers fixture's harness used here (rulers.browser.test.ts
@@ -202,6 +202,7 @@ describe.skipIf(!findBrowserPath())('frame edge', { timeout: 60_000 }, () => {
         viewport.zoom = 0.9
         viewport.x = 100 - DARK.x * viewport.zoom
       }
+      await answerZoomReady(page)
       /* Puppeteer normally runs sandboxed iframes in process. Simulate the white
        gap before an out-of-process iframe paints at the new scale, and stretch the hold
        so that sampling it does not depend on the speed of the test runner. */

@@ -91,9 +91,9 @@ export function releaseFrameDensity(frame: HTMLIFrameElement, zoom: number | 'pa
 
 /** Shrinks a holder to the part of its frame inside the stage, in whole design
  *  px. Chromium captures all of an element at its size on screen, so a whole
- *  frame at 8x takes gigabytes. Changes nothing and returns false when no part
- *  is inside: a turned frame's bounds can overlap the stage while the frame
- *  itself does not. */
+ *  frame at 8x takes gigabytes. Returns the change without making it, so many
+ *  frames share one layout, or null when no part is inside: a turned frame's
+ *  bounds can overlap the stage while the frame itself does not. */
 function crop(holder: HTMLElement, frame: HTMLIFrameElement, stage: DOMRect) {
   const { zoom } = useCamera.getState().viewport
   const box = holder.closest('[data-frame-box]')
@@ -114,13 +114,14 @@ function crop(holder: HTMLElement, frame: HTMLIFrameElement, stage: DOMRect) {
   const top = Math.max(0, Math.floor(Math.min(...ys)))
   const right = Math.min(width, Math.ceil(Math.max(...xs)))
   const bottom = Math.min(height, Math.ceil(Math.max(...ys)))
-  if (right <= left || bottom <= top) return false
-  holder.style.width = `${right - left}px`
-  holder.style.height = `${bottom - top}px`
-  holder.style.margin = `${top}px 0 0 ${left}px`
-  holder.style.overflow = 'clip'
-  frame.parentElement!.style.translate = `${-left}px ${-top}px`
-  return true
+  if (right <= left || bottom <= top) return null
+  return () => {
+    holder.style.width = `${right - left}px`
+    holder.style.height = `${bottom - top}px`
+    holder.style.margin = `${top}px 0 0 ${left}px`
+    holder.style.overflow = 'clip'
+    frame.parentElement!.style.translate = `${-left}px ${-top}px`
+  }
 }
 
 function uncrop(holder: HTMLElement) {
@@ -243,14 +244,19 @@ export function visibleFrameZoom() {
     // A throttled or unresponsive document must not block sharpening forever.
     if (replies.some((reply) => !reply)) return update()
 
-    const swaps = visible.flatMap((frame) => {
-      if (!world.contains(frame)) return []
-      // A frame being edited has no shield: its iframe takes the pointer, so it is not captured.
-      const holder = frame.closest<Holder>('.zoom-settle:not([data-editing])')
-      if (!holder?.startViewTransition || !crop(holder, frame, bounds)) {
+    const held = visible
+      .filter((frame) => world.contains(frame))
+      .map((frame) => {
+        // A frame being edited has no shield: its iframe takes the pointer, so it is not captured.
+        const holder = frame.closest<Holder>('.zoom-settle:not([data-editing])')
+        return { frame, holder, shrink: holder && crop(holder, frame, bounds) }
+      })
+    const swaps = held.flatMap(({ frame, holder, shrink }) => {
+      if (!holder?.startViewTransition || !shrink) {
         setFrameDensity(frame, density)
         return []
       }
+      shrink()
       const swap = holder.startViewTransition(() => {
         if (current === generation && holder.contains(frame)) setFrameDensity(frame, density)
       })
