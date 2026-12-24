@@ -1,8 +1,8 @@
 // Bundles server/index.ts into <out>/ so the image runs `node <out>/server.mjs`
 // without tsx or esbuild's service. Packages with native or wasm parts stay external and are
-// copied, with their own dependencies, into <out>/node_modules; the files the server
-// resolves next to itself (migrations, the background seed, the stall watcher's worker) are
-// copied beside the bundle.
+// copied, with their own dependencies, into <out>/node_modules. The files the server opens at
+// run time sit beside the bundle: the migrations and the background seed are copied, and the
+// modules it starts as worker threads are found and bundled by `besideBundle`.
 import { build } from 'esbuild'
 import fs from 'node:fs'
 import { builtinModules } from 'node:module'
@@ -27,7 +27,8 @@ const WITHOUT_ALSO = {
 /* server/db/index.ts reaches pglite (via `await import()`) only when DATABASE_URL is unset */
 const needsDatabaseUrl = without.includes('@electric-sql/pglite')
 
-const EXTERNAL = ['sharp', '@electric-sql/pglite', 'mupdf', 'puppeteer-core', 'pg-native'].filter(
+/* piscina starts dist/worker.js from its own package directory */
+const EXTERNAL = ['sharp', '@electric-sql/pglite', 'mupdf', 'puppeteer-core', 'pg-native', 'piscina'].filter(
   (name) => !without.includes(name),
 )
 
@@ -46,9 +47,52 @@ const stubWithout = {
   },
 }
 
+/* The server names the files it starts as threads with `new URL('./xWorker.ts', import.meta.url)`,
+   which esbuild leaves alone. In the output every module's URL is its bundle's, so each such path is
+   rewritten to a file beside the bundle and collected here, output name to source file */
+const beside = new Map()
+/* the modules that find a file from their own path instead; what they open is copied by hand below */
+const COPIED_FOR = ['server/db/index.ts', 'server/backgrounds.ts'].map((file) => path.join(root, file))
+const besideBundle = {
+  name: 'beside-bundle',
+  setup(build) {
+    build.onLoad({ filter: /\.ts$/ }, ({ path: file }) => {
+      if (file.includes(`${path.sep}node_modules${path.sep}`) || COPIED_FOR.includes(file)) return
+      const source = fs.readFileSync(file, 'utf8')
+      if (!source.includes('import.meta')) return
+      const literalUrl = /new URL\(\s*(['"])(\.{1,2}\/[^'"]+)\1,\s*import\.meta\.url,?\s*\)/g
+      /* any other use may open a file this script would leave out of the image */
+      if (source.replace(literalUrl, '').includes('import.meta'))
+        throw new Error(
+          `${path.relative(root, file)} uses import.meta in a way scripts/bundle-server.mjs does not know: make sure the file it opens reaches the bundle`,
+        )
+      const contents = source.replace(literalUrl, (_, quote, target) => {
+        const from = path.resolve(path.dirname(file), target)
+        const name = path.basename(from).replace(/\.ts$/, '.mjs')
+        if ((beside.get(name) ?? from) !== from) throw new Error(`two files would be bundled as ${name}`)
+        beside.set(name, from)
+        return `new URL('./${name}', import.meta.url)`
+      })
+      return { contents, loader: 'ts' }
+    })
+  },
+}
+
+const shared = {
+  plugins: [stubWithout, besideBundle],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node26',
+  external: EXTERNAL,
+  metafile: true,
+  logLevel: 'warning',
+  banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+}
+
 fs.rmSync(out, { recursive: true, force: true })
-const result = await build({
-  plugins: [stubWithout],
+const server = await build({
+  ...shared,
   /* a bundle without the embedded database starts through a check that says so, rather than
      failing later on the missing package */
   ...(needsDatabaseUrl
@@ -68,26 +112,25 @@ const result = await build({
       }
     : { entryPoints: [path.join(root, 'server/index.ts')] }),
   outfile: path.join(out, 'server.mjs'),
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  target: 'node26',
-  external: EXTERNAL,
-  metafile: true,
-  logLevel: 'warning',
-  banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
 })
+const outputs = Object.values(server.metafile.outputs)
+/* a worker that starts another adds to the map while this loop runs, and the loop reaches it */
+for (const [name, from] of beside) {
+  if (!from.endsWith('.ts')) {
+    fs.copyFileSync(from, path.join(out, name))
+    continue
+  }
+  const worker = await build({ ...shared, entryPoints: [from], outfile: path.join(out, name) })
+  outputs.push(...Object.values(worker.metafile.outputs))
+}
 
 fs.cpSync(path.join(root, 'server/db/migrations'), path.join(out, 'migrations'), { recursive: true })
 fs.copyFileSync(path.join(root, 'server/backgrounds.json'), path.join(out, 'backgrounds.json'))
-/* server/stallWatchdog.ts starts its watcher thread from ./stallWatcher.mjs next to the
-   running module, so the plain-JavaScript worker has to sit beside server.mjs */
-fs.copyFileSync(path.join(root, 'server/stallWatcher.mjs'), path.join(out, 'stallWatcher.mjs'))
 
-/* what the bundle still imports at run time, by package name */
+/* what the bundles still import at run time, by package name */
 const imported = new Set()
-for (const input of Object.values(result.metafile.outputs)) {
-  for (const imp of input.imports) {
+for (const output of outputs) {
+  for (const imp of output.imports) {
     if (!imp.external || imp.path.startsWith('node:') || builtinModules.includes(imp.path)) continue
     const parts = imp.path.split('/')
     imported.add(imp.path.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0])
@@ -148,5 +191,5 @@ for (const [dir, name] of copied) {
   })
 }
 console.log(
-  `bundled ${path.relative(root, out)}: external ${[...imported].sort((a, b) => a.localeCompare(b)).join(', ')}; ${copied.size} packages`,
+  `bundled ${path.relative(root, out)}: external ${[...imported].sort((a, b) => a.localeCompare(b)).join(', ')}; ${copied.size} packages; beside it ${[...beside.keys()].sort((a, b) => a.localeCompare(b)).join(', ')}`,
 )

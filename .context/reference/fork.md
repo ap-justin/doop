@@ -238,3 +238,11 @@ Where an entry here and another page disagree, this page is right.
   at or before the newest one a database has run. Tests: `syncMigrations.test.ts`.
 - Workflow runners are GitHub-hosted: `ubuntu-24.04` for CI and the Linux desktop build, `macos-latest` for the macOS
   desktop build, GitHub's Xcode 27 macOS image for iOS, `macos-15` for Android and `windows-latest` for Windows.
+- The Fly image (`Dockerfile.fly`) runs one bundled file, so the bundle has to bring along what the server opens by
+  path. `scripts/bundle-server.mjs` finds each `new URL('./x', import.meta.url)` in the server's sources, bundles that
+  module beside `server.mjs` and points the URL at it, so a new worker thread needs no edit there. Any other use of
+  `import.meta` fails the build until the script accounts for the file it opens (`COPIED_FOR` lists the two modules
+  whose files it copies by hand), as does a worker the image's Node cannot load. `.github/workflows/fly-image.yml`
+  builds the image and runs `scripts/check-fly-image.mjs` against it on Postgres 16: an edit and a component change on
+  a frame of over 32 KB, where the server hands the work to its threads, read back after a restart, and a screenshot.
+  It runs when a pull request that touches the server or the image is opened ready or marked ready, or by hand.
