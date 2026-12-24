@@ -14,7 +14,8 @@ import { encryptionConfigured } from './secretBox.ts'
 import type * as persist from './db/persist.ts'
 
 export function startBackfills(data: persist.Hydrated): void {
-  /* font rules left behind by faces replaced earlier: found through asset_refs */
+  /* font rules left behind by faces replaced earlier: in frames, found through asset_refs, and
+     in components, by their stored stylesheets */
   actions
     .repairStaleFaces()
     .then(({ canvases, published, failed }) => {

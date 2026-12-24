@@ -49,12 +49,13 @@ Where an entry here and another page disagree, this page is right.
   and so is a webhook's limit at delivery.
   The folder tools (`server/mcp/tools/folders.ts`, and `list_folders` in `server/mcp/tools/canvases.ts`) and
   `create_canvas`'s `folder_id` take the limit too: a workspace or folder outside it answers as an
-  unknown id. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same database read) a canvas outside the
+  unknown id. A `move_canvas` to personal space, or a `duplicate_canvas` whose copy would land outside
+  the limit, is refused with the reason. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same database read) a canvas outside the
   limit, or its frame, is a 404 `not_found`, and a read-and-comment key
   gets 403 `forbidden` on anything but a read; `list_canvases` lists only in-limit
   canvases and `create_canvas` defaults to the one workspace a key can still reach. A limited key
-  gets no tools of an extension that reaches an account outside Doop (`reachesOutsideDoop`: Linear
-  and Slack read the whole account, which a workspace cannot bound): `registerExtensionsTools`
+  gets no tools of an extension that reaches an account outside Doop (`reachesOutsideDoop`: Linear,
+  Slack and PostHog read the whole account, which a workspace cannot bound): `registerExtensionTools`
   (`server/mcp/tools/extensions.ts`) does not register them, so they are absent from `tools/list`
   and a call fails like any unknown tool. A limited hook
   hears only its workspaces' canvases, retries included. The API lists the limit as
@@ -77,8 +78,8 @@ Where an entry here and another page disagree, this page is right.
   says, and Settings → Your account hides the Notifications card (`useLean()`); verification,
   password reset, invite and canvas-share emails are unchanged;
   `activeExtensions` leaves out extension webhooks, workers, canvas routes (so Storybook's
-  `/api/canvases/:id/storybook`), MCP tools (Linear's and Storybook's) and guide
-  lines. `get_guide` (`doopGuide()` for the main guide, `guideFor` for the comments topic) and
+  `/api/canvases/:id/storybook` and PostHog's `/api/canvases/:id/posthog`), MCP tools (Linear's,
+  Storybook's and PostHog's) and guide lines. `get_guide` (`doopGuide()` for the main guide, `guideFor` for the comments topic) and
   the `reply_to_comment` description read the same way: no in-app agent, board cards or metering, and @Doop comments are the MCP agents'.
   `POST /api/tasks/:id/feedback` stays open, unmetered, to carry human replies to MCP agents'
   tasks; `addTaskFeedback` addresses a reply to no resident role, so any MCP agent claims it. `generate_image` draws on the server's image keys only, never a connected model
@@ -94,7 +95,7 @@ Where an entry here and another page disagree, this page is right.
   (`?pane=agent` falls back to General) and Show Prompt Box switch, the canvas `PromptBar` (the
   Agents tab's empty state points at MCP instead), the ⌘K palette's Ask agent row, the Workspace
   page's Agents pane (`workspacePanesFor`) and the home hero composer, the rail's Community /
-  Automations / Integrations, the share dialog's community listing and the GitHub and integration
+  Automations / Integrations, the Components tab's Browse Community, the share dialog's community listing and the GitHub and integration
   import cards. Tests: `lean.test.ts`, `leanHttp.server.test.ts`, `leanFlag.test.tsx`, `leanHides.test.tsx`,
   `leanPolish.test.tsx`, `leanPolishServer.test.ts`, `leanBilling.test.ts`, `leanImportPicker.test.tsx`, `leanTaskFeedback.test.ts`,
   `accountSettingsLean.test.tsx`, the lean cases in `commentNotifications.test.ts`.
@@ -114,8 +115,8 @@ Where an entry here and another page disagree, this page is right.
   font from another host and rules outside the block are never touched; the browser's pass only adds, so a stale library
   there cannot undo a swap. A replacing upload announces it (`server/fontReplaced.ts`, a listener's failure is logged
   and never fails the upload) and `actions` rewrites the block in the frames that load the old file on the canvases
-  using that library (loaded canvases at once; idle ones after the response, read only when a stored frame names the
-  file), plus the component and published-library copies that carry the face, as annotation writes (no version, no undo
+  using that library (loaded canvases at once; idle ones after the response, read only when a stored frame or
+  component names the file), plus the component and published-library copies that carry the face, as annotation writes (no version, no undo
   step); the instance stylesheets inside those frames get the same in-place URL swap, never a rebuild from the
   definitions; so do the `<style data-doop-carried>` blocks a moved or pasted layer brings (`rewriteCarriedCss`; the
   rule keeps its family, `unicode-range` and `local()` sources, and takes the successor's weight and style; a family a
@@ -123,15 +124,18 @@ Where an entry here and another page disagree, this page is right.
   canvas that designs with another library but holds a copy of the component. Faces replaced before the swap existed, or
   removed from a library that keeps their family, are healed by `actions.repairStaleFaces`, run at every boot
   (`server/background.ts`): `persist.fontAssetsByCanvas` names, from `asset_refs`, the canvases whose frames load a font
-  file their library lacks, and `persist.styleBlocksLoading` cuts out the stylesheets that do, so a canvas is read only
+  file their library lacks, `persist.styleBlocksLoading` cuts out the stylesheets that do, and
+  `persist.componentFontSheets` reads the stored stylesheets of components with font rules, so a canvas is read only
   where healing would change something; their font blocks, carried and component stylesheets, the canvas's components
   (library copies included) and published copies (`repairPublishedFaces`) are rewritten as annotation writes, a failure
   is logged per canvas, and a second run changes nothing. A file another library's `fonts` row holds
   (`foreignFontAssetIds`: what a layer pasted from that library brought) is left as written; a file no row holds any
   more has no record of its library and is treated as this one's. A component or published rule is pointed at the new
   file in place, keeping its family and descriptors. A main's stylesheet is read with each rule loading an upload the
-  library no longer lists pointed at the library's file for that face (`withLibraryFaceRules` in `prepareMains`; hosted
-  fonts and files on another host are left alone), so its next write files no revision. Tests:
+  library no longer lists pointed at the library's file for that face (`withLibraryFaceRules`, which `prepareMains`
+  reaches through `faceRules` of the server's store in `server/components.ts`; hosted fonts and files on another host
+  are left alone), so its next write files no revision. A canvas actor's store has no `faceRules`, so there the rules
+  are derived as written. Tests:
   `fontRepair.server.test.ts`, `fontSwapFailures.test.ts`, `fontSwapIdle.server.test.ts`,
   `fontSwapScopes.server.test.ts`.
 - Cross-origin assets: the asset route (`/a/`, `server/routes/assets.ts`) sends `Access-Control-Allow-Origin: *` for
@@ -146,7 +150,7 @@ Where an entry here and another page disagree, this page is right.
 ## Components
 
 - Component class isolation (`shared/componentClasses.ts`, run by `prepareMains` in
-  `server/components.ts`): a frame's own `.sl` rule must not match the `sl` element inside a placed
+  `shared/framePipeline.ts`): a frame's own `.sl` rule must not match the `sl` element inside a placed
   component. When a main is read into its definition, the classes its stylesheet styles, on the
   root and below it, are renamed `<name>__in-<componentId>` in the template, `css` and `rawCss` alike.
   A class the designer puts on a placed instance (`<doop-use class>`, or one the frame adds to the
@@ -174,7 +178,7 @@ Where an entry here and another page disagree, this page is right.
   it belongs now (a class on `<doop-use class>`); a frame whose rule still styles its own elements
   with the class is told so, and to keep the rule and style the instance's class too; frames on
   pages not loaded cannot be read then, so the note counts them as not checked (and is given even
-  when no loaded frame is named); nothing is migrated. Classes a nested
+  when no loaded frame is named); a write run by a canvas actor gives no note; nothing is migrated. Classes a nested
   `<doop-use>` or instance root wears, classes the stylesheet never names (utilities), classes a script, style, inline `on*`
   handler or prototype attribute inside the template reads, and nested instances (their own
   component's) stay. The renamed names live in the definition and its instances only: a main in its
@@ -216,8 +220,9 @@ Where an entry here and another page disagree, this page is right.
   declared through `create_component` / `update_component` stays (`update_component` keeps `derived` on
   a boolean handed back unchanged in every field, so an unchanged list files no revision; restoring a
   revision and pulling an imported original read the flag from that revision or original, through the
-  internal `derivedFrom`). A boolean override that reads the
-  same as its default (`""` and `"true"` alike, no default counts as false) is pruned. Known gap:
+  internal `derivedFrom`). A boolean assigned on the
+  instance stays even when it reads the same as its default; one read off an edited root is pruned
+  when it does (`""` and `"true"` alike, no default counts as false). Known gap:
   an edit that removes the only true boolean from an instance root reads as markup written before
   booleans were marked, so it records no false override. Tests: `booleanPropAttr.test.ts`, `booleanPropConsistency.test.ts`.
 

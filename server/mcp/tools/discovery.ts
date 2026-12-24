@@ -21,7 +21,7 @@ import { agentName, type ToolContext } from '../context.ts'
 /** What this server's integrations add to the main guide: lean mode leaves out
  *  the ones it turns off. A key's guide leaves out the ones whose tools it is not given: a workspace-limited
  *  key's, those that reach outside Doop; a read-and-comment key's, all of them. */
-export function extensionGuideLines(limited: boolean, commentOnly: boolean): string[] {
+function extensionGuideLines(limited: boolean, commentOnly: boolean): string[] {
   return activeExtensions(extensions)
     .filter((extension) => !commentOnly && !(limited && extension.reachesOutsideDoop))
     .flatMap((extension) => extension.mcpGuideLines ?? [])

@@ -608,7 +608,7 @@ function PropField({
     prop.default === undefined &&
     (value === undefined || value === 'true' || value === 'false') &&
     !templateValue(def, prop.name)
-  const observed = choiceDefault(prop, value) ?? bindingDefault ?? (bareBoolean ? null : undefined)
+  const observed = choiceDefault(prop, value) ?? (bareBoolean ? (bindingDefault ?? null) : bindingDefault)
   const guarded = target && isElementId(instanceId) && observed !== undefined
   const fallback =
     parentValue ??

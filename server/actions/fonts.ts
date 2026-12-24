@@ -79,7 +79,7 @@ function rewriteFrameFaces(
 }
 
 /** A component's CSS with replaced faces swapped, read the way its main's next write reads
- *  it (components.ts `prepareMains`), so that write files no revision: in a definition whose
+ *  it (shared/framePipeline.ts `prepareMains`), so that write files no revision: in a definition whose
  *  main is on this canvas, a rule loading an upload the canvas library no longer lists points
  *  at the library's file for that face, unless another library holds that file; a library
  *  copy, with no main here, takes the replacement. */
@@ -234,10 +234,10 @@ const repairFacesInComponents = atomic(function repairFacesInComponents(
 
 /** Heal what a replacement never named: frames, components and published copies whose font
  *  rules still load uploads their canvas's library no longer lists (a face replaced before the
- *  swap existed, or removed from a library that still has its family). Candidates come from the asset_refs
- *  projection and the stored style blocks that load those files, so a canvas's frame html is
- *  read only where healing would change it; each is then rewritten as the swap does
- *  (annotation writes, no version, sign-off kept). A canvas counts only when something was
+ *  swap existed, or removed from a library that still has its family). Frames are found through the
+ *  asset_refs projection and the stored style blocks that load those files, components by their
+ *  stored stylesheets, so a canvas's frame html is read only where healing would change it; each is
+ *  then rewritten as the swap does (annotation writes, no version, sign-off kept). A canvas counts only when something was
  *  written, so a second run counts and loads nothing. A failure is logged per canvas and
  *  never thrown. */
 export async function repairStaleFaces(): Promise<{ canvases: number; published: number; failed: number }> {

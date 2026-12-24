@@ -78,7 +78,8 @@ it.each([
       const template = { find: 'class="tag', replace: `class="tag ${given.style}` }
       const changed = await owner.patch(`/api/canvases/${canvas.id}/components/${componentId}`, template)
       expect(changed.status).toBe(200)
-      await expect.poll(client.shown, soon).toContain(`class="tag ${given.style}`)
+      /* an instance wears the component's own class renamed (componentClasses.ts) */
+      await expect.poll(client.shown, soon).toMatch(new RegExp(`class="tag__in-\\w+ ${given.style}`))
       expect(client.shown()).toContain(edited)
       expect(client.shown().includes('{color:teal}')).toBe(!given.composes)
     } finally {

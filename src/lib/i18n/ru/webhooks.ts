@@ -39,7 +39,7 @@ export const webhooks: Catalog['webhooks'] = {
   limitSome: 'Только некоторые пространства',
   limitAria: 'Холсты, события которых получает вебхук',
   limitPickOne: 'Выберите хотя бы одно пространство.',
-  limitedTo: 'Только {names}',
+  limitedTo: 'Только пространства: {names}',
   limitGroupAria: 'Пространства, события которых получает вебхук',
   limitAriaFor: 'Холсты, события которых получает {host}',
   limitGroupAriaFor: 'Пространства, события которых получает {host}',
