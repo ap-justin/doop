@@ -1471,6 +1471,42 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     await page.waitForSelector('input[aria-label="Font size"]')
   }, 15_000)
 
+  it("keeps an edit made while the frame is being sent a newly picked token's value", async () => {
+    const frame = await seedScrubTarget(undefined, {
+      target:
+        '<div id="scrub" style="width:120px">Scrub me</div><p id="bound" style="font-size:var(--size-lg)">Big</p>',
+    })
+    await page.evaluate(() =>
+      (window as unknown as TokensWindow).elementPanelHarness.tokens([
+        { name: '--size-lg', type: 'fontSize', value: '18px', order: 0, updatedAt: 0, updatedBy: 'Tester' },
+        { name: '--size-xl', type: 'fontSize', value: '24px', order: 1, updatedAt: 0, updatedBy: 'Tester' },
+      ]),
+    )
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#bound')!).fontSize === '18px')
+    await page.evaluate(() => window.elementPanelHarness.select('#bound'))
+    await (await page.waitForSelector('[data-token-chip]'))!.click()
+    /* the document that brings the token's value waits on its way in, as it does on a busy page */
+    await frame.evaluate(() => {
+      const hold = (event: MessageEvent) => {
+        if (event.data?.type !== 'doop:html') return
+        event.stopImmediatePropagation()
+        window.removeEventListener('message', hold, true)
+        Object.assign(window, { held: event.data })
+      }
+      window.addEventListener('message', hold, true)
+    })
+    await page.click('[data-slot="popover-content"] [role="option"]:nth-child(2)')
+    await frame.waitForFunction(() => 'held' in window)
+    const held = await frame.evaluate(() => (window as unknown as { held: unknown }).held)
+    await page.click('[aria-label="Align center"]')
+    await frame.waitForFunction(() => document.querySelector<HTMLElement>('#bound')!.style.textAlign === 'center')
+    await page.evaluate((message) => document.querySelector('iframe')!.contentWindow!.postMessage(message, '*'), held)
+    await expect.poll(() => saved.html).toContain('font-size: var(--size-xl); text-align: center')
+    /* the edit's own save then brings the value */
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#bound')!).fontSize === '24px')
+    expect(await frame.$eval('#bound', (el) => getComputedStyle(el).textAlign)).toBe('center')
+  }, 15_000)
+
   it('binds a dropdown field to a token from its own menu, as a number field is', async () => {
     const frame = await seedScrubTarget(undefined, {
       target: '<div id="scrub" style="width:120px">Scrub me</div><p id="bound">Big</p>',
