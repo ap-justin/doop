@@ -61,8 +61,8 @@ describe.skipIf(!findBrowserPath())('frame edge', { timeout: 60_000 }, () => {
 
   /** a screenshot's pixels, as brightness (mean of R, G, B) per pixel */
   async function grab(clip: { x: number; y: number; width: number; height: number }) {
-    /* By default Puppeteer shrinks the page to the clip while it shoots. The stage then
-       sees a resize and drops the picture it holds. */
+    /* By default Chrome makes the page 1×1 for a moment before a clipped shot. On a slow
+       machine the stage sees that resize and drops the picture it holds. */
     const png = await page.screenshot({ clip, type: 'png', captureBeyondViewport: false })
     const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true })
     const at = (x: number, y: number) => {
