@@ -4,7 +4,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Canvas } from '../shared/types'
 
-/* What lean mode swaps or hides because the in-app Doop Agent is gone. */
+/* What lean mode swaps or hides because the in-app Doop Agent is gone, and the
+   welcome survey, whose answers a self-hosted canvas has no use for. */
+
+const onboarding = vi.hoisted(() => vi.fn(() => Promise.resolve({ profile: null })))
 
 vi.mock('../src/lib/api', () => ({
   api: {
@@ -15,11 +18,19 @@ vi.mock('../src/lib/api', () => ({
     listBuiltInAgents: () => Promise.resolve([]),
     listSkills: () => Promise.resolve([]),
     imageDescriptions: () => Promise.resolve({ mode: 'off', describer: { label: null, reason: 'off' }, paidBy: null }),
+    onboarding,
+    notificationSettings: () => Promise.resolve({ commentEmails: true, emailConfigured: true }),
   },
   ApiError: class ApiError extends Error {},
 }))
 vi.mock('../src/lib/posthog', () => ({ posthog: { capture: vi.fn() } }))
 vi.mock('../src/lib/auth', () => ({ authClient: { useSession: () => ({ data: { user: { id: 'alice' } } }) } }))
+vi.mock('../src/lib/me', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useMe: (userId: string | undefined) => (userId ? { id: userId } : null),
+}))
+vi.mock('../src/lib/accountPassword', () => ({ accountHasPassword: () => Promise.resolve(false) }))
+vi.mock('../src/components/DeleteAccount', () => ({ DeleteAccountCard: () => null }))
 vi.mock('../src/lib/frameClipboard', () => ({ uploadImageFrames: () => Promise.resolve([]) }))
 vi.mock('../src/components/ChatPanel', () => ({ ChatPanel: () => null }))
 vi.mock('../src/components/MemoryPanel', () => ({ MemoryPanel: () => null }))
@@ -44,6 +55,8 @@ const { GeneralSettings } = await import('../src/components/GeneralSettings')
 const { Settings } = await import('../src/pages/Settings')
 const { workspacePanesFor } = await import('../src/components/AppRail')
 const { ComponentsPanel } = await import('../src/components/ComponentsPanel')
+const { useOnboardingAsk } = await import('../src/hooks/use-onboarding')
+const { AccountSettings } = await import('../src/components/AccountSettings')
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -156,5 +169,51 @@ describe('Settings opened on the Doop Agent pane', () => {
     expect(heading()).toBe('General')
     expect(container.textContent).toContain('Make Doop work the way you like in this browser.')
     expect(container.textContent).not.toContain('Your connections, and the one the agent runs on')
+  })
+})
+
+describe('the welcome survey', () => {
+  const survey = () => document.querySelector('[data-testid="onboarding-survey"]')
+  const updateAnswers = () =>
+    [...container.querySelectorAll('button')].find((button) => button.textContent === 'Update answers')
+  let pending: boolean[]
+
+  /* what Home and a canvas do with the hook: render the survey, hold other prompts while it is pending */
+  function Page() {
+    const ask = useOnboardingAsk('alice')
+    pending.push(ask.pending)
+    return ask.survey
+  }
+
+  beforeEach(() => {
+    pending = []
+    onboarding.mockClear()
+  })
+
+  it('opens for an account with no answers when lean is off, holding other prompts until it is known', async () => {
+    await act(async () => root.render(<Page />))
+    expect(survey()).not.toBeNull()
+    expect(pending[0]).toBe(true)
+    expect(pending.at(-1)).toBe(false)
+  })
+
+  it('never opens, loads or holds other prompts when lean is on', async () => {
+    setLean(true)
+    await act(async () => root.render(<Page />))
+    expect(survey()).toBeNull()
+    expect(onboarding).not.toHaveBeenCalled()
+    expect(pending).not.toContain(true)
+  })
+
+  it('can be redone from Settings → Your account when lean is off', async () => {
+    await act(async () => root.render(<AccountSettings />))
+    expect(updateAnswers()).toBeDefined()
+  })
+
+  it('has no card and loads nothing in Settings → Your account when lean is on', async () => {
+    setLean(true)
+    await act(async () => root.render(<AccountSettings />))
+    expect(updateAnswers()).toBeUndefined()
+    expect(onboarding).not.toHaveBeenCalled()
   })
 })

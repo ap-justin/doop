@@ -454,7 +454,7 @@ export function AccountSettings() {
         )}
       </SettingsCard>
 
-      {me && !me.impersonating && <OnboardingSettings key={me.id} />}
+      {!lean && me && !me.impersonating && <OnboardingSettings key={me.id} />}
 
       {!lean && <NotificationsCard />}
 
