@@ -12,7 +12,7 @@ import { setActionHost, type ActionHost } from '../lib/actions/registry'
 import { presentStartFrame } from '../lib/present'
 import { canHideUi, hideUiHinted } from '../lib/hideUi'
 import { connect, disconnect, sendWs } from '../lib/ws'
-import { api, createCanvasBeside } from '../lib/api'
+import { api, createCanvasBeside, errorMessage } from '../lib/api'
 import { navigate } from '../lib/navigate'
 import { DoopMark } from '../components/Logo'
 import {
@@ -29,6 +29,7 @@ import {
 import { LivePresence } from '../components/LivePresence'
 import { claimNewCanvas, ensureTab, openExternal } from '../lib/desktop'
 import { Stage } from '../components/Stage'
+import { FrameTemplatesPanel } from '../components/FrameTemplatesPanel'
 import { Inspector } from '../components/Inspector'
 import { PagePanel } from '../components/PagePanel'
 import { ElementPanel } from '../components/ElementPanel'
@@ -43,6 +44,7 @@ import { useCanvasAppBanner } from '../lib/nativeApp'
 import { noteActiveDay } from '../lib/githubStar'
 import { Onboarding } from '../components/Onboarding'
 import { ErrorBoundary } from '../components/ui/error-boundary'
+import { useOnboardingAsk } from '../hooks/use-onboarding'
 import { AccessBanner } from '../components/AccessBanner'
 import { ShareModal } from '../components/ShareModal'
 import { ExportModal } from '../components/ExportModal'
@@ -53,7 +55,6 @@ import { PresentMode } from '../components/PresentMode'
 import { CommandPalette } from '../components/CommandPalette'
 import { MainMenu } from '../components/MainMenu'
 import { ShortcutsSheet } from '../components/ShortcutsSheet'
-import { FindBar } from '../components/FindBar'
 import { LinkDialog } from '../components/LinkDialog'
 import { FrameHistoryModal } from '../components/FrameHistoryModal'
 import { getIdentity, setName } from '../lib/identity'
@@ -94,7 +95,8 @@ import {
 } from '../components/ui/dropdown-menu'
 import { Input } from '../components/ui/input'
 import { Field } from '../components/ui/field'
-import { Toast, ToastAction, ToastSpinner } from '../components/ui/toast'
+import { Toast, ToastAction } from '../components/ui/toast'
+import { NoticeToast } from '../components/NoticeToast'
 import { Tooltip } from '../components/ui/tooltip'
 import { Modal, ModalActions, ModalLede, ModalTitle } from '../components/ui/modal'
 import { createCenteredFrame } from '../lib/framePlacement'
@@ -111,9 +113,9 @@ import { ImportModal } from '../components/import/ImportModal'
 /* The floating chrome's geometry, in px from the canvas area's edges. The
    panels sit 14px in from the edge; on the right the resizable Agents panel
    always hugs the edge, the Inspector (244) opens to its left, and the icon
-   islands (40) sit left of whatever is open. On the left the tool rail follows the Layers
-   panel, or its collapsed 40px island. --chrome-left/--chrome-right
-   mark where the open canvas begins and ends, for the zoom pill and toasts.
+   islands (40) sit left of whatever is open. On the left the panel shortcuts
+   sit above the tools. Opening a panel moves the tools to its right.
+   --chrome-left/--chrome-right mark the open canvas for the zoom pill and toasts.
    With rulers on, the chrome layer starts RULER_PX further in on the top
    and left; --chrome-top and --rail-left include that, these offsets do not.
    Docked (Settings → Appearance → Canvas panels), the same pieces are
@@ -165,12 +167,12 @@ function chromeLayout({
   docked: boolean
 }) {
   if (docked) {
-    const toolRail = layersOpen ? layersWidth : RAIL_W
+    const toolRail = layersOpen ? layersWidth : 0
     const properties = agentsOpen ? agentsWidth : 0
     const island = propertiesShown ? properties + INSPECTOR_W : properties
     return { toolRail, properties, island, left: toolRail + RAIL_W, right: island + RAIL_W }
   }
-  const toolRail = layersOpen ? EDGE + layersWidth + 12 : EDGE + RAIL_W + 10
+  const toolRail = layersOpen ? EDGE + layersWidth + 12 : EDGE
   const properties = agentsOpen ? EDGE + agentsWidth + 8 : EDGE
   const island = propertiesShown ? properties + INSPECTOR_W + 10 : agentsOpen ? EDGE + agentsWidth + 10 : EDGE
   return { toolRail, properties, island, left: toolRail + RAIL_W + 16, right: island + RAIL_W + 10 }
@@ -198,11 +200,13 @@ const STARTER_HTML = `<!doctype html>
 
 export function CanvasPage({
   canvasId,
+  userId,
   guest = false,
   onSignUp,
   onSignIn,
 }: {
   canvasId: string
+  userId?: string
   /** a signed-out visitor on a link-shared canvas: view only, no account
    *  chrome, and a banner asking them to sign up (AccessBanner) */
   guest?: boolean
@@ -253,7 +257,7 @@ export function CanvasPage({
   /* open on desktop for anyone signed in: an editor gets the Agents panel,
      a viewer or commenter its Comments tab alone (ActivityPanel). A guest has
      no panel at all — the team's conversation is not sent to them. */
-  const [showActivity, setShowActivity] = useState(() => !guest && !window.matchMedia('(max-width: 900px)').matches)
+  const [showActivity, setShowActivity] = useState(() => !guest && !isMobile)
   /* ?connect=1 (the "connect your agent" email) lands on the Connect AI
      modal; the flag comes off the URL once the page is up so a reload or a
      copied link does not reopen it */
@@ -316,17 +320,17 @@ export function CanvasPage({
     history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }, [])
   const [showImport, setShowImport] = useState(!!ghInstallPass || !!ghInstallError || !!importRequested)
+  /* the page's frames and the selection when Export opened — a snapshot,
+     so canvas changes mid-flow don't swap what the checklist shows */
   const [exporting, setExporting] = useState<{ frames: Frame[]; selected: string[] } | null>(null)
   const [showMobileActions, setShowMobileActions] = useState(false)
   const [showMobileLayers, setShowMobileLayers] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  /* the action registry's surfaces: ⌘K, the shortcuts sheet, the find bar,
-     the link dialog and a frame's version history */
+  /* the action registry's surfaces: ⌘K, the shortcuts sheet, the link
+     dialog and a frame's version history */
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const [find, setFind] = useState<'find' | 'replace' | null>(null)
-  const [findStep, setFindStep] = useState<{ dir: 1 | -1; at: number } | null>(null)
   const [linkOpen, setLinkOpen] = useState(false)
   const [historyFrame, setHistoryFrame] = useState<Frame | null>(null)
   const placeImageRef = useRef<HTMLInputElement>(null)
@@ -357,7 +361,7 @@ export function CanvasPage({
   useEffect(() => takeSideButtons(), [])
 
   useEffect(() => {
-    const session = openEditorSession(canvasId)
+    const session = openEditorSession(canvasId, userId)
     connect(canvasId, guest)
     return () => {
       disconnect()
@@ -370,7 +374,7 @@ export function CanvasPage({
       useStore.getState().setTool(leavingTool)
       session.dispose()
     }
-  }, [canvasId, guest, select])
+  }, [canvasId, guest, select, userId])
 
   /* the font library, again when the canvas moves between workspaces (its
      library is the workspace's) and on return to the tab, so a font
@@ -439,6 +443,21 @@ export function CanvasPage({
     if (!isLean()) state.requestComposerFocus()
   }
 
+  /* ⌘F: Find lives in the Layers tab, so it opens that panel (a phone's sheet) and ends ⌘. hide-UI, since a field
+     under `hidden` cannot take focus */
+  function openFind(mode: 'find' | 'replace') {
+    const state = useStore.getState()
+    if (state.uiHidden) state.toggleUiHidden()
+    state.openFind(mode)
+    if (isMobile) setShowMobileLayers(true)
+  }
+
+  /* closing the sheet ends the Find in it, as collapsing the panel does */
+  function showLayersSheet(open: boolean) {
+    setShowMobileLayers(open)
+    if (!open) useStore.getState().closeFind()
+  }
+
   /* lend the action registry what only this page holds, fresh every render */
   useEffect(() => {
     const host: ActionHost = {
@@ -456,10 +475,11 @@ export function CanvasPage({
         if (!openExternal(`${location.origin}/docs`)) window.open('/docs', '_blank', 'noopener,noreferrer')
       },
       contactSupport: () => void openSupportChat(),
-      openFind: (mode) => setFind((open) => (open === 'replace' ? open : mode)),
+      openFind,
       findStep: (dir) => {
-        setFind((open) => open ?? 'find')
-        setFindStep({ dir, at: Date.now() })
+        const state = useStore.getState()
+        if (state.find) state.requestFindStep(dir)
+        else openFind('find')
       },
       openExport,
       openImport: () => setShowImport(true),
@@ -506,15 +526,24 @@ export function CanvasPage({
   const latestDecision = useStore((s) => s.decisions[0])
   const [decisionToast, setDecisionToast] = useState<string | null>(null)
   const loadedAt = useRef(0)
-  const decisionToastTimer = useRef<number | null>(null)
+  const lastDecision = useRef<{ id: string; at: number } | null>(null)
   useEffect(() => {
+    /* Deleting the newest decision reveals an older one. Don't toast it as a new save. */
     if (!loadedAt.current) loadedAt.current = Date.now()
-    if (latestDecision && latestDecision.at > loadedAt.current) {
-      const line = latestDecision.summary ?? latestDecision.text
-      setDecisionToast(line.length > 64 ? line.slice(0, 61) + '…' : line)
-      if (decisionToastTimer.current) window.clearTimeout(decisionToastTimer.current)
-      decisionToastTimer.current = window.setTimeout(() => setDecisionToast(null), 6000)
+    const previous = lastDecision.current
+    lastDecision.current = latestDecision ?? null
+    if (
+      !latestDecision ||
+      latestDecision.at <= loadedAt.current ||
+      (previous && latestDecision.id !== previous.id && latestDecision.at <= previous.at)
+    ) {
+      setDecisionToast(null)
+      return
     }
+    const line = latestDecision.summary ?? latestDecision.text
+    setDecisionToast(line.length > 64 ? line.slice(0, 61) + '…' : line)
+    const timer = window.setTimeout(() => setDecisionToast(null), 6000)
+    return () => window.clearTimeout(timer)
   }, [latestDecision])
 
   async function addFrame() {
@@ -528,6 +557,8 @@ export function CanvasPage({
   /* the face's photo comes from the account, not the room: our own presence
      is never in the roster */
   const { data: session } = authClient.useSession()
+  /* sign-up lands here, on the first canvas, so the questionnaire asks here too */
+  const onboardingAsk = useOnboardingAsk(session?.user.id)
   const others = useMemo(
     () => Object.values(presences).filter((p) => p.clientId !== me.clientId),
     [presences, me.clientId],
@@ -554,9 +585,12 @@ export function CanvasPage({
   /* with nothing selected the slot is the page's own settings, once opened
      from the rail, until closed */
   const pagePanelOpen = useStore((s) => s.pagePanelOpen)
-  const pageShown = !readOnly && !frameSelected && pagePanelOpen && !deferPanel
+  const frameToolActive = useStore((s) => s.tool === 'frame')
+  const templatesShown = editorReady && frameToolActive
+  const pageShown = !templatesShown && !readOnly && !frameSelected && pagePanelOpen && !deferPanel
   /* the frame Inspector, the element panel or the Page panel, whichever has the slot */
-  const propertiesShown = (!readOnly && frameSelected && !deferPanel && (!!panelElement || inspectorOpen)) || pageShown
+  const propertiesShown =
+    templatesShown || (!readOnly && frameSelected && !deferPanel && (!!panelElement || inspectorOpen)) || pageShown
   /* ⇧R docks the rulers on the canvas's top and left edges; the bar and the
      floating chrome step in past them (the same test Stage draws them by) */
   const rulers = useStore((s) => s.rulers)
@@ -625,6 +659,8 @@ export function CanvasPage({
   const chromeVars = {
     '--chrome-top': isMobile ? '0px' : `${(docked ? DOCKED_BAR_H : BAR_H) + rulerInset}px`,
     '--rail-left': `${chrome.toolRail + rulerInset}px`,
+    /* The checklist lives in the overlay that already starts past the rulers. */
+    '--checklist-left': `${chrome.toolRail}px`,
     /* what floats over the canvas (the zoom pill, toasts) keeps clear of a
        docked column's edge */
     '--chrome-left': `${chrome.left + (docked ? FLOAT_GAP : 0)}px`,
@@ -747,7 +783,7 @@ export function CanvasPage({
                   <BarDivider className="mx-0.5" />
                 </>
               )}
-              <Button variant="bare" className={barPillBtn} onClick={openExport} title={t('canvas.exportTitle')}>
+              <Button variant="bare" className={barPillBtn} onClick={openExport} title={t('tools.exportTitle')}>
                 <ExportIcon className="size-3.5" />
                 {t('canvas.export')}
               </Button>
@@ -822,12 +858,12 @@ export function CanvasPage({
         className={cn('overflow-hidden', mobileGuest ? 'relative min-h-0 flex-1' : 'absolute inset-0')}
         style={chromeVars}
       >
-        {find && !presenting && !uiHidden && <FindBar mode={find} step={findStep} onClose={() => setFind(null)} />}
         <Stage
           onAddFrame={addFrame}
           insets={stageInsets}
           bounds={stageBounds}
           docked={docked}
+          panelShortcuts={!isMobile && !layersOpen && <LayersRailToggle docked={docked} />}
           hideTools={mobileGuest && !!loadedCanvasId && guestSheetExpanded}
         />
         <div
@@ -894,27 +930,25 @@ export function CanvasPage({
                 <Onboarding canvasId={canvasId} />
               </ErrorBoundary>
             )}
+            {onboardingAsk.survey}
             {!mobileGuest && <AccessBanner guest={guest} onSignUp={onSignUp} onSignIn={onSignIn} />}
-            {!isMobile &&
-              (layersOpen ? (
-                <LayersPanel
-                  onAddFrame={addFrame}
-                  surface={panelSurface}
-                  resize={{
-                    label: t('canvas.resizeLayers'),
-                    edge: 'right',
-                    width: layersWidth,
-                    min: LAYERS_MIN,
-                    max: panels.layersMax,
-                    /* the other panel keeps the width it shows, not a larger saved
+            {!isMobile && layersOpen && (
+              <LayersPanel
+                onAddFrame={addFrame}
+                surface={panelSurface}
+                resize={{
+                  label: t('canvas.resizeLayers'),
+                  edge: 'right',
+                  width: layersWidth,
+                  min: LAYERS_MIN,
+                  max: panels.layersMax,
+                  /* the other panel keeps the width it shows, not a larger saved
                        one the window had squeezed */
-                    onResize: (layers) =>
-                      setPanelWidths((widths) => ({ layers, agents: showActivity ? panels.agents : widths.agents })),
-                  }}
-                />
-              ) : (
-                <LayersRailToggle docked={docked} />
-              ))}
+                  onResize: (layers) =>
+                    setPanelWidths((widths) => ({ layers, agents: showActivity ? panels.agents : widths.agents })),
+                }}
+              />
+            )}
             {isMobile && !showActivity && !guest && (
               <MobilePanelTabs
                 onOpen={(tab) => {
@@ -923,7 +957,14 @@ export function CanvasPage({
                 }}
               />
             )}
-            {!isMobile && !readOnly && panelElement && !deferPanel && (
+            {templatesShown && (
+              <FrameTemplatesPanel
+                surface={panelSurface}
+                style={{ right: isMobile ? EDGE : chrome.properties }}
+                insets={stageInsets}
+              />
+            )}
+            {!isMobile && !templatesShown && !readOnly && panelElement && !deferPanel && (
               <SelectedFrame>
                 {(frame) => (
                   <ElementPanel
@@ -937,7 +978,7 @@ export function CanvasPage({
                 )}
               </SelectedFrame>
             )}
-            {!isMobile && !readOnly && inspectorOpen && !panelElement && !deferPanel && (
+            {!isMobile && !templatesShown && !readOnly && inspectorOpen && !panelElement && !deferPanel && (
               <SelectedFrame>
                 {(frame) => <Inspector frame={frame} surface={panelSurface} style={{ right: chrome.properties }} />}
               </SelectedFrame>
@@ -1035,16 +1076,28 @@ export function CanvasPage({
                   </Button>
                 )}
                 {!guest && (
-                  <Button
-                    variant="ghost"
-                    className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
-                    onClick={() => {
-                      setShowMobileActions(false)
-                      setShowShare(true)
-                    }}
-                  >
-                    <ShareIcon /> {t('canvas.shareCanvas')}
-                  </Button>
+                  <>
+                    <Button
+                      variant="ghost"
+                      className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
+                      onClick={() => {
+                        setShowMobileActions(false)
+                        openExport()
+                      }}
+                    >
+                      <ExportIcon /> Export frames
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className="h-11 justify-start gap-2.5 border-line bg-surface px-4"
+                      onClick={() => {
+                        setShowMobileActions(false)
+                        setShowShare(true)
+                      }}
+                    >
+                      <ShareIcon /> {t('canvas.shareCanvas')}
+                    </Button>
+                  </>
                 )}
                 {/* the phone's tool strip has no room for the Edit / Prototype
                     switch, so Prototype mode toggles here */}
@@ -1083,7 +1136,7 @@ export function CanvasPage({
               </div>
             </SheetContent>
           </Sheet>
-          <Sheet open={showMobileLayers && !uiHidden} onOpenChange={setShowMobileLayers}>
+          <Sheet open={showMobileLayers && !uiHidden} onOpenChange={showLayersSheet}>
             <SheetContent
               side="bottom"
               showCloseButton={false}
@@ -1094,14 +1147,14 @@ export function CanvasPage({
               className="max-h-[calc(100svh-56px)] gap-0 overflow-hidden rounded-t-panel border-line bg-surface p-0 shadow-pop data-[side=bottom]:h-[min(78svh,680px)]"
             >
               <SheetTitle className="sr-only">{t('canvas.layers')}</SheetTitle>
-              <LayersPanel onAddFrame={addFrame} surface="inline" onClose={() => setShowMobileLayers(false)} />
+              <LayersPanel onAddFrame={addFrame} surface="inline" onClose={() => showLayersSheet(false)} />
             </SheetContent>
           </Sheet>
           {/* ⌘. closes both sheets (and their backdrops) for the moment only:
               the open state they read from is untouched, so they are back
               as they were when ⌘. restores the chrome */}
           <Sheet
-            open={!readOnly && frameSelected && inspectorOpen && !deferPanel && !uiHidden}
+            open={!templatesShown && !readOnly && frameSelected && inspectorOpen && !deferPanel && !uiHidden}
             /* closing the sheet keeps the frame selected: tapping its name
                brings the properties back, as it first opened them */
             onOpenChange={(open) => {
@@ -1198,6 +1251,7 @@ export function CanvasPage({
       )}
       {exporting && (
         <ExportModal
+          readOnly={readOnly}
           frames={exporting.frames}
           initialSelection={exporting.selected}
           onClose={() => setExporting(null)}
@@ -1245,14 +1299,8 @@ export function CanvasPage({
         </Toast>
       ) : toast ? (
         <Toast>{toast}</Toast>
-      ) : (
-        storeNotice && (
-          <Toast>
-            {storeNotice.busy && <ToastSpinner />}
-            {storeNotice.text}
-          </Toast>
-        )
-      )}
+      ) : null}
+      <NoticeToast notice={!updateReady && !toast ? storeNotice : null} />
       <CardFailureNotices />
     </div>
   )
@@ -1354,6 +1402,8 @@ function CanvasIdMenu({ canvasId, onCopied }: { canvasId: string; onCopied: (msg
 /* The canvas title doubles as its rename field. */
 function CanvasName({ readOnly }: { readOnly: boolean }) {
   const name = useStore((s) => s.canvas?.name)
+  /* the last name the server took, and how many renames are still on their way to it */
+  const saved = useRef<{ id: string; name: string; pending: number } | null>(null)
   return (
     <TopBarTitle
       pill
@@ -1361,10 +1411,28 @@ function CanvasName({ readOnly }: { readOnly: boolean }) {
       loading={name === undefined}
       value={name ?? ''}
       onCommit={(next) => {
-        const id = useStore.getState().canvas?.id
+        const s = useStore.getState()
+        const id = s.canvas?.id
         if (!id) return
-        api.renameCanvas(id, next).catch(console.error)
-        useStore.getState().renameCanvasLocal(next)
+        if (saved.current?.id !== id || saved.current.pending === 0)
+          saved.current = { id, name: s.canvas?.name ?? '', pending: 0 }
+        const track = saved.current
+        track.pending++
+        void api
+          .renameCanvas(id, next)
+          .then(
+            () => {
+              track.name = next
+            },
+            (err: unknown) => {
+              /* the name on screen is what was saved: put the saved one back, unless it was renamed again */
+              const now = useStore.getState()
+              if (now.canvas?.id === id && now.canvas.name === next) now.renameCanvasLocal(track.name)
+              now.pushNotice(errorMessage(err, translate('home.renameFailed')))
+            },
+          )
+          .finally(() => track.pending--)
+        s.renameCanvasLocal(next)
       }}
     />
   )

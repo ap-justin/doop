@@ -1,8 +1,11 @@
 import { create } from 'zustand'
+import { noteLocalHtml } from './localEdits'
 import type { FrameStatus } from '../../shared/frameStatuses'
 import { canvasPages, framePageId } from '../../shared/pages'
 import { openingPageId } from './pageLink'
+import { editorOpeningSearch } from './editorSession'
 import { sortByStack } from '../../shared/frameStack'
+import type { Mentionable } from '../../shared/personMentions'
 import { sourceOf, type SharedComponent } from '../../shared/frameCompose'
 import type { DesignToken } from '../../shared/designTokens'
 import type { AgentRole } from '../../shared/agents'
@@ -17,7 +20,6 @@ import type {
   Frame,
   GuidelineDoc,
   MemoryProposal,
-  MemoryReference,
   PeerViewport,
   Presence,
   TaskFeedback,
@@ -33,6 +35,15 @@ import { useCamera, type Viewport } from './camera'
 
 export type PanelTab = 'tasks' | 'comments' | 'activity' | 'memory'
 
+export interface CommentReplyDraft {
+  text: string
+  mentions: readonly Mentionable[]
+  sending?: symbol
+  failed?: boolean
+}
+
+const EMPTY_COMMENT_REPLY_DRAFT: CommentReplyDraft = { text: '', mentions: [] }
+
 /** A send from the Agents tab composer: in flight, or how the last one
  *  ended. Lives in the store because the composer unmounts with its tab and
  *  a failure must still be there when the tab comes back. */
@@ -41,8 +52,27 @@ export type ComposerSend =
   | { canvasId: string; status: 'sent'; at: number }
   | { canvasId: string; status: 'error'; message: string; at: number }
 
+export interface NoticeDetails {
+  title: string
+  /** Identifies the file format that supplied the conversion notes. */
+  kind?: string
+  items: string[]
+  downloads?: { name: string; size: number; save: () => void }[]
+}
+
+export interface Notice {
+  text: string
+  at: number
+  busy?: boolean
+  details?: NoticeDetails
+}
+
 /** Who is streaming into a frame: enough to name, color and identify them. */
 type StreamActor = { name: string; color: string; agentKey?: string }
+
+/** A frame title or Layers frame row can carry an open Inspector to the
+ *  next frame. Surface picks, paste and undo still clear it. */
+type SelectionOptions = { keepInspector?: boolean }
 
 export interface State {
   canvas: ClientCanvas | null
@@ -63,6 +93,7 @@ export interface State {
   feedback: TaskFeedback[]
   /** element-anchored comments (newest first) */
   comments: ElementComment[]
+  commentReplyDrafts: Record<string, CommentReplyDraft>
   /** design decisions captured into Memory (newest first) */
   decisions: DesignDecision[]
   /** distiller rule proposals (newest first) */
@@ -143,6 +174,16 @@ export interface State {
   outlines: boolean
   /** ⌥L asks the Layers panel to fold every row; it watches the stamp */
   layersCollapseAt: number
+  /** Find is open in the Layers tab, in the place of the page list and the tree. Each ⌘F makes a new object, so one
+   *  pressed while it is open puts the keyboard back in the field; `replace` came from ⌥⌘F. */
+  find: {
+    mode: 'find' | 'replace'
+    /** the panel was collapsed, and is again after */ panelWasShut: boolean
+  } | null
+  /** what Find last looked for, so opening it again starts from there */
+  findQuery: string
+  /** the Edit menu's Find next / previous, until Find takes it */
+  findStep: 1 | -1 | null
   connected: boolean
   /** the join for the current canvasId was refused: no such canvas (deleted,
    *  or the id in the URL was never one) — CanvasPage shows a not-found
@@ -161,7 +202,7 @@ export interface State {
   /** a transient toast — in the store so long actions fired from surfaces
    *  that close at once (a context menu) can still report back. A `busy`
    *  notice (an export in flight) stays up until the next notice replaces it. */
-  notice: { text: string; at: number; busy?: boolean } | null
+  notice: Notice | null
   /** the free-tier wall is showing — in the store so any surface that hits
    *  the resident-task limit (board, prompt bar, element comment) can raise it */
   limitWall: boolean
@@ -171,9 +212,7 @@ export interface State {
   /** a request for the Stage to glide the camera to a frame — the prompt bar
    *  raises it so a first deliverable streams in on-screen, never off-canvas */
   flyTo: { frameId: string; at: number } | { point: { x: number; y: number }; at: number } | null
-  /** a request for the frame holding this comment thread to open its pin —
-   *  the Comments panel raises it; the FrameView that owns the root consumes it */
-  threadRequest: { id: string; at: number } | null
+  openCommentThreadId: string | null
   /** a request for a frame to enter image crop mode on one of its layers (from the Image popover) */
   cropRequest: { frameId: string; selector: string; at: number } | null
   /** when the "Design it" composer in the Agents tab was last asked to take
@@ -194,14 +233,19 @@ export interface State {
   followedAgent: Presence | null
 
   activePageId: string | null
-  /** `keepFollow`: the follow loop itself moving to its leader's page, so the
-   *  follow stays on (any other page switch lets go, as a camera move does) */
   /** pages whose frames' HTML is not here, or not current: the room's `init`
    *  left them out, or sent one of their frames without its HTML since. Their
    *  frames carry their metadata, and their HTML is '' or an old copy, until
    *  `page:frames` brings the page (pageReady, src/lib/pages.ts). Every other
    *  page, one made after the join included, the room keeps current here */
   stalePages: Record<string, true>
+  /** frames whose HTML is on its way from the canvas's actor (src/lib/actorReads.ts): the room
+   *  told of them without it (a frame made, or moved here from a page not read) on a page that
+   *  is shown. Their page shows; they themselves are not ready (frameHtmlReady), so nothing
+   *  saves or exports their '' or old copy */
+  pendingFrames: Record<string, true>
+  /** `keepFollow`: the follow loop itself moving to its leader's page, so the
+   *  follow stays on (any other page switch lets go, as a camera move does) */
   setActivePage(id: string, opts?: { keepFollow?: boolean }): void
   setPages(pages: import('../../shared/types').CanvasPageInfo[], canvasId?: string): void
   /** paint one page locally (this client's own edit, before or after its save) */
@@ -211,7 +255,7 @@ export interface State {
   /** `loadedPageIds`: the pages whose frames carry their HTML (every other
    *  page is stale). Left out, a new canvas counts as whole and the same canvas
    *  keeps the pages it had. A frame without `html` keeps the copy here, or ''. */
-  setCanvas(c: ClientCanvas | WireCanvas | null, loadedPageIds?: readonly string[]): void
+  setCanvas(c: ClientCanvas | WireCanvas | null, loadedPageIds?: readonly string[], deferred?: boolean): void
   /** a page's frames whole, answering `page:load`: the page is loaded from now on */
   setPageFrames(pageId: string, frames: Frame[]): void
   /** the room stopped keeping this page current here (`page:dropped`): read it again before it shows */
@@ -242,17 +286,35 @@ export interface State {
   upsertFeedback(fb: TaskFeedback): void
   setComments(comments: ElementComment[]): void
   upsertComment(c: ElementComment): void
+  updateCommentReplyDraft(
+    canvasId: string,
+    threadId: string,
+    update: (draft: CommentReplyDraft) => CommentReplyDraft,
+  ): void
   /** a frame from the room; one without `html` keeps what is here, and a
    *  loaded page it lands on is loaded no more until it is read again */
   upsertFrame(f: Frame | WireFrame): void
+  /** a frame's metadata from the room, for a browser that reads frames' HTML from the canvas's
+   *  actor: the HTML here is kept, no page goes stale, and a frame whose HTML this browser does
+   *  not hold current (new, or moved from a page it has not read) waits for it (`pendingFrames`) */
+  upsertFrameMeta(f: WireFrame): void
+  /** frames read from the canvas's actor: their HTML taken, their fields only where they are
+   *  as new as the copy here (the room may have brought later fields already). A frame this
+   *  browser does not know is left out: the room says which frames there are */
+  adoptActorFrames(frames: readonly Frame[]): void
+  /** a page read from the canvas's actor whole (`asked`: the frames the read named): it is
+   *  shown from now on, and a frame on it the read did not name waits for its HTML */
+  markPageRead(pageId: string, asked: readonly string[]): void
   patchFrameLocal(frameId: string, patch: Partial<Frame>): void
   /** several frames patched (keyed by id) and, when given, the snap guides set, in one store
    *  update: a drag step moves its whole group without every subscriber checking once per frame */
   patchFramesLocal(patches: Readonly<Record<string, Partial<Frame>>>, snapGuides?: SnapGuide[]): void
   removeFrame(frameId: string): void
   renameCanvasLocal(name: string): void
-  setThumbnailLocal(frameId: string | null): void
+  /** the canvas's print color map, as the room or a save left it */
+  setPrintColorsLocal(colors: import('../../shared/printColors').PrintColor[]): void
   closeSharingLocal(): void
+  setThumbnailLocal(frameId: string | null): void
   /** upsert (doc set) or remove (doc null) a style guide on the open canvas */
   setGuidelineLocal(name: string, doc: GuidelineDoc | null): void
   /** a component changed in the room, or was deleted (null) */
@@ -267,8 +329,7 @@ export interface State {
   setTeamLocal(team: AgentRole[]): void
   /** the canvas's workspace changed its frame statuses */
   setFrameStatusesLocal(statuses: FrameStatus[]): void
-  /** pin (reference set) or unpin (null) a Memory reference on the open canvas */
-  setReferenceLocal(id: string, reference: MemoryReference | null): void
+  setDecisionCaptureLocal(enabled: boolean): void
   setDecisions(decisions: DesignDecision[]): void
   pushDecision(decision: DesignDecision): void
   setProposals(proposals: MemoryProposal[]): void
@@ -276,16 +337,13 @@ export interface State {
   setPanelTab(tab: PanelTab): void
   /** show `text` as a toast for a few seconds — or, with `busy`, with a
    *  spinner until the next notice replaces it */
-  pushNotice(text: string, options?: { busy?: boolean }): void
+  pushNotice(text: string, options?: { busy?: boolean; details?: NoticeDetails }): void
   setLimitWall(v: boolean): void
   allowanceChanged(): void
   requestFlyTo(frameId: string): void
   /** glide the camera to a world point at the current zoom (a peer's cursor) */
   requestFlyToPoint(x: number, y: number): void
-  /** open the pin of this comment thread on its frame (the Comments panel) */
-  requestOpenThread(commentId: string): void
-  /** the owning frame has opened the thread */
-  clearThreadRequest(): void
+  setOpenCommentThread(id: string | null): void
   /** open crop mode on an image layer in its owning frame */
   requestImageCrop(frameId: string, selector: string): void
   clearCropRequest(): void
@@ -294,11 +352,11 @@ export interface State {
   requestComposerFocus(): void
   setComposerDraft(canvasId: string, text: string): void
   setComposerSend(send: ComposerSend | null): void
-  select(id: string | null): void
+  select(id: string | null, opts?: SelectionOptions): void
   /** ⇧-click: add the frame to the selection, or drop it if already in */
-  toggleSelect(id: string): void
+  toggleSelect(id: string, opts?: SelectionOptions): void
   /** marquee: replace the selection with these frames */
-  selectMany(ids: string[]): void
+  selectMany(ids: string[], opts?: SelectionOptions): void
   /** picks a tool the caller's role allows; drawing needs edit, the
    *  Comment tool needs comment — anything else is ignored */
   setTool(tool: Tool): void
@@ -338,6 +396,10 @@ export interface State {
   openInspector(): void
   setLayersOpen(v: boolean): void
   setLayersTab(tab: 'layers' | 'components' | 'tokens'): void
+  openFind(mode: 'find' | 'replace'): void
+  closeFind(): void
+  setFindQuery(query: string): void
+  requestFindStep(dir: 1 | -1): void
   toggleUiHidden(): void
   setPrototypeMode(on: boolean): void
   setViewport(v: Viewport): void
@@ -357,7 +419,7 @@ const LAYERS_OPEN_KEY = 'doop:layers-open'
 /* the key predates the Inspector sharing the flag: kept so a closed panel stays closed */
 const PROPERTIES_CLOSED_KEY = 'doop:element-panel-closed'
 const RULERS_KEY = 'doop:rulers'
-/* longer than the slowest real export (Canva: render + verify, ~3 min) */
+/* Allow time to render and verify a large export before clearing the notice. */
 const BUSY_NOTICE_MAX_MS = 5 * 60_000
 
 /** a per-browser on/off choice, stored as '1' / '0'; unset or unreadable is `fallback` */
@@ -377,9 +439,6 @@ function writeFlag(key: string, on: boolean): void {
     /* private mode: the choice just doesn't stick */
   }
 }
-
-/** ends a follow: the leader and, for an agent, its last-seen record */
-const UNFOLLOW = { following: null, followedAgent: null }
 
 /**
  * The server renders a frame again, with no write of it, when a component it uses changes
@@ -405,10 +464,25 @@ function asSource<F extends { html?: string }>(frame: F, components: readonly Sh
   return html === frame.html ? frame : { ...frame, html }
 }
 
+/** ends a follow: the leader and, for an agent, its last-seen record */
+const UNFOLLOW = { following: null, followedAgent: null }
+
+/* Only a live root can own an open popover or an unsent reply. */
+function withComments(state: State, comments: ElementComment[]) {
+  const live = (id: string) => comments.some((c) => c.id === id && !c.parentId && !c.resolvedAt)
+  const open = state.openCommentThreadId
+  return {
+    comments,
+    openCommentThreadId: open && live(open) ? open : null,
+    commentReplyDrafts: Object.fromEntries(Object.entries(state.commentReplyDrafts).filter(([id]) => live(id))),
+  }
+}
+
 export const useStore = create<State>((set, get) => ({
   canvas: null,
   activePageId: null,
   stalePages: {},
+  pendingFrames: {},
   pageBackgroundPreview: null,
   presences: {},
   cursors: {},
@@ -419,14 +493,16 @@ export const useStore = create<State>((set, get) => ({
   tasks: [],
   feedback: [],
   comments: [],
+  commentReplyDrafts: {},
   decisions: [],
   proposals: [],
   panelTab: 'tasks',
+  notice: null,
   limitWall: false,
   allowanceVersion: 0,
   flyTo: null,
   followedAgent: null,
-  threadRequest: null,
+  openCommentThreadId: null,
   cropRequest: null,
   composerFocusAt: 0,
   composerDrafts: {},
@@ -457,15 +533,17 @@ export const useStore = create<State>((set, get) => ({
   selectedGuideId: null,
   outlines: false,
   layersCollapseAt: 0,
+  find: null,
+  findQuery: '',
+  findStep: null,
   connected: false,
   canvasNotFound: false,
   signInRequired: false,
   updateReady: false,
-  notice: null,
   flashes: {},
   streams: {},
 
-  setCanvas: (wire, loadedPageIds) =>
+  setCanvas: (wire, loadedPageIds, deferred) =>
     set((s) => {
       const canvas: ClientCanvas | null = wire && {
         ...wire,
@@ -476,6 +554,25 @@ export const useStore = create<State>((set, get) => ({
         ...(canvas && canvas.id !== s.canvas?.id ? { tool: defaultTool(roleOf({ canvas })), toolIsDefault: true } : {}),
         /* the stage paints frames in array order: back to front */
         canvas: canvas && { ...canvas, frames: sortByStack(canvas.frames) },
+        pendingFrames:
+          canvas && deferred
+            ? Object.fromEntries(canvas.frames.map((f) => [f.id, true as const]))
+            : canvas && canvas.id === s.canvas?.id
+              ? Object.fromEntries(
+                  // A reconnect can switch from paged views to inline HTML.
+                  // Only metadata still waits for a document after that join.
+                  wire!.frames
+                    .filter((f) => s.pendingFrames[f.id] && (!loadedPageIds || f.html === undefined))
+                    .map((f) => [f.id, true as const]),
+                )
+              : {},
+        ...(canvas?.id !== s.canvas?.id && {
+          commentReplyDrafts: {},
+          openCommentThreadId: null,
+          flyTo: null,
+          find: null,
+          findQuery: '',
+        }),
         stalePages: !canvas
           ? {}
           : loadedPageIds
@@ -496,9 +593,10 @@ export const useStore = create<State>((set, get) => ({
         activePageId: canvas
           ? canvas.id === s.canvas?.id && canvasPages(canvas).some((p) => p.id === s.activePageId)
             ? s.activePageId
-            : /* a canvas being opened starts on the page its URL asks for, so
-               the first paint is already that page */
-              openingPageId(canvas, typeof location === 'undefined' ? '' : location.search)
+            : openingPageId(
+                canvas,
+                editorOpeningSearch(canvas.id, typeof location === 'undefined' ? '' : location.search),
+              )
           : null,
       }
     }),
@@ -511,10 +609,17 @@ export const useStore = create<State>((set, get) => ({
       )
       const merged = s.canvas.frames.map((f) => fresh.get(f.id) ?? f)
       for (const f of s.canvas.frames) fresh.delete(f.id)
-      return {
-        canvas: { ...s.canvas, frames: sortByStack([...merged, ...fresh.values()]) },
-        stalePages: withoutPage(s.stalePages, pageId),
-      }
+      const canvas = { ...s.canvas, frames: sortByStack([...merged, ...fresh.values()]) }
+      /* the page whole from the room: nothing on it waits for the actor any more */
+      const pendingFrames = Object.fromEntries(
+        Object.keys(s.pendingFrames)
+          .filter((id) => {
+            const f = canvas.frames.find((candidate) => candidate.id === id)
+            return !f || framePageId(canvas, f) !== pageId
+          })
+          .map((id) => [id, true as const]),
+      )
+      return { canvas, stalePages: withoutPage(s.stalePages, pageId), pendingFrames }
     }),
   setPageStale: (pageId) =>
     set((s) => {
@@ -528,6 +633,7 @@ export const useStore = create<State>((set, get) => ({
        each page's camera) still reads the outgoing page's camera */
     set({
       activePageId: id,
+      openCommentThreadId: null,
       selectedId: null,
       selectedIds: [],
       selectedElement: null,
@@ -538,7 +644,7 @@ export const useStore = create<State>((set, get) => ({
       snapGuides: [],
       selectedGuideId: null,
     })
-    useCamera.setState({ viewport: { x: 0, y: 0, zoom: 1 } })
+    useCamera.setState({ viewport: { x: 0, y: 0, zoom: 1 }, source: 'reset' })
   },
   setPageBackgroundLocal: (pageId, background) =>
     set((s) => {
@@ -567,6 +673,7 @@ export const useStore = create<State>((set, get) => ({
         selectedGuideId,
         ...(activePageId !== s.activePageId
           ? {
+              openCommentThreadId: null,
               selectedId: null,
               selectedIds: [],
               selectedElement: null,
@@ -626,7 +733,7 @@ export const useStore = create<State>((set, get) => ({
     if (pageId) get().setActivePage(pageId)
     set({ following: leader || !following ? following : null, followedAgent: leader?.kind === 'agent' ? leader : null })
   },
-  setViewportFollowing: (viewport) => useCamera.setState({ viewport }),
+  setViewportFollowing: (viewport) => useCamera.setState({ viewport, source: 'follow' }),
   setCursor: (clientId, x, y) => set((s) => ({ cursors: { ...s.cursors, [clientId]: { x, y } } })),
   setEditing: (clientId, frameId) =>
     set((s) => {
@@ -662,13 +769,24 @@ export const useStore = create<State>((set, get) => ({
       return { tasks }
     }),
   setFeedback: (feedback) => set({ feedback }),
-  setComments: (comments) => set({ comments }),
+  setComments: (comments) => set((s) => withComments(s, comments)),
+  updateCommentReplyDraft: (canvasId, threadId, update) =>
+    set((s) => {
+      if (s.canvas?.id !== canvasId) return s
+      const before = s.commentReplyDrafts[threadId] ?? EMPTY_COMMENT_REPLY_DRAFT
+      const draft = update(before)
+      if (draft === before) return s
+      const commentReplyDrafts = { ...s.commentReplyDrafts }
+      if (draft.text || draft.sending) commentReplyDrafts[threadId] = draft
+      else delete commentReplyDrafts[threadId]
+      return { commentReplyDrafts }
+    }),
   upsertComment: (c) =>
     set((s) => {
       const comments = s.comments.some((x) => x.id === c.id)
         ? s.comments.map((x) => (x.id === c.id ? c : x))
         : [c, ...s.comments].slice(0, 100)
-      return { comments }
+      return withComments(s, comments)
     }),
   upsertFeedback: (fb) =>
     set((s) => {
@@ -693,17 +811,67 @@ export const useStore = create<State>((set, get) => ({
       /* the room left the HTML out: this page's copy of the frame may be stale,
          so the page is read again before it shows */
       const stale = wire.html === undefined && !s.stalePages[pageId]
-      const hidden = s.selectedIds.includes(f.id) && pageId !== s.activePageId
+      /* the room sent the HTML (a stream's chunk): nothing waits for it from the actor */
+      const { [f.id]: _arrived, ...pendingFrames } = s.pendingFrames
       return {
         canvas: { ...s.canvas, frames },
         ...(stale ? { stalePages: { ...s.stalePages, [pageId]: true as const } } : {}),
-        ...(hidden
+        ...(wire.html !== undefined && s.pendingFrames[f.id] ? { pendingFrames } : {}),
+        ...offPage(s, f.id, pageId),
+      }
+    }),
+  upsertFrameMeta: (wire) =>
+    set((s) => {
+      if (!s.canvas || wire.canvasId !== s.canvas.id) return {}
+      const held = s.canvas.frames.find((x) => x.id === wire.id)
+      const { html: _html, ...fields } = wire
+      const f: Frame = { ...fields, html: held?.html ?? '' }
+      const frames = sortByStack(held ? s.canvas.frames.map((x) => (x.id === f.id ? f : x)) : [...s.canvas.frames, f])
+      const pageId = framePageId(s.canvas, f)
+      /* the HTML here is current when the frame was on a page this browser keeps current */
+      const current = !!held && !s.pendingFrames[f.id] && !s.stalePages[framePageId(s.canvas, held)]
+      const waits = !current && !s.stalePages[pageId] && !s.pendingFrames[f.id]
+      return {
+        canvas: { ...s.canvas, frames },
+        ...(waits ? { pendingFrames: { ...s.pendingFrames, [f.id]: true as const } } : {}),
+        ...offPage(s, f.id, pageId),
+      }
+    }),
+  adoptActorFrames: (incoming) =>
+    set((s) => {
+      if (!s.canvas) return {}
+      const read = new Map(
+        incoming.filter((f) => f.canvasId === s.canvas!.id).map((f) => [f.id, asSource(f, s.canvas!.components)]),
+      )
+      if (!read.size) return {}
+      let pendingFrames = s.pendingFrames
+      const frames = s.canvas.frames.map((held) => {
+        const f = read.get(held.id)
+        if (!f) return held
+        if (pendingFrames[held.id]) {
+          const { [held.id]: _done, ...rest } = pendingFrames
+          pendingFrames = rest
+        }
+        /* fields as new as the copy here; the HTML is the read's either way */
+        return f.updatedAt >= held.updatedAt ? mergeRead(held, f) : { ...held, html: f.html }
+      })
+      return { canvas: { ...s.canvas, frames: sortByStack(frames) }, pendingFrames }
+    }),
+  markPageRead: (pageId, asked) =>
+    set((s) => {
+      if (!s.canvas) return {}
+      const named = new Set(asked)
+      const waiting = s.canvas.frames.filter(
+        (f) => framePageId(s.canvas!, f) === pageId && !named.has(f.id) && !s.pendingFrames[f.id],
+      )
+      return {
+        stalePages: withoutPage(s.stalePages, pageId),
+        ...(waiting.length
           ? {
-              selectedIds: s.selectedIds.filter((id) => id !== f.id),
-              selectedId: null,
-              selectedElement: null,
-              inspectorOpen: false,
-              elementPanelOpen: false,
+              pendingFrames: {
+                ...s.pendingFrames,
+                ...Object.fromEntries(waiting.map((f) => [f.id, true as const])),
+              },
             }
           : {}),
       }
@@ -717,6 +885,8 @@ export const useStore = create<State>((set, get) => ({
       if (!canvas) return guides
       const locals = new Map<string, Partial<Frame>>()
       for (const [frameId, patch] of Object.entries(patches)) {
+        /* an edit not saved yet: no read from the canvas's actor is laid over it (src/lib/localEdits.ts) */
+        if (patch.html !== undefined) noteLocalHtml(frameId)
         locals.set(frameId, asSource(patch, canvas.components))
       }
       const frames = canvas.frames.map((f) => {
@@ -729,9 +899,12 @@ export const useStore = create<State>((set, get) => ({
   removeFrame: (frameId) =>
     set((s) => {
       if (!s.canvas) return {}
-      const selectedIds = s.selectedIds.filter((id) => id !== frameId)
+      /* A peer deleting an unrelated frame must not invalidate a pending click. */
+      const selectedIds = s.selectedIds.includes(frameId) ? s.selectedIds.filter((id) => id !== frameId) : s.selectedIds
+      const { [frameId]: _gone, ...pendingFrames } = s.pendingFrames
       return {
         canvas: { ...s.canvas, frames: s.canvas.frames.filter((f) => f.id !== frameId) },
+        pendingFrames,
         selectedIds,
         /* losing the primary promotes the last surviving member, so a group
            never sits selected with nothing driving the Inspector/presence */
@@ -742,8 +915,7 @@ export const useStore = create<State>((set, get) => ({
       }
     }),
   renameCanvasLocal: (name) => set((s) => (s.canvas ? { canvas: { ...s.canvas, name } } : {})),
-  setThumbnailLocal: (frameId) =>
-    set((s) => (s.canvas ? { canvas: { ...s.canvas, thumbnailFrameId: frameId ?? undefined } } : {})),
+  setPrintColorsLocal: (printColors) => set((s) => (s.canvas ? { canvas: { ...s.canvas, printColors } } : {})),
   closeSharingLocal: () =>
     set((s) =>
       s.canvas
@@ -758,6 +930,8 @@ export const useStore = create<State>((set, get) => ({
           }
         : {},
     ),
+  setThumbnailLocal: (frameId) =>
+    set((s) => (s.canvas ? { canvas: { ...s.canvas, thumbnailFrameId: frameId ?? undefined } } : {})),
   setComponentLocal: (id, component) =>
     set((s) => {
       if (!s.canvas) return {}
@@ -780,13 +954,8 @@ export const useStore = create<State>((set, get) => ({
     set((s) => (s.canvas ? { canvas: { ...s.canvas, tokens, tokenThemes: themes } } : {})),
   setTeamLocal: (team) => set((s) => (s.canvas ? { canvas: { ...s.canvas, team } } : {})),
   setFrameStatusesLocal: (frameStatuses) => set((s) => (s.canvas ? { canvas: { ...s.canvas, frameStatuses } } : {})),
-  setReferenceLocal: (id, reference) =>
-    set((s) => {
-      if (!s.canvas) return {}
-      const refs = (s.canvas.references ?? []).filter((r) => r.id !== id)
-      if (reference) refs.unshift(reference)
-      return { canvas: { ...s.canvas, references: refs } }
-    }),
+  setDecisionCaptureLocal: (decisionCaptureEnabled) =>
+    set((s) => (s.canvas ? { canvas: { ...s.canvas, decisionCaptureEnabled } } : {})),
   setDecisions: (decisions) => set({ decisions }),
   pushDecision: (decision) =>
     set((s) => {
@@ -809,20 +978,20 @@ export const useStore = create<State>((set, get) => ({
   pushNotice: (text, options) => {
     const busy = options?.busy === true
     const at = Date.now()
-    set({ notice: { text, at, busy } })
+    set({ notice: { text, at, busy, details: options?.details } })
     if (busy) {
-      /* a backstop for a request that never settles (a stalled Canva
-         export) — normally the outcome replaces a busy notice long before */
+      /* A request can stall. Normally its outcome replaces a busy notice long before the timeout. */
       setTimeout(() => {
         if (get().notice?.at === at) set({ notice: null })
       }, BUSY_NOTICE_MAX_MS)
       return
     }
+    const duration = options?.details ? 10_000 : 5000
     setTimeout(() => {
       const cur = get().notice
       /* only clear our own notice — a newer one restarts the clock */
-      if (cur && !cur.busy && Date.now() - cur.at >= 4900) set({ notice: null })
-    }, 5000)
+      if (cur && !cur.busy && Date.now() - cur.at >= duration - 100) set({ notice: null })
+    }, duration)
   },
   setLimitWall: (limitWall) => set({ limitWall }),
   allowanceChanged: () => set((s) => ({ allowanceVersion: s.allowanceVersion + 1 })),
@@ -833,8 +1002,7 @@ export const useStore = create<State>((set, get) => ({
     set({ flyTo: { frameId, at: Date.now() } })
   },
   requestFlyToPoint: (x, y) => set({ flyTo: { point: { x, y }, at: Date.now() } }),
-  requestOpenThread: (id) => set({ threadRequest: { id, at: Date.now() } }),
-  clearThreadRequest: () => set({ threadRequest: null }),
+  setOpenCommentThread: (id) => set({ openCommentThreadId: id }),
   requestImageCrop: (frameId, selector) => set({ cropRequest: { frameId, selector, at: Date.now() } }),
   clearCropRequest: () => set({ cropRequest: null }),
   requestComposerFocus: () => set({ composerFocusAt: Date.now() }),
@@ -847,38 +1015,17 @@ export const useStore = create<State>((set, get) => ({
       composerSend: s.composerSend?.status === 'error' ? null : s.composerSend,
     })),
   setComposerSend: (composerSend) => set({ composerSend }),
-  /* selecting a different frame (or deselecting) closes the Inspector — the
-     panel must not follow surface clicks, paste, or undo onto another frame.
-     Re-selecting the same frame keeps an open panel open. */
-  select: (selectedId) => {
-    const state = get()
-    const frame = state.canvas?.frames.find((f) => f.id === selectedId)
-    if (frame && state.canvas) state.setActivePage(framePageId(state.canvas, frame))
-    set((s) => {
-      const selectedIds = selectedId ? [selectedId] : []
-      return s.selectedId === selectedId
-        ? { selectedId, selectedIds }
-        : { selectedId, selectedIds, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
-    })
-  },
-  toggleSelect: (id) =>
+  select: (id, opts) => get().selectMany(id ? [id] : [], opts),
+  toggleSelect: (id, opts) =>
     set((s) => {
       const selectedIds = s.selectedIds.includes(id) ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id]
-      const selectedId = selectedIds[selectedIds.length - 1] ?? null
-      return selectedId === s.selectedId
-        ? { selectedIds }
-        : { selectedIds, selectedId, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
+      return frameSelection(s, selectedIds, opts)
     }),
-  selectMany: (ids) => {
+  selectMany: (ids, opts) => {
     const state = get()
     const frame = state.canvas?.frames.find((f) => f.id === ids[ids.length - 1])
     if (frame && state.canvas) state.setActivePage(framePageId(state.canvas, frame))
-    set((s) => {
-      const selectedId = ids[ids.length - 1] ?? null
-      return selectedId === s.selectedId
-        ? { selectedIds: ids }
-        : { selectedIds: ids, selectedId, inspectorOpen: false, selectedElement: null, elementPanelOpen: false }
-    })
+    set((s) => frameSelection(s, ids, opts))
   },
   setTool: (tool) => set((s) => (toolAllowed(tool, roleOf(s)) ? { tool, toolIsDefault: false } : {})),
   setRole: (role, approver) =>
@@ -975,15 +1122,29 @@ export const useStore = create<State>((set, get) => ({
   },
   setLayersOpen: (layersOpen) => {
     writeFlag(LAYERS_OPEN_KEY, layersOpen)
-    set({ layersOpen })
+    /* collapsing the panel ends the Find in it */
+    set({ layersOpen, ...(layersOpen ? {} : { find: null }) })
   },
   setLayersTab: (layersTab) => set({ layersTab }),
+  /* Find opens a collapsed panel for as long as it is open: that is not the person's choice of panel, so the saved
+     flag keeps theirs */
+  openFind: (mode) =>
+    set((s) => ({
+      find: { mode, panelWasShut: s.find?.panelWasShut ?? !s.layersOpen },
+      findStep: null,
+      layersOpen: true,
+      layersTab: 'layers',
+    })),
+  closeFind: () => set((s) => (s.find ? { find: null, ...(s.find.panelWasShut ? { layersOpen: false } : {}) } : s)),
+  setFindQuery: (findQuery) => set({ findQuery }),
+  /* Find steps from the Layers tab, so another tab gives way to it */
+  requestFindStep: (dir) => set({ findStep: dir, layersTab: 'layers' }),
   /* hidden guides cannot stay selected: Delete would remove one unseen */
   toggleUiHidden: () => set((s) => ({ uiHidden: !s.uiHidden, ...(s.uiHidden ? {} : { selectedGuideId: null }) })),
   setPrototypeMode: (prototypeMode) => set({ prototypeMode }),
   /* every ordinary camera move (pan, zoom, fit, fly-to) is ours, so it ends a follow */
   setViewport: (viewport) => {
-    useCamera.setState({ viewport })
+    useCamera.setState({ viewport, source: 'local' })
     const s = get()
     if (s.following || s.followedAgent) set(UNFOLLOW)
   },
@@ -1045,6 +1206,19 @@ export const useStore = create<State>((set, get) => ({
   },
 }))
 
+function frameSelection(s: State, selectedIds: string[], opts?: SelectionOptions): Partial<State> {
+  const selectedId = selectedIds.at(-1) ?? null
+  const sameFrame = selectedId === s.selectedId
+  if (sameFrame && selectedIds.length <= 1) return { selectedIds }
+  return {
+    selectedIds,
+    selectedId,
+    inspectorOpen: !!selectedId && (sameFrame || !!opts?.keepInspector) && s.inspectorOpen,
+    selectedElement: null,
+    elementPanelOpen: false,
+  }
+}
+
 /** The picked elements' selectors in `selectedElement`'s frame, the primary
  *  last; empty when nothing is picked. A path that set the primary alone
  *  leaves a stale list behind, which counts as a set of one. */
@@ -1100,6 +1274,32 @@ export function toolAllowed(tool: Tool, role: CanvasRole): boolean {
  *  describe the frame while an element is picked, and hide the rail's way back). */
 function panelOnPick(s: State): Partial<State> {
   return s.propertiesClosed ? { elementPanelOpen: false, inspectorOpen: false } : { elementPanelOpen: true }
+}
+
+/** A selected frame that landed on another page than the one shown is let go. */
+function offPage(s: State, frameId: string, pageId: string): Partial<State> {
+  if (!s.selectedIds.includes(frameId) || pageId === s.activePageId) return {}
+  return {
+    selectedIds: s.selectedIds.filter((id) => id !== frameId),
+    selectedId: null,
+    selectedElement: null,
+    inspectorOpen: false,
+    elementPanelOpen: false,
+  }
+}
+
+/** A frame read from the actor over the copy here: the read's fields and HTML, keeping what the
+ *  room alone says: the sign-off (it lives in Postgres, .context/plans/actor-owns-writes.md
+ *  Decisions, with `approvedVia`) and the rendering count at this version. */
+function mergeRead(held: Frame, read: Frame): Frame {
+  const { rendered, approval, ...rest } = held
+  const { approval: _actorApproval, ...fields } = read
+  return {
+    ...rest,
+    ...fields,
+    ...(approval !== undefined ? { approval } : {}),
+    ...(rendered !== undefined && read.updatedAt === held.updatedAt ? { rendered } : {}),
+  }
 }
 
 function withHtml(frame: Frame | WireFrame, canvas: ClientCanvas | null): Frame {

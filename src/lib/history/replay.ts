@@ -1,8 +1,12 @@
+import { loadFramePages } from '../ws'
+import { reverseProperty } from '../propertyEdits'
+import { discardCopies } from '../copiedFrames'
+import { t } from '../i18n'
 import { editorSession } from '../editorSession'
 import { useStore } from '../store'
 import { savedByOthersSince } from '../theirSaves'
 import { isConflict, type Command, type Direction, type Entry } from './entries'
-import { applyExistence, applyLayerName, applyStack, applyUpdate } from './frameCommands'
+import { applyExistence, applyLayerName, applyStack, applyUpdate, recreateReplacements } from './frameCommands'
 import { applyGuide, applyPageBackground, applyPages } from './pageCommands'
 
 /* A frame a guarded transfer would write over or delete in `direction`,
@@ -40,13 +44,34 @@ export class PrerequisiteFailed extends Error {
   }
 }
 
-/* The members of a group that took effect, in the group's order. */
-async function settle(entries: Entry[], direction: Direction): Promise<Entry[]> {
+/** Whether applying `e` makes a frame: until it does, this entry is the only copy of that frame. */
+export const recreates = (e: Entry, direction: Direction): e is Command<'create' | 'delete'> =>
+  e.type === (direction === 'redo' ? 'create' : 'delete')
+
+/** A frame that could not be made again stays on the stack it came from. */
+export function recreateFailed(remaining: Entry, applied: Entry | null, cause: unknown, canvasId: string) {
+  return new PrerequisiteFailed(remaining, applied, new Error(t('inspector.restoreFailed'), { cause }), canvasId)
+}
+
+/* What a group's members came to: `ok` took effect, in the group's order, and `missing` are the
+   frames that could not be made again. */
+async function settle(entries: Entry[], direction: Direction) {
   const results = await Promise.allSettled(entries.map((child) => apply(child, direction)))
   const ok = results.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []))
   const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
   if (failed) console.error(`${direction} failed for ${entries.length - ok.length} frame(s)`, failed.reason)
-  return ok
+  const missing = entries.filter(
+    (child, i): child is Command<'create' | 'delete'> =>
+      results[i]?.status === 'rejected' && recreates(child, direction),
+  )
+  return { ok, missing, error: failed?.reason as unknown }
+}
+
+/* The group as it took effect, for the opposite stack, unless a frame of it is still to be made. */
+function settled({ missing, error }: Awaited<ReturnType<typeof settle>>, applied: Entry | null): Entry | null {
+  const [first] = missing
+  if (first) throw recreateFailed(groupOf(missing, false)!, applied, error, first.snapshot.canvasId)
+  return applied
 }
 
 function groupOf(entries: Entry[], ordered: boolean): Entry | null {
@@ -72,10 +97,10 @@ async function applyOrdered(entries: Entry[], direction: Direction): Promise<Ent
       throw new PrerequisiteFailed(groupOf(entries, true)!, null, err)
     }
     if (session.disposed) return null
-    const ok = await settle(dependents, 'redo')
-    return groupOf(first ? [first, ...ok] : ok, true)
+    const outcome = await settle(dependents, 'redo')
+    return settled(outcome, groupOf(first ? [first, ...outcome.ok] : outcome.ok, true))
   }
-  const ok = await settle(dependents, 'undo')
+  const { ok } = await settle(dependents, 'undo')
   if (session.disposed) return null
   try {
     const first = await apply(prerequisite, 'undo')
@@ -94,7 +119,30 @@ async function applyTransfer(e: Command<'transfer'>, direction: Direction) {
   }
   const entries = direction === 'redo' ? e.entries : [...e.entries].reverse()
   const applied: Entry[] = []
-  for (const child of entries) {
+  if (e.replacement) {
+    if (e.replacement.cleanup.length) {
+      e.replacement.cleanup = await discardCopies(e.replacement.cleanup)
+      if (session.disposed) return null
+      if (e.replacement.cleanup.length)
+        throw new PrerequisiteFailed(e, null, new Error(t('inspector.deleteFailed')), e.canvasId)
+      const opposite = direction === 'redo' ? session.history.undo : session.history.redo
+      const other = opposite.at(-1)
+      if (other?.type === 'transfer' && other.replacement === e.replacement && !other.entries.length) opposite.pop()
+    }
+    if (!entries.length) return null
+    const creating = direction === 'redo' ? 'create' : 'delete'
+    const batch = entries.filter((child): child is Command<'create' | 'delete'> => child.type === creating)
+    if (batch.length) {
+      try {
+        await recreateReplacements(batch, e.replacement)
+      } catch (error) {
+        const cleanup = e.replacement.cleanup.length ? { ...e, entries: [] } : null
+        throw new PrerequisiteFailed(e, cleanup, error, e.canvasId)
+      }
+      applied.push(...batch)
+    }
+  }
+  for (const child of entries.slice(applied.length)) {
     if (session.disposed) return null
     try {
       /* checked again before each write: a save can land between them */
@@ -118,14 +166,28 @@ async function applyTransfer(e: Command<'transfer'>, direction: Direction) {
    frames are independent, so every member is attempted even if one fails;
    the survivors are what the opposite stack gets, so a partially failed
    group can still be reversed. Failed members are dropped, exactly as a
-   failed single entry is: the frame is gone or the canvas moved on. */
+   failed single entry is: the frame is gone or the canvas moved on. A frame
+   that could not be made again is kept for another try. */
 export async function apply(e: Entry, direction: Direction, guarded = false): Promise<Entry | null> {
   switch (e.type) {
+    case 'property':
+      try {
+        // An echo may carry only metadata. Resolve the current document
+        // before claiming the frame's save queue or checking instance locks.
+        const session = editorSession()
+        await loadFramePages([e.frameId])
+        if (session.disposed) return null
+        return await reverseProperty(e)
+      } catch (error) {
+        throw new PrerequisiteFailed(e, null, error, e.canvasId)
+      }
     case 'transfer':
       return applyTransfer(e, direction)
-    case 'group':
+    case 'group': {
       if (e.ordered) return applyOrdered(e.entries, direction)
-      return groupOf(await settle(e.entries, direction), false)
+      const outcome = await settle(e.entries, direction)
+      return settled(outcome, groupOf(outcome.ok, false))
+    }
     case 'pages':
       return applyPages(e, direction)
     case 'guide':

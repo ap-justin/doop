@@ -74,10 +74,11 @@
   --ease-in-out-cubic: var(--ease-in-out-cubic);
   --breakpoint-xs: 30rem;
   /* Doop's mobile boundary, in one place. `md:` is the switch between the
-     phone layout and the desktop one, and useIsMobile() matches the same
-     900px in JS — keep the two in step or the canvas will render its mobile
-     sheets while the page is still in its desktop layout. */
-  --breakpoint-md: 56.25rem;
+     phone layout and the desktop one: 901px, so a 900px window is still a
+     phone. useIsMobile() asks the same in JS (MOBILE_QUERY) — keep the two in
+     step or the canvas will render its mobile sheets while the page is still
+     in its desktop layout. */
+  --breakpoint-md: 56.3125rem;
   --font-heading: var(--font-display);
   --font-sans: var(--font-ui);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -425,6 +426,10 @@
   [data-slot='panel'] *::-webkit-scrollbar {
     display: none;
   }
+  .print-export-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ink-faint) transparent;
+  }
   button:not(:disabled),
   [role='button']:not(:disabled) {
     cursor: pointer;
@@ -451,7 +456,7 @@
      shadcn tokens above resolve through these, so only the primitives and
      the shadows are redefined. */
   --paper: #141414;
-  --canvas: var(--paper);
+  --canvas: #2e2e2e;
   --paper-deep: #2a2a2a;
   --surface: #1c1c1c;
   --sub: #242424;
@@ -537,6 +542,15 @@ body[data-panel-resizing] * {
   }
   75% {
     content: '…';
+  }
+}
+
+@keyframes loading-dots {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
   }
 }
 
@@ -1048,7 +1062,8 @@ body[data-panel-resizing] * {
 }
 
 /* Rail icons move once when their row is hovered or focused, each glyph in
-   its own small way (drawn here in CSS over the Lucide markup). AppRail marks its two layouts with `data-icon-motion`; the
+   its own small way (the idea is Resend's sidebar, drawn here in CSS over the
+   Lucide markup). AppRail marks its two layouts with `data-icon-motion`; the
    selectors key on Lucide's per-glyph class and child order, so swapping a
    glyph in icons.tsx means revisiting its rule here. */
 [data-icon-motion] svg.lucide * {
@@ -1266,4 +1281,22 @@ body[data-panel-resizing] * {
   [data-icon-motion] svg.lucide * {
     animation: none !important;
   }
+}
+
+.react-colorful.fill-picker {
+  width: 100%;
+  height: 180px;
+}
+.react-colorful.fill-picker .react-colorful__saturation {
+  border-radius: var(--radius-row);
+  border-bottom: 0;
+}
+.react-colorful.fill-picker .react-colorful__hue {
+  margin-top: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+}
+.react-colorful.fill-picker .react-colorful__pointer {
+  width: 16px;
+  height: 16px;
 }

@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 
-/* Mirrors --breakpoint-md in styles.css: below this the canvas swaps its
-   rails for sheets and the dashboard hides its sidebar. Change both together. */
-export const MOBILE_QUERY = '(max-width: 900px)'
+/* `max-md:` in JS, written as Tailwind writes it from --breakpoint-md in
+   styles.css: below this the canvas swaps its rails for sheets and the
+   dashboard hides its sidebar. Change both together, and keep the rem and the
+   `<`: a px or `max-width` query parts from `md:` at the boundary, or for
+   anyone with a larger browser font size. */
+export const MOBILE_QUERY = '(width < 56.3125rem)'
 
 /** One shared breakpoint for the dashboard rail and canvas workspace. */
 export function useIsMobile(): boolean {

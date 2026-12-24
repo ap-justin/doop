@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { TOOL_SHAPES } from '../../agentToolShapes.ts'
 import { GUIDE_TOPIC_SUMMARIES, GUIDE_TOPICS, guideFor } from '../../guide.ts'
@@ -11,15 +11,25 @@ import {
   searchInspiration,
 } from '../../inspiration.ts'
 import * as imageSearch from '../../imageSearch.ts'
-import { type ToolContext, agentName } from '../context.ts'
+import { extensions } from '../../extensions.ts'
 import { text, err } from '../responses.ts'
-import { extensionGuideLines } from '../instructions.ts'
 import { searches } from '../rateLimits.ts'
+import { activeExtensions } from '../../lean.ts'
 import { COMMENT_SCOPE_GUIDE_NOTE } from '../scope.ts'
-export function registerDiscoveryTools(
-  server: McpServer,
-  { actorFrom, roleOn, withFeedbackNotice, ownerId, scope, workspaceLimit }: ToolContext,
-) {
+import { agentName, type ToolContext } from '../context.ts'
+
+/** What this server's integrations add to the main guide: lean mode leaves out
+ *  the ones it turns off. A key's guide leaves out the ones whose tools it is not given: a workspace-limited
+ *  key's, those that reach outside Doop; a read-and-comment key's, all of them. */
+export function extensionGuideLines(limited: boolean, commentOnly: boolean): string[] {
+  return activeExtensions(extensions)
+    .filter((extension) => !commentOnly && !(limited && extension.reachesOutsideDoop))
+    .flatMap((extension) => extension.mcpGuideLines ?? [])
+}
+
+export function registerDiscoveryTools(server: McpServer, ctx: ToolContext): void {
+  const { ownerId, actorFrom, roleOn, withFeedbackNotice, scope, workspaceLimit } = ctx
+
   server.registerTool(
     'get_guide',
     {
@@ -36,7 +46,12 @@ export function registerDiscoveryTools(
     },
     async ({ topic }) => {
       const guide = guideFor(topic, extensionGuideLines(!!workspaceLimit, scope === 'comment'))
-      return text(scope === 'comment' && topic === 'doop-instructions' ? COMMENT_SCOPE_GUIDE_NOTE + guide : guide)
+      if (scope === 'comment' && topic === 'doop-instructions') return text(COMMENT_SCOPE_GUIDE_NOTE + guide)
+      if (topic !== 'export') return text(guide)
+      const downloads = activeExtensions(extensions).flatMap(({ publicFrameExport: file }) =>
+        file ? [`format "${file.format}": ${file.description}`] : [],
+      )
+      return text([guide, ...downloads].join('\n'))
     },
   )
 

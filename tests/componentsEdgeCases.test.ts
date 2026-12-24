@@ -194,6 +194,45 @@ describe('components edge cases', () => {
     expect(ids(store.getFrame(page.id)!.html).sort()).toEqual(ids(before).sort())
   })
 
+  it('keeps a nested instance swapped for another component, and lets it be swapped back', async () => {
+    const { button, card, page } = nested()
+    const link = makeComponent(
+      canvasId,
+      'Link',
+      (id) => `<a class="link" ${DOOP_ATTR.component}="${id}"><span data-doop-prop="label">More</span></a>`,
+    )
+    const written = (componentId: string) => {
+      const frameId = makeFrame(`<doop-use component="${componentId}"></doop-use>`)
+      const body = html(frameId).slice(html(frameId).indexOf('<body>') + 6)
+      return body.slice(0, body.indexOf('</body>'))
+    }
+    const nestedButton = new RegExp(`<button[^>]*${DOOP_ATTR.instance}="${button.def.id}"[^>]*>[\\s\\S]*?</button>`)
+    const part = /data-doop-part="([^"]+)"/.exec(nestedButton.exec(html(page.id))![0])![1]!
+    const inPlace = (markup: string) => markup.replace(/^<(\w+)/, `<$1 data-doop-part="${part}"`)
+
+    /* the card's button replaced by a link, in the button's place */
+    actions.updateFrame(page.id, { html: html(page.id).replace(nestedButton, inPlace(written(link.def.id))) }, actor)
+    expect(html(page.id)).toContain(` ${DOOP_ATTR.instance}="${link.def.id}"`)
+    expect(html(page.id)).not.toContain(` ${DOOP_ATTR.instance}="${button.def.id}"`)
+    /* it survives the compact form, and a change to the link reaches it */
+    actions.updateFrame(page.id, { html: compactFrameHtml(store.getFrame(page.id)!) }, actor)
+    expect(html(page.id)).toContain(` ${DOOP_ATTR.instance}="${link.def.id}"`)
+    actions.updateFrame(
+      link.frame.id,
+      { html: html(link.frame.id).replace('class="link"', 'class="link wide"') },
+      actor,
+    )
+    await propagation.whenIdle()
+    expect(html(page.id)).toContain('class="link wide"')
+
+    /* swapped back: the card is the template's again, with nothing recorded */
+    const swappedLink = new RegExp(`<a[^>]*${DOOP_ATTR.instance}="${link.def.id}"[^>]*>[\\s\\S]*?</a>`)
+    actions.updateFrame(page.id, { html: html(page.id).replace(swappedLink, inPlace(written(button.def.id))) }, actor)
+    expect(html(page.id)).toContain(` ${DOOP_ATTR.instance}="${button.def.id}"`)
+    const cardMarker = new RegExp(`<div[^>]*${DOOP_ATTR.instance}="${card.def.id}"[^>]*>`).exec(html(page.id))![0]
+    expect(cardMarker).not.toContain('swap')
+  })
+
   it('reads back a slot on the root of a component', () => {
     const { def } = makeComponent(
       canvasId,
@@ -210,6 +249,26 @@ describe('components edge cases', () => {
     const id = instanceIdOf(store.getFrame(page.id)!.html, def.id)
     changeInstances(canvasId, page.id, [{ instanceId: id, overrides: {} }], actor)
     expect(store.getFrame(page.id)!.html).toContain('<p>Custom</p>')
+  })
+
+  it('round-trips a slot hosted on an HTML template without changing the next instance', () => {
+    const { def } = makeComponent(
+      canvasId,
+      'Menu',
+      (id) =>
+        `<section data-doop-component="${id}"><template data-doop-slot="actions"><b>Save</b></template></section>`,
+    )
+    const use = (fill: string) => `<doop-use component="${def.id}">${fill}</doop-use>`
+    const custom = '<template slot="actions"><i>Open</i><template>More</template></template>'
+    const empty = '<template slot="actions"></template>'
+    const page = makeFrame(use(custom) + use(empty) + use(''))
+    const frame = store.getFrame(page)!
+    const compact = compactFrameHtml(frame)
+    const fills = [...compact.matchAll(/<doop-use\b[^>]*>(.*?)<\/doop-use>/gs)].map((match) => match[1])
+    expect(fills).toEqual([custom, empty, '<template slot="actions"><b>Save</b></template>'])
+    const before = frame.html
+    actions.updateFrame(page, { html: compact }, actor)
+    expect(store.getFrame(page)!.html).toBe(before)
   })
 
   const revOf = (id: string) => store.getComponents(canvasId).find((candidate) => candidate.id === id)!.rev

@@ -1,5 +1,4 @@
-import { loadCanvas, loadCanvasContent } from '../middleware/canvasLoading.ts'
-import express from 'express'
+import type express from 'express'
 import { eq, inArray } from 'drizzle-orm'
 import { store } from '../store.ts'
 import { mentionablePeople } from '../canvasPeople.ts'
@@ -20,8 +19,9 @@ import {
 } from '../inviteLinks.ts'
 import * as userEvents from '../userEvents.ts'
 import { requireCanvas } from '../middleware/canvasAccess.ts'
+import { loadCanvas, loadCanvasContent } from '../middleware/canvasLoading.ts'
 
-export function mountCanvasMembersRoutes(app: express.Express) {
+export function mountCanvasMemberRoutes(app: express.Express): void {
   /* ------------------------------------------------------------------ */
   /* Collaborators: Figma-style invites. The owner invites existing doop */
   /* accounts by email; members get full edit access regardless of the   */
@@ -58,7 +58,7 @@ export function mountCanvasMembersRoutes(app: express.Express) {
   })
 
   /* the people a comment may @mention (owner, members, workspace members),
-   names and faces only, for the comment field's picker */
+     names and faces only, for the comment field's picker */
   app.get('/api/canvases/:id/people', loadCanvas, async (req, res) => {
     const c = await requireCanvas(req, res, req.params.id, 'comment')
     if (!c) return
@@ -145,7 +145,7 @@ export function mountCanvasMembersRoutes(app: express.Express) {
   })
 
   /* Take someone off the canvas: whoever may invite (its owner, the workspace's
-   admins), or the person themselves, leaving */
+     admins), or the person themselves, leaving */
   app.delete('/api/canvases/:id/members/:userId', loadCanvas, async (req, res) => {
     const c = await requireCanvas(req, res, req.params.id, 'view')
     if (!c) return

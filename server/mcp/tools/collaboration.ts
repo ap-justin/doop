@@ -1,31 +1,34 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { store } from '../../store.ts'
+import { roleAllows } from '../../../shared/canvasRole.ts'
 import { TOOL_SHAPES } from '../../agentToolShapes.ts'
 import * as actions from '../../actions.ts'
 import { leanMode, residentMention } from '../../lean.ts'
 import { resolveCommentMentions, threadAuthorIds } from '../../canvasPeople.ts'
 import * as allowance from '../../allowance.ts'
-import { type ToolContext, agentName } from '../context.ts'
 import { text, err } from '../responses.ts'
 import { describeFeedback } from '../feedback.ts'
 import { canvasesFor, limitFilter } from '../../access.ts'
-export function registerCollaborationTools(
-  server: McpServer,
-  {
+import { agentName, type ToolContext } from '../context.ts'
+
+export function registerCollaborationTools(server: McpServer, ctx: ToolContext): void {
+  const {
+    ownerId,
     actorFrom,
+    roleOn,
     canvasFor,
     frameFor,
     noCanvas,
     noFrame,
     withFeedback,
-    noComment,
     arrive,
     sharedHandler,
-    ownerId,
     workspaceLimit,
-  }: ToolContext,
-) {
+  } = ctx
+
+  const noComment = (id: string) => err(`no comment with id ${id} on this canvas`)
+
   server.registerTool(
     'set_status',
     {
@@ -68,8 +71,9 @@ export function registerCollaborationTools(
           ? []
           : (await canvasesFor(ownerId)).filter(await limitFilter(workspaceLimit, ownerId)).map((c) => c.id)
       const canvasIds = new Set(held)
+      /* opened first: a canvas nobody is on has left memory, and its role is read from the open canvas */
       for (const id of new Set(canvas_ids ?? (await actions.watchedCanvasIds(actor.agentKey))))
-        if (!canvasIds.has(id) && (await canvasFor(id, 'view'))) canvasIds.add(id)
+        if (!canvasIds.has(id) && (await store.open(id)) && roleAllows(await roleOn(id), 'view')) canvasIds.add(id)
       return text(
         await actions.commentInbox({
           agentKey: actor.agentKey,

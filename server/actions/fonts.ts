@@ -21,7 +21,7 @@ import { fontsForCanvas, foreignFontAssetIds } from '../fonts.ts'
 import { withCanvasFaces } from '../canvasFaces.ts'
 import type { Canvas } from '../../shared/types.ts'
 import { broadcast, resolveActor } from './effects.ts'
-import { streams } from './playback.ts'
+import { isFrameMidStream } from './playback.ts'
 
 /** Whether a canvas designs with the library an upload just changed. */
 function usesLibrary(canvas: Canvas, { scope, userId }: FacesReplaced): boolean {
@@ -65,7 +65,7 @@ function rewriteFrameFaces(
   if (!canvas) return 0
   let written = 0
   for (const frame of [...canvas.frames]) {
-    if (streams.has(frame.id) || !wants(frame.html)) continue
+    if (isFrameMidStream(frame.id) || !wants(frame.html)) continue
     const html = rewrite(frame.html)
     if (html === frame.html) continue
     const actor = resolveActor({ name: frame.updatedBy, kind: 'user' })
@@ -116,21 +116,28 @@ function swapPart(what: string, work: () => void) {
   }
 }
 
-/** The swap for canvases whose frame HTML is not in memory, after the upload's response:
- *  only the canvases whose stored frames load a replaced file are read, one at a time. */
-async function swapReplacedFacesWhenLoaded(canvasIds: readonly string[], event: FacesReplaced) {
-  const { replaced } = event
-  let holding: string[]
+/** The swap for the canvases the upload's own pass did not finish, after its response: found
+ *  from their rows, since a canvas nobody has open is not in memory, and only those whose
+ *  stored frames or components load a replaced file are read, one at a time. */
+async function swapReplacedFacesWhenLoaded(event: FacesReplaced, done: ReadonlySet<string>) {
+  const { replaced, scope, userId } = event
+  const urls = replaced.map(({ from }) => from)
+  let reached: string[]
   try {
-    holding = await persist.canvasesWithFrameText(
-      canvasIds,
-      replaced.map(({ from }) => from),
+    const library = 'workspaceId' in scope ? { workspaceId: scope.workspaceId } : { ownerId: userId }
+    const canvases = (await persist.canvasesForFaces(library, urls)).filter(({ id }) => !done.has(id))
+    const holding = new Set(
+      await persist.canvasesWithFrameText(
+        canvases.map(({ id }) => id),
+        urls,
+      ),
     )
+    reached = canvases.filter(({ id, carries }) => carries || holding.has(id)).map(({ id }) => id)
   } catch (err) {
     console.error('[fonts] replaced face not swapped: finding the canvases that use it failed', err)
     return
   }
-  for (const canvasId of holding) {
+  for (const canvasId of reached) {
     try {
       await store.withCanvas(canvasId, async () =>
         runOperation('fonts.swap', canvasId, () => {
@@ -146,30 +153,29 @@ async function swapReplacedFacesWhenLoaded(canvasIds: readonly string[], event: 
 }
 
 onFacesReplaced((event) => {
-  /* components can carry a face into any canvas, so every canvas is looked at; frame HTML
-     is swapped now where it is in memory, and read later only where a frame loads the file */
-  const unloaded: string[] = []
-  for (const canvas of store.allCanvases()) {
+  /* components can carry a face into any canvas, so every canvas is looked at: those with their
+     frame HTML in memory now, the rest after the upload, read only where they load the file */
+  const done = new Set<string>()
+  for (const canvas of store.canvasesInMemory()) {
+    if (!store.isLoaded(canvas.id)) continue
     const own = usesLibrary(canvas, event)
-    const carries = (canvas.components ?? []).some((def) =>
+    const carries = (store.componentsIfLoaded(canvas.id) ?? []).some((def) =>
       event.replaced.some(({ from }) => def.css.includes(from) || def.rawCss.includes(from)),
     )
+    done.add(canvas.id)
     /* a canvas holding a copy of the component has frames showing it, whoever's library it designs with */
     if (!own && !carries) continue
-    if (!store.isLoaded(canvas.id)) unloaded.push(canvas.id)
-    const frames = store.isLoaded(canvas.id)
-    if (!frames && !carries) continue
     swapPart(`canvas ${canvas.id}`, () =>
       runOperation('fonts.swap', canvas.id, () => {
         if (carries) swapReplacedFacesInComponents(canvas.id, event.replaced)
-        if (frames) swapReplacedFaces(canvas.id, event.replaced, own)
+        swapReplacedFaces(canvas.id, event.replaced, own)
       }),
     )
   }
   swapPart('published library components', () =>
     runOperation('fonts.swap', undefined, () => swapPublishedFaces(event.replaced)),
   )
-  if (unloaded.length) afterCommit(() => detached(() => void swapReplacedFacesWhenLoaded(unloaded, event)))
+  afterCommit(() => detached(() => void swapReplacedFacesWhenLoaded(event, done)))
 })
 
 /** The file types a font upload stores. */
@@ -238,25 +244,30 @@ export async function repairStaleFaces(): Promise<{ canvases: number; published:
   let failed = 0
   /* one scan of every font row per library for the run, not per canvas */
   const foreignByLibrary = new Map<string, Set<string>>()
-  const foreignFor = (canvas: Canvas) => {
+  const foreignFor = (canvas: persist.LibraryCanvas) => {
     const key = canvas.workspaceId ? `ws:${canvas.workspaceId}` : `user:${canvas.ownerId ?? ''}`
     let foreign = foreignByLibrary.get(key)
     if (!foreign) foreignByLibrary.set(key, (foreign = foreignFontAssetIds(canvas)))
     return foreign
   }
   const staleByCanvas = new Map<string, Set<string>>()
+  let canvasRows: persist.LibraryCanvas[] = []
   let blocks = new Map<string, string[]>()
+  let sheets = new Map<string, { css: string; rawCss: string }[]>()
   try {
-    for (const [canvasId, ids] of await persist.fontAssetsByCanvas(FONT_ASSET_EXTS)) {
-      const canvas = store.getCanvas(canvasId)
-      if (!canvas) continue
+    canvasRows = await persist.canvasLibraries()
+    sheets = await persist.componentFontSheets()
+    const loading = await persist.fontAssetsByCanvas(FONT_ASSET_EXTS)
+    for (const canvas of canvasRows) {
+      const ids = loading.get(canvas.id)
+      if (!ids) continue
       const library = fontsForCanvas(canvas)
       if (!library.length) continue
       const listed = new Set(library.flatMap((font) => [...extractAssetIds(font.url)]))
       /* a file another library holds came with a layer pasted from it: not this library's to re-point */
       const foreign = foreignFor(canvas)
       const stale = new Set([...ids].filter((id) => !listed.has(id) && !foreign.has(id)))
-      if (stale.size) staleByCanvas.set(canvasId, stale)
+      if (stale.size) staleByCanvas.set(canvas.id, stale)
     }
     const staleIds = new Set([...staleByCanvas.values()].flatMap((ids) => [...ids]))
     blocks = await persist.styleBlocksLoading([...staleByCanvas.keys()], [...staleIds])
@@ -265,13 +276,15 @@ export async function repairStaleFaces(): Promise<{ canvases: number; published:
     console.error('[fonts] repairing stale font rules: finding the frames that load fonts failed:', err)
   }
   let canvases = 0
-  for (const canvas of store.allCanvases()) {
+  for (const canvas of canvasRows) {
+    const stale = staleByCanvas.get(canvas.id)
+    const carried = sheets.get(canvas.id)
+    if (!stale && !carried) continue
     const library = fontsForCanvas(canvas)
     if (!library.length) continue
-    const stale = staleByCanvas.get(canvas.id)
     const foreign = foreignFor(canvas)
     const frames = !!stale && healsStyleBlocks(blocks.get(canvas.id) ?? [], stale, library, foreign)
-    const components = (canvas.components ?? []).some((def) => componentFacesStale(def, library, foreign))
+    const components = (carried ?? []).some((def) => componentFacesStale(def, library, foreign))
     if (!frames && !components) continue
     try {
       const written = await store.withCanvas(canvas.id, async () =>
@@ -301,7 +314,7 @@ export async function repairStaleFaces(): Promise<{ canvases: number; published:
   }
   let published = 0
   try {
-    published = runOperation('fonts.repair', undefined, () => repairPublishedFaces()).length
+    published = runOperation('fonts.repair', undefined, () => repairPublishedFaces(canvasRows)).length
   } catch (err) {
     failed++
     console.error('[fonts] stale font rules not repaired in published library components:', err)
@@ -309,7 +322,11 @@ export async function repairStaleFaces(): Promise<{ canvases: number; published:
   return { canvases, published, failed }
 }
 
-function componentFacesStale(def: ComponentDef, library: readonly CustomFont[], foreign: ReadonlySet<string>): boolean {
+function componentFacesStale(
+  def: Pick<ComponentDef, 'css' | 'rawCss'>,
+  library: readonly CustomFont[],
+  foreign: ReadonlySet<string>,
+): boolean {
   return (
     withLibraryFaceRules(def.css, library, foreign) !== def.css ||
     withLibraryFaceRules(def.rawCss, library, foreign) !== def.rawCss

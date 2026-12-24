@@ -331,10 +331,11 @@ describe('props handed back to update_component as get_component returned them',
   })
 })
 
+/** A value the page wrote stays until it is reset, so a later change to the default does not reach it. */
 describe('an override equal to the default', () => {
   const place = (page: string, use: string) => actions.updateFrame(page, { html: doc(use) }, actor)
 
-  it('is dropped when a boolean with no default is set to false', () => {
+  it('stays when a boolean with no default is set to false', () => {
     const { page } = setup([{ name: 'icon', type: 'boolean' }])
     place(page.id, '<doop-use component="Tabs" icon="true"></doop-use>')
     /* an instance whose marker records "false" for a prop that was never on */
@@ -343,21 +344,21 @@ describe('an override equal to the default', () => {
       .replace(/ data-icon(="")?(?=[\s>])/, '')
     expect(markerProps(instanceRoots(recorded)[0]!)).toEqual({ icon: 'false' })
     actions.updateFrame(page.id, { html: recorded }, actor)
-    expect(instanceRoots(framed(page.id))[0]).not.toContain(PROPS_ATTR)
+    expect(markerProps(instanceRoots(framed(page.id))[0]!)).toEqual({ icon: 'false' })
   })
 
-  it('is dropped when a boolean defaults to something that is not a literal true', () => {
+  it('stays when a boolean defaults to something that is not a literal true', () => {
     const { page } = setup([{ name: 'icon', type: 'boolean', default: 'yes' }])
     place(page.id, '<doop-use component="Tabs" icon="true"></doop-use>')
     actions.updateFrame(page.id, { html: framed(page.id) }, actor)
-    expect(instanceRoots(framed(page.id))[0]).not.toContain(PROPS_ATTR)
+    expect(markerProps(instanceRoots(framed(page.id))[0]!)).toEqual({ icon: 'true' })
   })
 
-  it('is dropped when a boolean that defaults to on is set to the empty string, which reads as on', () => {
+  it('stays when a boolean that defaults to on is set to the empty string, which reads as on', () => {
     const { page } = setup()
     place(page.id, '<doop-use component="Tabs" scroll=""></doop-use>')
     actions.updateFrame(page.id, { html: framed(page.id) }, actor)
-    expect(instanceRoots(framed(page.id))[0]).not.toContain(PROPS_ATTR)
+    expect(markerProps(instanceRoots(framed(page.id))[0]!)).toEqual({ scroll: '' })
   })
 
   it('stays when a boolean that defaults to on is set to false', () => {
@@ -524,7 +525,7 @@ describe('an enum prop beside the booleans', () => {
     expect(wears(mainRoot(framed(mainFrame.id)), 'wide')).toBe(true)
   })
 
-  it('drops an option set back to the default, and keeps one that differs', () => {
+  it('keeps an option set to the default, and one that differs', () => {
     const { page } = setup(TONE)
     actions.updateFrame(
       page.id,
@@ -537,7 +538,7 @@ describe('an enum prop beside the booleans', () => {
     )
     actions.updateFrame(page.id, { html: framed(page.id) }, actor)
     const [plain, ghost] = instanceRoots(framed(page.id))
-    expect(plain).not.toContain(PROPS_ATTR)
+    expect(markerProps(plain!)).toEqual({ tone: 'solid' })
     expect(markerProps(ghost!)).toEqual({ tone: 'ghost' })
   })
 })

@@ -69,25 +69,31 @@ export function ZoomControls({
   return (
     <Toolbar
       className={cn(
-        'absolute bottom-[calc(50px+env(safe-area-inset-bottom))] z-[35] h-9 gap-0.5 px-0.5 py-0 md:px-1 md:py-0 transition-[right] duration-150 ease-[ease] md:bottom-3.5',
+        'absolute bottom-[calc(54px+env(safe-area-inset-bottom))] z-[35] h-9 px-1 py-0 transition-[right] duration-150 ease-[ease] md:bottom-3.5',
         /* on phones the tool strip runs along the bottom, with its drawing hint above it */
-        drawing && 'max-md:bottom-[calc(110px+env(safe-area-inset-bottom))]',
+        drawing && 'max-md:bottom-[calc(114px+env(safe-area-inset-bottom))]',
         /* beside the account island and whatever panels are open — the page
            sets --chrome-right as they come and go */
         isMobile ? 'left-1/2 -translate-x-1/2' : 'right-[var(--chrome-right,12px)]',
         hidden && 'hidden',
       )}
     >
-      <ToolbarButton aria-label={t('canvas.zoomOut')} onClick={onZoomOut}>
+      {/* − and + are clicked in quick runs to step the zoom (1.25× a click), which
+          PostHog would count as rage clicks: `ph-no-rageclick` keeps them out of
+          that signal, while each click still reaches autocapture */}
+      <ToolbarButton aria-label={t('canvas.zoomOut')} className="ph-no-rageclick" onClick={onZoomOut}>
         <MinusIcon />
       </ToolbarButton>
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <ToolbarButton
             aria-label={t('canvas.zoomLevel')}
-            className="w-auto min-w-[48px] px-1.5 font-mono text-label text-ink md:w-auto md:px-1.5"
+            className="w-auto min-w-[48px] px-1.5 font-mono text-label text-ink md:min-w-0"
           >
-            <span ref={labelRef}>100%</span>
+            {/* Keep the changing digits off the tiles shared by the floating controls. */}
+            <span ref={labelRef} className="will-change-transform">
+              100%
+            </span>
           </ToolbarButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" width="md">
@@ -147,6 +153,9 @@ export function ZoomControls({
             </>
           )}
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => toggleViewOption('printGuides')}>
+            {viewOptions.printGuides ? t('canvas.hidePrintGuides') : t('canvas.showPrintGuides')}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => toggleViewOption('cursors')}>
             {viewOptions.cursors ? t('canvas.hideCursors') : t('canvas.showCursors')}
             {hint(`${MOD_KEY}${ALT_KEY}\\`)}
@@ -157,7 +166,7 @@ export function ZoomControls({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ToolbarButton aria-label={t('canvas.zoomIn')} onClick={onZoomIn}>
+      <ToolbarButton aria-label={t('canvas.zoomIn')} className="ph-no-rageclick" onClick={onZoomIn}>
         <PlusIcon />
       </ToolbarButton>
     </Toolbar>

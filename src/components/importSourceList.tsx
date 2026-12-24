@@ -8,16 +8,22 @@ import { isLean } from '@/lib/lean'
  *  and Home's Import button show the same list, so it lives once. Lean mode
  *  turns integrations and GitHub import off, leaving the website and the live app. */
 export function importSources(t: Translate = translate, lean: boolean = isLean()): ImportSource[] {
-  const sources: ImportSource[] = [
+  function sources(position?: 'file' | 'end') {
+    return clientIntegrations.flatMap(({ id, ImportSection, importSource, importPosition }) =>
+      ImportSection && importSource && position === importPosition
+        ? [{ id, ...(typeof importSource === 'function' ? importSource(t) : importSource) }]
+        : [],
+    )
+  }
+  const all: ImportSource[] = [
     {
       id: 'website',
       title: t('panels.importWebsite'),
       blurb: t('panels.importWebsiteBlurb'),
       icon: <AppIcon brand="website" />,
     },
-    ...clientIntegrations
-      .filter((i) => i.ImportSection && i.importSource)
-      .map((i) => ({ id: i.id, ...i.importSource! })),
+    ...sources(),
+    ...sources('file'),
     {
       id: 'liveapp',
       title: t('panels.importLiveApp'),
@@ -30,6 +36,7 @@ export function importSources(t: Translate = translate, lean: boolean = isLean()
       blurb: t('panels.importGithubBlurb'),
       icon: <AppIcon brand="github" />,
     },
+    ...sources('end'),
   ]
-  return lean ? sources.filter((source) => source.id === 'website' || source.id === 'liveapp') : sources
+  return lean ? all.filter((source) => source.id === 'website' || source.id === 'liveapp') : all
 }

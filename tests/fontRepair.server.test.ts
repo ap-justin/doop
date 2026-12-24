@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Client, startServer, type Server } from './harness.ts'
 import { ttf, woff2 } from './fontFiles.ts'
@@ -350,6 +351,48 @@ describe('the boot repair pass across canvases', () => {
     expect(await stamp(keep, keepFrame)).toEqual(keepStamp)
     expect(await stamp(clean, cleanFrame)).toEqual(cleanStamp)
   }, 120_000)
+
+  it('heals a published component beside a library whose canvas nothing else in the pass opens', async () => {
+    const publish = async (family: string) => {
+      const workspaceId = await newWorkspace(`${family} Co`)
+      const face = await upload(woff2({ family }), 'first.woff2', workspaceId)
+      const canvasId = await newCanvas('Library', workspaceId)
+      const made = await owner.post(`/api/canvases/${canvasId}/components`, {
+        name: 'Tag',
+        html: '<span class="tag">Tag</span>',
+        css: `${fontFaceRule(face)}\n.tag { font-family: "${family}", sans-serif }`,
+      })
+      expect(made.status, await made.clone().text()).toBe(200)
+      expect((await owner.post(`/api/canvases/${canvasId}/library/publish`, {})).status).toBe(200)
+      return { workspaceId, canvasId, face }
+    }
+    const healthy = await publish('Healthy Sans')
+    const stale = await publish('Published Sans')
+    await remove(stale.face)
+    const current = await upload(ttf({ family: 'Published Sans' }), 'current.ttf', stale.workspaceId)
+
+    /* one boot runs the pass; the rows are read once that server has stopped */
+    await reboot()
+    await expect
+      .poll(async () => (await componentsOf(stale.canvasId))[0]!.css, { timeout: 15_000 })
+      .toContain(current.url)
+    await server.stop({ keepData: true })
+    await server.stopped
+    const { PGlite } = await import('@electric-sql/pglite')
+    const pg = new PGlite(path.join(server.dataDir, 'data', 'pg'))
+    try {
+      const { rows } = await pg.query<{ canvas_id: string; css: string }>(
+        'select canvas_id, css from library_components',
+      )
+      const css = new Map(rows.map((row) => [row.canvas_id, row.css]))
+      expect(css.get(stale.canvasId)).toContain(current.url)
+      expect(css.get(stale.canvasId)).not.toContain(stale.face.url)
+      expect(css.get(healthy.canvasId)).toContain(healthy.face.url)
+    } finally {
+      await pg.close()
+      server = await startServer({ PORT: String(server.port) }, server.dataDir)
+    }
+  }, 60_000)
 
   it('writes nothing and loads no canvas the second time', async () => {
     const first = await staleFrame('Again Sans')

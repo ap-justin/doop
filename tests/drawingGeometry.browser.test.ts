@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { findBrowserPath } from '../server/screenshot'
+import { MAX_ZOOM } from '../src/lib/layoutZoom'
 import {
   commentMoves,
   drag,
@@ -21,7 +22,7 @@ import {
   waitForFrames,
 } from './drawingPage'
 import type { Frame } from '../shared/types'
-import { screenshotPath } from './browser'
+import { screenshotPath, waitForFrameZoom } from './browser'
 
 describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }, () => {
   drawingPage()
@@ -152,14 +153,43 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     expect(zoomed.height).toBeCloseTo(initial.height * 1.5, 1)
   })
 
+  it('sharpens at maximum zoom without waiting seconds for a stalled frame', async (ctx) => {
+    if (!(await page.evaluate(() => 'startViewTransition' in document.body))) ctx.skip()
+    await page.click('[aria-label="Frame"]')
+    await drag([200, 200], [600, 600])
+    const [frame] = await waitForFrames(1)
+    const iframe = (await (await page.waitForSelector('iframe[title="Frame"]'))!.contentFrame())!
+    // The bootstrap alone can already be at 2×. Wait for the white frame to render.
+    await iframe.waitForFunction(() => document.body?.style.backgroundColor && devicePixelRatio === 2)
+    await holdReplies('doop:zoom-ready-result')
+    await page.evaluate(
+      ({ x, y, zoom }) => window.drawingHarness.viewport({ x: 40 - x * zoom, y: 20 - y * zoom, zoom }),
+      { x: frame!.x, y: frame!.y, zoom: MAX_ZOOM },
+    )
+    await iframe.waitForFunction((zoom) => devicePixelRatio === zoom, { timeout: 3000 }, MAX_ZOOM)
+    expect(await iframe.evaluate(() => innerWidth)).toBe(frame!.width)
+  })
+
   it('discards a late readiness reply after zooming back out', async (ctx) => {
     if (!(await page.evaluate(() => 'startViewTransition' in document.body))) ctx.skip()
-    await holdReplies('doop:zoom-ready-result')
+    // The camera can move between mounting the iframe and showing its first document.
+    await holdReplies('doop:frame-ready')
     await page.click('[aria-label="Frame"]')
     await drag([200, 200], [600, 600])
     await waitForFrames(1)
     await page.waitForFunction(() => window.heldReplies?.events.length)
+    await page.evaluate(() => {
+      window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 })
+      window.releaseReplies()
+    })
+    const iframe = (await (await page.$('iframe[title="Frame"]'))!.contentFrame())!
+    await iframe.waitForFunction(() => document.body?.style.backgroundColor)
     const density = () => page.$eval('iframe[title="Frame"]', (el) => Number((el as HTMLIFrameElement).style.zoom || 1))
+    expect(await density()).toBe(1)
+
+    await holdReplies('doop:zoom-ready-result')
+    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 2 }))
+    await page.waitForFunction(() => window.heldReplies?.events.length)
     expect(await density()).toBe(1)
     await page.evaluate(() => {
       window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 })
@@ -336,6 +366,24 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     expect(saved.find((f) => f.id === 'source')!.html.indexOf('id="under"')).toBeLessThan(
       saved.find((f) => f.id === 'source')!.html.indexOf('id="over"'),
     )
+  })
+
+  it('keeps a peer cursor and its name the same size throughout a zoom', async () => {
+    await page.evaluate(() => {
+      window.drawingHarness.viewport({ x: 0, y: 0, zoom: 1 })
+      window.drawingHarness.peer({ x: 200, y: 150 })
+    })
+    const name = (await page.waitForSelector('.world ::-p-text(Peer)'))!
+    const sizes = await name.evaluate((label) => {
+      const arrow = label.parentElement!.querySelector('svg')!
+      // Measure immediately. A transition on the scale hides the bug once it finishes.
+      return [1, 2, 0.5].map((zoom) => {
+        window.drawingHarness.viewport({ x: 0, y: 0, zoom })
+        return [arrow.getBoundingClientRect().width, label.getBoundingClientRect().width]
+      })
+    })
+    expect(sizes[1]).toEqual(sizes[0])
+    expect(sizes[2]).toEqual(sizes[0])
   })
 
   it('keeps a peer cursor on its spot while a frame switches density', async () => {
@@ -540,7 +588,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     )
     /* the pin's entrance animation owns its transform until it ends, so a press aimed at it before then can miss */
     const clickSettledPin = async () => {
-      const pin = (await page.waitForSelector('[title="Alice: Keep this"]'))!
+      const pin = (await page.waitForSelector('[aria-label="Alice: Keep this"]'))!
       await pin.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
       await pin.click()
     }
@@ -614,7 +662,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
        The title says which pin it is for */
     const threadReply = (_title: string) => `[data-comment-thread-anchor] ${reply}`
     const settledPin = async (title: string) => {
-      const pin = (await page.waitForSelector(`[title="${title}"]`))!
+      const pin = (await page.waitForSelector(`[aria-label="${title}"]`))!
       /* the pin's entrance animation owns its transform until it ends */
       await pin.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
       return pin
@@ -715,7 +763,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       )
     }
     async function settledPin() {
-      const pin = (await page.waitForSelector(`[title="${FRAME_PIN}"]`))!
+      const pin = (await page.waitForSelector(`[aria-label="${FRAME_PIN}"]`))!
       /* the pin's entrance animation owns its transform until it ends */
       await pin.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
       return pin
@@ -832,15 +880,18 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       expect(await selection()).toEqual(before)
     })
 
-    it('keeps the words in the pressed reply field and the new text', async () => {
+    it("keeps the words in the pressed pin's reply field and the new text", async () => {
       await seedPlain()
       await (await settledPin()).click()
       await page.click(threadReply)
       await page.keyboard.type('half a reply')
+      /* a press outside an open thread closes it, and its words wait for the next time it opens */
       await startText([700, 560], 'new text')
+      expect(await page.$(threadReply)).toBeNull()
       const before = await selection()
       await pressWhileSaving(async () => {
-        await page.click(threadReply)
+        await (await settledPin()).click()
+        await page.waitForSelector(threadReply)
       }, 'new text')
       expect(await selection()).toEqual(before)
       expect(await page.$eval(threadReply, (el) => el.value)).toBe('half a reply')
@@ -906,7 +957,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
 
     /* Backspace deletes what is selected through CanvasPage's key handler, which this fixture does not
        mount, so the key itself cannot be pressed here. What it deletes is the selection, and the
-       focus is on the body after the press: the new text must not be selected when the save lands. */
+       focus is on the pin after the press: the new text must not be selected when the save lands. */
     it('leaves the new text unselected, so Backspace after the save has nothing of it to delete', async () => {
       await seedPlain()
       await startText([1000, 500], 'keep me')
@@ -915,7 +966,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
         await page.waitForSelector(threadReply)
       }, 'keep me')
       expect(textFrames()).toHaveLength(1)
-      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
+      expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe(FRAME_PIN)
       expect((await selection()).selectedIds).toEqual([])
     })
   })
@@ -954,6 +1005,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await page.keyboard.press('Enter')
     await page.keyboard.up('Control')
     expect(JSON.parse((await posted).postData()!)).toMatchObject({ selector: 'body', x: 200, y: 150 })
+    await page.waitForSelector('textarea[placeholder="Leave a comment on this frame…"]', { hidden: true })
     await page.evaluate(() =>
       window.drawingHarness.comments([
         {
@@ -969,9 +1021,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
         },
       ]),
     )
-    const pinHandle = (await page.waitForSelector('[title="Alice: Whole frame"]'))!
-    /* the pin's entrance animation owns its transform until it ends */
-    await pinHandle.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    const pinHandle = (await page.waitForSelector('[aria-label="Alice: Whole frame"]'))!
     const pin = (await pinHandle.boundingBox())!
     expect(Math.abs(pin.x + pin.width / 2 - (box.x + box.width / 2))).toBeLessThan(3)
     expect(Math.abs(pin.y + pin.height / 2 - (box.y + box.height / 2))).toBeLessThan(3)
@@ -1039,6 +1089,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     ])
     const handle = await page.waitForSelector('iframe[title="Plain"]')
     await (await handle!.contentFrame())!.waitForSelector('#a')
+    await waitForFrameZoom(page, 1)
     const box = (await handle!.boundingBox())!
     /* a point inside the paragraph (120 design px wide under the body's 8px margin), at zoom 2 */
     const inText = { x: box.x + 100, y: box.y + 32 }
@@ -1054,8 +1105,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     }
     await page.evaluate((c) => window.drawingHarness.comments([c]), onElement)
     const pinBox = async () => {
-      const pin = (await page.waitForSelector('[title="Alice: Move me"]'))!
-      await pin.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+      const pin = (await page.waitForSelector('[aria-label="Alice: Move me"]'))!
       return (await pin.boundingBox())!
     }
     const home = await pinBox()
@@ -1068,7 +1118,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await page.mouse.down()
     await page.mouse.move(box.x + box.width + 100, box.y + 100, { steps: 6 })
     await page.waitForSelector('[data-comment-drag]')
-    expect(await page.$eval('[title="Alice: Move me"]', (el) => getComputedStyle(el).opacity)).toBe('0')
+    expect(await page.$('[data-comment-preview]')).toBeNull()
+    expect(await page.$eval('[aria-label="Alice: Move me"]', (el) => getComputedStyle(el).opacity)).toBe('0')
     const ghost = (await (await page.$('[data-comment-drag]'))!.boundingBox())!
     expect(Math.abs(ghost.x + ghost.width / 2 - (box.x + box.width + 100))).toBeLessThan(3)
     expect(Math.abs(ghost.y + ghost.height / 2 - (box.y + 100))).toBeLessThan(3)
@@ -1100,6 +1151,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2)
     await page.mouse.down()
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 })
+    await page.waitForSelector('[data-comment-drag]')
     await page.mouse.up()
     await page.waitForFunction(() => !document.querySelector('[data-comment-drag]'))
     expect(commentMoves).toHaveLength(2)
@@ -1117,6 +1169,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2)
     await page.mouse.down()
     await page.mouse.move(inText.x, inText.y, { steps: 6 })
+    await page.waitForSelector('[data-comment-drag]')
     await page.mouse.up()
     await page.waitForFunction(() => !document.querySelector('[data-comment-drag]'))
     expect(commentMoves).toHaveLength(3)
@@ -1141,7 +1194,7 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await page.waitForFunction(() => !document.querySelector('[data-comment-drag]'))
     await page.mouse.up()
     expect(commentMoves).toHaveLength(3)
-    expect(await page.$eval('[title="Alice: Move me"]', (el) => getComputedStyle(el).opacity)).toBe('1')
+    expect(await page.$eval('[aria-label="Alice: Move me"]', (el) => getComputedStyle(el).opacity)).toBe('1')
     /* the cancelled gesture leaves nothing behind: the next click opens the
        thread, and Escape (no longer swallowed) closes it again */
     await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2)
@@ -1164,8 +1217,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     await page.mouse.up()
     await page.waitForFunction(() => !document.querySelector('[data-comment-drag]'))
     expect(commentMoves).toHaveLength(4)
-    await page.waitForFunction(() => !document.querySelector('[title="Alice: Move me"]'))
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Alice: Move me"]'))
     await toggleComments()
-    await page.waitForSelector('[title="Alice: Move me"]')
+    await page.waitForSelector('[aria-label="Alice: Move me"]')
   })
 })

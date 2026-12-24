@@ -1,3 +1,4 @@
+import { firstBlock, withoutBlock } from './htmlBlocks.ts'
 import { placeInHead } from './htmlSlots.ts'
 
 /**
@@ -56,7 +57,7 @@ export function fontStack(family: string): string {
   return `${cssString(family)}, sans-serif`
 }
 
-const BLOCK_RE = new RegExp(`<style\\b[^>]*\\b${DOOP_ATTR.fonts}\\b[^>]*>([\\s\\S]*?)</style>`, 'i')
+const FONT_BLOCK = new RegExp(`\\b${DOOP_ATTR.fonts}\\b`, 'i')
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -67,16 +68,23 @@ export function decodeQuotes(html: string): string {
   return html.replace(/&quot;|&#34;|&#x22;/gi, '"').replace(/&#39;|&#x27;|&apos;/gi, "'")
 }
 
+/* the attributes holding a key or an id made up at random: one can spell a family */
+const MADE_UP = `(?:${[DOOP_ATTR.part, DOOP_ATTR.id, DOOP_ATTR.slotKey].join('|')})`
+
 /** Whether the HTML names a family in CSS: quoted, or bare as a whole value
  *  item — after `font-family:`, a comma in a stack, the size in a `font:`
  *  shorthand, or a custom property's colon — wherever it ends at a CSS
  *  delimiter. Erring wide is cheap: a face that is declared but unused is
- *  never downloaded, while a missed one renders the fallback. */
+ *  never downloaded, while a missed one renders the fallback. A component's part key is no
+ *  family, in its attribute or as the name of an override (`"lato":{…}`). */
 export function usesFamily(html: string, family: string): boolean {
   /* CSS treats any run of whitespace inside a bare family name as one space */
   const name = family.trim().split(/\s+/).map(escapeRegExp).join('\\s+')
-  const quoted = new RegExp(`(["'])\\s*${name}\\s*\\1`, 'i')
-  const bare = new RegExp(`(?<![\\w-])${name}(?![\\w-])\\s*(?=[,;}"'!]|$)`, 'im')
+  /* both patterns contain the name itself, so a text without it is settled by one quick scan:
+     a restyle asks this of every frame for every hosted family, and most name none of them */
+  if (!new RegExp(name, 'i').test(html)) return false
+  const quoted = new RegExp(`(?<!${MADE_UP}=)(["'])\\s*${name}\\s*\\1(?!\\s*:)`, 'i')
+  const bare = new RegExp(`(?<![\\w-])(?<!${MADE_UP}=["'])${name}(?![\\w-])\\s*(?!["']\\s*:)(?=[,;}"'!]|$)`, 'im')
   return quoted.test(html) || bare.test(html)
 }
 
@@ -229,9 +237,9 @@ export function withFontFaces(
 ): string {
   if (!library.length) return html
   const decoded = decodeQuotes(html)
-  const block = BLOCK_RE.exec(html)
+  const block = firstBlock(html, 'style', FONT_BLOCK)
   /* our own rules name every family; scan the design without them */
-  const design = block ? decoded.replace(BLOCK_RE, '') : decoded
+  const design = block ? withoutBlock(decoded, firstBlock(decoded, 'style', FONT_BLOCK)) : decoded
   const libraryUrls = new Set(library.map((font) => font.url))
   const covered = new Set(library.map(fontKey))
   const prefixes = new Set(library.flatMap((font) => uploadPrefix(font.url) ?? []))
@@ -249,16 +257,15 @@ export function withFontFaces(
   let base = html
   let kept = block
   if (block && rebuild) {
-    const inner = (block[1] ?? '').replace(FACE_RULE_RE, (rule) => (stale(rule) ? '' : rule))
-    if (inner !== block[1]) {
-      const open = block[0].slice(0, block[0].length - (block[1] ?? '').length - '</style>'.length)
+    const inner = block.body.replace(FACE_RULE_RE, (rule) => (stale(rule) ? '' : rule))
+    if (inner !== block.body) {
       const tidy = inner.replace(/\n{2,}/g, '\n')
-      base = `${html.slice(0, block.index)}${tidy.trim() ? `${open}${tidy}</style>` : ''}${html.slice(block.index + block[0].length)}`
-      kept = BLOCK_RE.exec(base)
+      base = `${html.slice(0, block.start)}${tidy.trim() ? `${block.tag}${tidy}</style>` : ''}${html.slice(block.end)}`
+      kept = firstBlock(base, 'style', FONT_BLOCK)
     }
   }
   const blockFaces = new Set(
-    [...(kept?.[1] ?? '').matchAll(FACE_RULE_RE)].flatMap(([rule]) => readFaceRule(rule)?.key ?? []),
+    [...(kept?.body ?? '').matchAll(FACE_RULE_RE)].flatMap(([rule]) => readFaceRule(rule)?.key ?? []),
   )
   const used = new Map<string, boolean>()
   const missing = library.filter((font) => {
@@ -270,8 +277,8 @@ export function withFontFaces(
   if (!missing.length) return base
   const rules = missing.map(fontFaceRule).join('\n')
   if (kept) {
-    const end = kept.index + kept[0].length - '</style>'.length
-    return `${base.slice(0, end)}${kept[1]?.endsWith('\n') ? '' : '\n'}${rules}\n${base.slice(end)}`
+    const end = kept.end - '</style>'.length
+    return `${base.slice(0, end)}${kept.body.endsWith('\n') ? '' : '\n'}${rules}\n${base.slice(end)}`
   }
   const tag = `<style ${DOOP_ATTR.fonts}>\n${rules}\n</style>`
   return placeInHead(base, tag)
@@ -286,7 +293,7 @@ export function familyKey(family: string): string {
 export function libraryFamilies(library: readonly CustomFont[]): string[] {
   const seen = new Map<string, string>()
   for (const font of [...library].sort((a, b) => a.createdAt - b.createdAt)) {
-    const key = font.family.toLowerCase()
+    const key = familyKey(font.family)
     if (!seen.has(key)) seen.set(key, font.family)
   }
   return [...seen.values()]

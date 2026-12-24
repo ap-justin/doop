@@ -4,11 +4,13 @@ import type { FolderSummary } from '../../shared/folders'
 import { api } from '../lib/api'
 import { authClient } from '../lib/auth'
 import { navigate } from '../lib/navigate'
+import type { HomeScope } from '../../shared/homeScope'
 import { useRailDrawer } from '../lib/railDrawer'
 import { timeAgo } from '../lib/time'
 import { openCanvasTab } from '../lib/desktop'
 import { useLean } from '../lib/lean'
 import { useT } from '../lib/i18n'
+import { MOBILE_QUERY } from '../hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { AgentTile } from './AgentIcon'
 import { AccountMenu } from './DashShell'
@@ -70,10 +72,6 @@ import {
  * Below md the same rail slides in as a drawer over the page; the header's
  * brand row (DashBrand) opens it, and any row that leads somewhere closes it.
  */
-
-/** A Home scope: everything, the person's own, what is shared with them, or one
- *  workspace (`ws:<id>`) or one of its folders (`ws:<id>/<folderId>`). */
-export type HomeScope = 'all' | 'mine' | 'shared' | `ws:${string}`
 
 /** which row is lit: a home scope, a workspace or folder, or one of the other pages */
 export type RailActive = HomeScope | 'automations' | 'integrations' | 'community' | null
@@ -191,12 +189,12 @@ export function AppRail({
   /* widening past md hides the drawer panel but not its backdrop, so the
      drawer closes the moment the desktop rail takes over */
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 56.25rem)')
+    const phone = window.matchMedia(MOBILE_QUERY)
     function onChange(e: MediaQueryListEvent) {
-      if (e.matches) setDrawer(false)
+      if (!e.matches) setDrawer(false)
     }
-    desktop.addEventListener('change', onChange)
-    return () => desktop.removeEventListener('change', onChange)
+    phone.addEventListener('change', onChange)
+    return () => phone.removeEventListener('change', onChange)
   }, [setDrawer])
   const [searching, setSearching] = useState(false)
   const [connecting, setConnecting] = useState(false)

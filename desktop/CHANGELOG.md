@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.17.1](https://github.com/doop-design/doop/compare/desktop-v0.17.0...desktop-v0.17.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **desktop:** give the macOS app its own keychain item ([#891](https://github.com/doop-design/doop/issues/891)) ([c1a545b](https://github.com/doop-design/doop/commit/c1a545b000ec303027700faebe9bd14f3b7b642f))
+* **desktop:** use Chromium for Linux pinch zoom and enable Windows touchpad zoom ([#897](https://github.com/doop-design/doop/issues/897)) ([81a5ce0](https://github.com/doop-design/doop/commit/81a5ce04322e26233f95e9ded10a3c3d5627ae72))
+
+## [0.17.0](https://github.com/doop-design/doop/compare/desktop-v0.16.0...desktop-v0.17.0) (2026-12-13)
+
+
+### Features
+
+* **desktop:** permit the prototype player to enter native fullscreen ([04e9017](https://github.com/doop-design/doop/commit/04e9017b54aa6610f732b5d2d4af0c301f05d356))
+* **editor:** add page search, fullscreen prototypes and desktop activity indicators ([#883](https://github.com/doop-design/doop/issues/883)) ([46aad9a](https://github.com/doop-design/doop/commit/46aad9adfc3f0201592cda1de20501d884bca64c))
+
 ## [0.16.0](https://github.com/doop-design/doop/compare/desktop-v0.15.2...desktop-v0.16.0) (2026-12-11)
 
 

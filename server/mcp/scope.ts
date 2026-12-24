@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { err } from './responses.ts'
 
 /** The only tools a `comment`-scoped agent key may call: read a canvas, its
- *  components, renders and exports, the style guides, tokens and references a review is judged against, and take
+ *  components, renders and exports, the style guides and tokens a review is judged against, and take
  *  part in its comment threads. Everything else is refused before it runs. */
 export const COMMENT_SCOPE_TOOLS: ReadonlySet<string> = new Set([
   'list_canvases',
@@ -23,7 +23,6 @@ export const COMMENT_SCOPE_TOOLS: ReadonlySet<string> = new Set([
   'list_guidelines',
   'get_guidelines',
   'get_tokens',
-  'get_reference',
   'get_profile',
   'get_guide',
   'reply_to_comment',
@@ -32,7 +31,7 @@ export const COMMENT_SCOPE_TOOLS: ReadonlySet<string> = new Set([
 
 /** Leads get_guide for a `comment` key, whose guide otherwise describes a
  *  design workflow it cannot carry out. */
-export const COMMENT_SCOPE_GUIDE_NOTE = `This connection uses a read-and-comment agent key. You can read canvases, frames, components, screenshots, inspections, exports, style guides, tokens and references. Use watch_canvas and get_comment_inbox to follow comments. You can also reply to or resolve threads with comment access. Every tool that creates or changes anything else returns an error, so leave design changes to the people on the canvas and say what you would change in a comment reply instead.
+export const COMMENT_SCOPE_GUIDE_NOTE = `This connection uses a read-and-comment agent key. You can read canvases, frames, components, screenshots, inspections, exports, style guides and tokens. Use watch_canvas and get_comment_inbox to follow comments. You can also reply to or resolve threads with comment access. Every tool that creates or changes anything else returns an error, so leave design changes to the people on the canvas and say what you would change in a comment reply instead.
 
 `
 

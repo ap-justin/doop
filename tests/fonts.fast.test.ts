@@ -1,3 +1,4 @@
+import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { readFontFile } from '../server/fontFile.ts'
@@ -54,6 +55,16 @@ describe('readFontFile', () => {
   it('groups weights under the typographic family, not the legacy one', () => {
     const info = readFontFile(ttf({ family: 'Brand Sans Light', typographic: 'Brand Sans', weight: 300 }))
     expect(info).toMatchObject({ family: 'Brand Sans', weight: '300', style: 'normal' })
+  })
+
+  it('skips a placeholder family but keeps names containing the word', () => {
+    const info = readFontFile(woff2({ family: 'False Creek', typographic: ' false ', weight: 700, italic: true }))
+    expect(info).toMatchObject({ family: 'False Creek', weight: '700', style: 'italic' })
+    expect(() => readFontFile(woff2({ family: 'FALSE' }))).toThrow(/family name/)
+  })
+
+  it('uses another language when the English family is a placeholder', () => {
+    expect(readFontFile(woff2({ family: 'false', frenchFamily: 'Étoile' })).family).toBe('Étoile')
   })
 
   it('gives a variable font its weight range', () => {
@@ -203,6 +214,15 @@ describe('readFontFile', () => {
 })
 
 describe('usesFamily', () => {
+  it('takes no key or id made up at random for a family', () => {
+    for (const attr of [DOOP_ATTR.part, DOOP_ATTR.id, DOOP_ATTR.slotKey])
+      expect(usesFamily(`<b ${attr}="lato">text</b>`, 'Lato')).toBe(false)
+    expect(usesFamily(`<b ${DOOP_ATTR.overrides}='{"lato":{"text":"Hi"}}'></b>`, 'Lato')).toBe(false)
+    expect(usesFamily(`<b ${DOOP_ATTR.part}="lato" style="font-family:'Lato'">text</b>`, 'Lato')).toBe(true)
+    expect(usesFamily(`<b ${DOOP_ATTR.part}="lato" style="font-family:Lato">text</b>`, 'Lato')).toBe(true)
+    expect(usesFamily(`<b ${DOOP_ATTR.overrides}='{"lato":{"style":"font-family:Lato"}}'></b>`, 'Lato')).toBe(true)
+  })
+
   it('finds a family quoted, in a stack, in a custom property, or entity-encoded in a style attribute', () => {
     expect(usesFamily('h1{font-family:"Brand Sans",serif}', 'Brand Sans')).toBe(true)
     expect(usesFamily("h1{font-family: Arial, 'brand sans'}", 'Brand Sans')).toBe(true)
@@ -217,6 +237,12 @@ describe('usesFamily', () => {
     )
     expect(usesFamily('h1{font:700 24px Brand Sans}', 'Brand Sans')).toBe(true)
     expect(usesFamily('h1{font: italic 700 24px/1.2 Brand   Sans, serif}', 'Brand Sans')).toBe(true)
+  })
+
+  it('finds a family whatever its case, its words apart by any whitespace', () => {
+    expect(usesFamily('h1{font-family:"BRAND\n\tSANS"}', 'Brand Sans')).toBe(true)
+    expect(usesFamily('h1{font-family:brand\n  sans, serif}', 'Brand Sans')).toBe(true)
+    expect(usesFamily('h1{font-family:"Brand Serif"}', 'Brand Sans')).toBe(false)
   })
 
   it('does not match a longer family that starts with the name', () => {

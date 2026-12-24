@@ -25,7 +25,7 @@ import {
   restoreComponentVersion,
   updateComponent,
 } from '../server/componentActions.ts'
-import { isolateClasses, withMainCssBlock, withNaturalFrameStyles } from '../server/componentClasses.ts'
+import { isolateClasses, withMainCssBlock, withNaturalFrameStyles } from '../shared/componentClasses.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 
 const COMPONENT_ATTR = DOOP_ATTR.component

@@ -7,6 +7,7 @@
      one a canvas opens on) still shows them */
 
 export interface ViewOptions {
+  printGuides: boolean
   pixelGrid: boolean
   cursors: boolean
   comments: boolean
@@ -14,7 +15,7 @@ export interface ViewOptions {
 
 export type ViewOption = keyof ViewOptions
 
-export const DEFAULT_VIEW_OPTIONS: ViewOptions = { pixelGrid: true, cursors: true, comments: true }
+export const DEFAULT_VIEW_OPTIONS: ViewOptions = { pixelGrid: true, cursors: true, comments: true, printGuides: true }
 
 const VIEW_OPTIONS_KEY = 'doop:view-options'
 

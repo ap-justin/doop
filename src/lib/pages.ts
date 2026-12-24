@@ -7,7 +7,7 @@ import type { ClientCanvas, Frame } from '../../shared/types'
 /** The page's frames hold their current HTML here: the page is not stale (the
  *  room keeps it current), or it has no frames. A stale page is not shown, so a
  *  frame never renders from HTML this browser does not have. */
-export function pageReady(state: Pick<State, 'canvas' | 'stalePages'>, pageId: string): boolean {
+function pageReady(state: Pick<State, 'canvas' | 'stalePages'>, pageId: string): boolean {
   const { canvas } = state
   if (!canvas || !state.stalePages[pageId]) return true
   return !canvas.frames.some((frame) => framePageId(canvas, frame) === pageId)
@@ -15,9 +15,24 @@ export function pageReady(state: Pick<State, 'canvas' | 'stalePages'>, pageId: s
 
 /** The frame's HTML here is current: its page is ready. A frame this canvas
  *  does not hold counts as ready, so a caller with no canvas open is not held up. */
-export function frameHtmlReady(state: Pick<State, 'canvas' | 'stalePages'>, frameId: string): boolean {
+export function frameHtmlReady(
+  state: Pick<State, 'canvas' | 'stalePages'> & Partial<Pick<State, 'pendingFrames'>>,
+  frameId: string,
+): boolean {
   const frame = state.canvas?.frames.find((candidate) => candidate.id === frameId)
-  return !frame || pageReady(state, framePageId(state.canvas!, frame))
+  return !frame || (pageReady(state, framePageId(state.canvas!, frame)) && !state.pendingFrames?.[frameId])
+}
+
+/** The page is ready and none of its frames waits for its HTML from the canvas's actor
+ *  (`pendingFrames`): work on its frames' HTML (an export, an undo) can go ahead. */
+export function pageHtmlReady(
+  state: Pick<State, 'canvas' | 'stalePages'> & Partial<Pick<State, 'pendingFrames'>>,
+  pageId: string,
+): boolean {
+  if (!pageReady(state, pageId)) return false
+  const { canvas, pendingFrames } = state
+  if (!canvas || !pendingFrames) return true
+  return !canvas.frames.some((frame) => pendingFrames[frame.id] && framePageId(canvas, frame) === pageId)
 }
 
 /** The active page's frames, once that page is ready (none while its HTML is
@@ -39,7 +54,7 @@ const BOX_KEYS: ReadonlySet<string> = new Set(['x', 'y', 'width', 'height', 'rot
 
 /* the same frames in the same order, differing in nothing but their boxes */
 function sameButBoxes(a: Frame[], b: Frame[]): boolean {
-  return a.length === b.length && a.every((frame, i) => sameButBox(frame, b[i]!))
+  return a === b || (a.length === b.length && a.every((frame, i) => sameButBox(frame, b[i]!)))
 }
 
 function sameButBox(a: Frame, b: Frame): boolean {
@@ -59,6 +74,14 @@ export function usePageFramesIgnoringBoxes(): Frame[] {
   return useStoreWithEqualityFn(useStore, activePageFrames, sameButBoxes)
 }
 
+const NO_FRAMES: Frame[] = []
+
+/** Every page's frames, as `usePageFramesIgnoringBoxes` gives the active one's. A page not loaded has none of its
+ *  frames' HTML here. */
+export function useCanvasFramesIgnoringBoxes(): Frame[] {
+  return useStoreWithEqualityFn(useStore, (state) => state.canvas?.frames ?? NO_FRAMES, sameButBoxes)
+}
+
 export function usePageCanvas() {
   const canvas = useStore((s) => s.canvas)
   const activePageId = useStore((s) => s.activePageId)
@@ -70,7 +93,7 @@ export function currentPageCanvas() {
   return pageCanvas(useStore.getState())
 }
 
-/** The active page is still on its way. */
+/** Waiting for the room's first canvas or for the active page's frames. */
 export function usePageLoading(): boolean {
-  return useStore((s) => !!s.canvas && !!s.activePageId && !pageReady(s, s.activePageId))
+  return useStore((s) => !s.canvas || (!!s.activePageId && !pageReady(s, s.activePageId)))
 }
