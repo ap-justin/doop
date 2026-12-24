@@ -13,6 +13,8 @@ import type { ElementInfo, GeometryEdit } from '../src/lib/frameBridge'
 declare global {
   interface Window {
     skeletonSeen: boolean
+    holdNextDocument?: boolean
+    heldDocument?: unknown
     elementPanelHarness: {
       seed: (frame: Frame) => void
       remote: (frame: Frame) => void
@@ -64,6 +66,20 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
     page.setDefaultTimeout(5_000)
     page.on('pageerror', (error) => errors.push(String(error)))
     await page.setViewport({ width: 1000, height: 900 })
+    /* installed before the frame's runtime adds its own capture listener: one added later runs
+       after it, and can't hold a message back */
+    await page.evaluateOnNewDocument(() => {
+      window.addEventListener(
+        'message',
+        (event) => {
+          if (!window.holdNextDocument || event.data?.type !== 'doop:html') return
+          window.holdNextDocument = false
+          event.stopImmediatePropagation()
+          window.heldDocument = event.data
+        },
+        true,
+      )
+    })
     await page.setRequestInterception(true)
     page.on('request', async (request) => {
       if (new URL(request.url()).pathname === '/api/canvases/c/assets') {
@@ -1469,6 +1485,57 @@ describe.skipIf(!findBrowserPath())('element design controls', () => {
       () => !(document.querySelector('#bound') as HTMLElement).style.fontSize.includes('var('),
     )
     await page.waitForSelector('input[aria-label="Font size"]')
+  }, 15_000)
+
+  /** Picks a token new to the frame; the document that brings its value waits until `release`. */
+  async function pickTokenHoldingItsValue() {
+    const frame = await seedScrubTarget(undefined, {
+      target:
+        '<div id="scrub" style="width:120px">Scrub me</div><p id="bound" style="width:90px;font-size:var(--size-lg)">Big</p>',
+    })
+    await page.evaluate(() =>
+      (window as unknown as TokensWindow).elementPanelHarness.tokens([
+        { name: '--size-lg', type: 'fontSize', value: '18px', order: 0, updatedAt: 0, updatedBy: 'Tester' },
+        { name: '--size-xl', type: 'fontSize', value: '24px', order: 1, updatedAt: 0, updatedBy: 'Tester' },
+      ]),
+    )
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#bound')!).fontSize === '18px')
+    await page.evaluate(() => window.elementPanelHarness.select('#bound'))
+    await (await page.waitForSelector('[data-token-chip]'))!.click()
+    await frame.evaluate(() => {
+      window.holdNextDocument = true
+    })
+    await page.click('[data-slot="popover-content"] [role="option"]:nth-child(2)')
+    /* the closing menu gives focus back to its button */
+    await page.waitForFunction(() => !document.querySelector('[data-slot="popover-content"]'))
+    await frame.waitForFunction(() => window.heldDocument)
+    const held = await frame.evaluate(() => window.heldDocument)
+    /* the frame takes messages from the editor page alone, so the page posts it again */
+    const release = () =>
+      page.evaluate((message) => document.querySelector('iframe')!.contentWindow!.postMessage(message, '*'), held)
+    return { frame, release }
+  }
+
+  it("keeps an edit made while a newly picked token's value is on its way to the frame", async () => {
+    const { frame, release } = await pickTokenHoldingItsValue()
+    await page.click('[aria-label="Align center"]')
+    await frame.waitForFunction(() => document.querySelector<HTMLElement>('#bound')!.style.textAlign === 'center')
+    await release()
+    await expect.poll(() => saved.html).toContain('font-size: var(--size-xl); text-align: center')
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#bound')!).fontSize === '24px')
+    expect(await frame.$eval('#bound', (el) => getComputedStyle(el).textAlign)).toBe('center')
+  }, 15_000)
+
+  it("shows a newly picked token's value after an edit and its reverse, made while the value is on its way", async () => {
+    const { frame, release } = await pickTokenHoldingItsValue()
+    const width = () => frame.$eval('#bound', (el) => (el as HTMLElement).style.width)
+    await page.focus('input[aria-label="Width"]')
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(width).toBe('91px')
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(width).toBe('90px')
+    await release()
+    await frame.waitForFunction(() => getComputedStyle(document.querySelector('#bound')!).fontSize === '24px')
   }, 15_000)
 
   it('binds a dropdown field to a token from its own menu, as a number field is', async () => {

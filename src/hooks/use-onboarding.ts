@@ -1,5 +1,6 @@
 import { createElement, useEffect, useState, type ReactElement } from 'react'
 import { api } from '../lib/api'
+import { useLean } from '../lib/lean'
 import { useMe } from '../lib/me'
 import { OnboardingSurvey } from '../components/OnboardingSurvey'
 import type { OnboardingAnswers } from '../../shared/onboarding'
@@ -9,17 +10,19 @@ import type { OnboardingAnswers } from '../../shared/onboarding'
  * the person lands on first: sign-up opens their first canvas, a return
  * visit opens Home, so both mount this. Returns the modal to render while
  * the account has no answers on record, null otherwise. A "view as" session
- * is read-only and the admin is not the person to ask.
+ * is read-only and the admin is not the person to ask. Lean mode never asks.
  *
  * `pending` is true while it is not yet known whether the modal will show
  * (the account or its answers still loading), so another prompt can wait
  * for it instead of opening and then being covered. A signed-out visitor
- * is never asked, so nothing is pending for them.
+ * is never asked, and neither is anyone in lean mode, so nothing is pending
+ * for them.
  */
 export function useOnboardingAsk(userId: string | undefined): { survey: ReactElement | null; pending: boolean } {
   const me = useMe(userId)
   const [state, setState] = useState<'unknown' | 'asking' | 'done'>('unknown')
-  const ask = !!me && !me.impersonating
+  const lean = useLean()
+  const ask = !lean && !!me && !me.impersonating
   useEffect(() => {
     if (!ask) return
     let live = true
@@ -46,6 +49,6 @@ export function useOnboardingAsk(userId: string | undefined): { survey: ReactEle
       ask && state === 'asking'
         ? createElement(OnboardingSurvey, { onDone: finish, onDismiss: () => setState('done') })
         : null,
-    pending: !!userId && (!me || (ask && state === 'unknown')),
+    pending: !lean && !!userId && (!me || (ask && state === 'unknown')),
   }
 }

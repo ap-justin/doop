@@ -51,7 +51,7 @@ export function useFrameDocument({
      values are composed in here, so they follow the store with no frame update */
   const { html: composed, shared } = useComposedFrame(html, { partial: streaming })
   const localHtml = useRef<string | null>(null)
-  /* what the canvas supplied to the document the runtime shows (`shared` of its last post) */
+  /* what the canvas supplied to the document the runtime shows (`shared` of the last post it took) */
   const shownShared = useRef<string | null>(null)
   // A posted document is not ready for hit testing until the iframe has
   // acknowledged it. Inline edits already live there and set this on save.
@@ -70,10 +70,14 @@ export function useFrameDocument({
       startingFrames.delete(frame.id)
     }
   }, [frame.id, starting])
-  /* the saved source of the runtime's last edit when the save changed it (a
-     hosted font's link added), and which edit it was built from: sent back
-     in, the runtime takes it only if it has made no edit since */
+  /* the saved source of the runtime's last edit, and which edit it was built
+     from. It is sent back in when the save changed it (a hosted font's link
+     added) or what the canvas supplies to it changed (a token's value); the
+     runtime takes it only if it has made no edit since */
   const savedEdit = useRef<{ html: string; edit: number } | null>(null)
+  /* counts the runtime's saves: one that leaves the html as it was still has to send the
+     document again when the runtime dropped the last one */
+  const [saves, setSaves] = useState(0)
 
   /* serialized edits stream out of the iframe; save through the human path */
   function saveEdited(serialized: string, discrete: boolean, edit: number | null) {
@@ -95,9 +99,10 @@ export function useFrameDocument({
     /* the font scan reads the composed document, so a family named through a font
          token or a component's rules is seen; only the faces stay in the source */
     const html = frameSource(withWebFontLinks(withFontFaces(composeFrame(edited), library), library))
-    savedEdit.current = html !== edited && edit !== null ? { html, edit } : null
+    savedEdit.current = edit !== null ? { html, edit } : null
     const before = useStore.getState().canvas?.frames.find((f) => f.id === frame.id)?.html
     if (before !== undefined) commitFrameEdit(frame.id, { html: before }, { html }, discrete)
+    setSaves((n) => n + 1)
   }
 
   const runtime = useFrameRuntime({
@@ -123,16 +128,16 @@ export function useFrameDocument({
     if (live && live.html !== frame.html) return
     /* the runtime made this document itself (an edit), and the canvas's styles in it are current */
     if (html === localHtml.current && shared === shownShared.current) return
-    const basis = savedEdit.current?.html === html ? savedEdit.current.edit : undefined
-    savedEdit.current = null
+    if (savedEdit.current?.html !== html) savedEdit.current = null
+    const basis = savedEdit.current?.edit
     localHtml.current = null
-    shownShared.current = shared
     const request = ++htmlRequest.current
     noteFrameDocument(frame.id, null)
     let cancelled = false
     void requestFrame(frame.id, 'doop:html', { html: composed, basis }).then((reply) => {
-      /* outdated: the runtime has edited since; that edit's save comes back instead */
+      /* outdated: the runtime has edited since; that edit's save comes back instead if it needs to */
       if (!reply || reply.outdated) return
+      shownShared.current = shared
       /* the runtime shows documents in the order they were posted: a crop
          being dragged follows each one, even one a newer post overtakes */
       setShownHtml(html)
@@ -144,7 +149,7 @@ export function useFrameDocument({
     return () => {
       cancelled = true
     }
-  }, [runtimeReady, html, composed, shared, frame.html, frame.id, editing, suspendPost])
+  }, [runtimeReady, html, composed, shared, frame.html, frame.id, editing, suspendPost, saves])
 
   // The same HTML can be posted twice. A hit test must wait for the latest acknowledgement.
   const isDocumentCurrent = useCallback(
