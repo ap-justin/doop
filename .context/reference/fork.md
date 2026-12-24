@@ -246,5 +246,7 @@ Where an entry here and another page disagree, this page is right.
   worker the image's Node cannot load. A thread started outside a pool, like `stallWatcher.mjs`, goes on the list that
   `Dockerfile.fly`'s load check skips. `.github/workflows/fly-image.yml` builds the image and runs
   `scripts/check-fly-image.mjs` against it on Postgres 16: an edit and a component change on a frame of over 32 KB,
-  where the server hands the work to its threads, read back after a restart, and a screenshot. It runs once, when a
-  pull request that touches the image's inputs is opened ready or marked ready: after a later push, start it by hand.
+  where the server hands the work to its threads, read back after a restart, and a screenshot. It runs when a pull
+  request that touches one of the workflow's `paths` is opened ready or marked ready. Those leave out other files the
+  image is built from, such as the client's sources, `generated/` and `.dockerignore`: after a change to one of them, or
+  a later push, start it by hand.
