@@ -176,6 +176,8 @@ describe.skipIf(!findBrowserPath())('frame edge', { timeout: 60_000 }, () => {
     const hide = await page.addStyleTag({ content: '.world iframe[title="Dark design"] { opacity: 0 }' })
     await settle(0.08)
     const selector = '[data-frame-home="dark"] > canvas'
+    /* the preview shows as soon as it is drawn, which can be after the zoom out */
+    await page.waitForSelector(selector)
     const preview = await page.$eval(selector, (canvas) => ({
       width: (canvas as HTMLCanvasElement).width,
       behind: canvas.nextElementSibling?.tagName,

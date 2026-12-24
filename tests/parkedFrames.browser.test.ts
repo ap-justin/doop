@@ -284,7 +284,8 @@ describe.skipIf(!findBrowserPath())('frames far off screen', { timeout: 30_000 }
     )
     await page.evaluate(() => window.rulersHarness.viewport({ x: 40, y: 40, zoom: 0.08 }))
     const selector = '[data-frame-home="near"] > canvas'
-    expect(await page.$(selector)).toBeTruthy()
+    /* the preview shows as soon as it is drawn, which can be after the zoom out */
+    await page.waitForSelector(selector)
     await seed([{ ...frame('near', 0), html: '<body>Edited</body>' }, frame('far', 4000)])
     await page.waitForSelector(selector, { hidden: true, timeout: 1000 })
     expect(await page.$(selector)).toBeNull()
