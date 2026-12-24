@@ -4,7 +4,7 @@ name: Fly image
 # missing from the image while every other check passes. This builds the image and works in it.
 on:
   pull_request:
-    # a draft's pushes build nothing; a run on a later push is started by hand
+    # no `synchronize`: a push to an open pull request builds nothing, so start that run by hand
     types: [opened, ready_for_review]
     paths:
       - Dockerfile.fly
@@ -12,6 +12,7 @@ on:
       - scripts/bundle-server.mjs
       - scripts/check-fly-image.mjs
       - server/**
+      - shared/**
       - package.json
       - bun.lock
   workflow_dispatch:

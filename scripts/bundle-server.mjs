@@ -1,8 +1,9 @@
 // Bundles server/index.ts into <out>/ so the image runs `node <out>/server.mjs`
-// without tsx or esbuild's service. Packages with native or wasm parts stay external and are
-// copied, with their own dependencies, into <out>/node_modules. The files the server opens at
-// run time sit beside the bundle: the migrations and the background seed are copied, and the
-// modules it starts as worker threads are found and bundled by `besideBundle`.
+// without tsx or esbuild's service. Packages with native or wasm parts, or that open their own
+// files, stay external and are copied, with their own dependencies, into <out>/node_modules. The
+// files the server opens at run time sit beside the bundle: the migrations and the background seed
+// are copied, and `besideBundle` finds the modules it starts as worker threads, which are bundled
+// if they are TypeScript and copied if not.
 import { build } from 'esbuild'
 import fs from 'node:fs'
 import { builtinModules } from 'node:module'
@@ -57,12 +58,12 @@ const besideBundle = {
   name: 'beside-bundle',
   setup(build) {
     build.onLoad({ filter: /\.ts$/ }, ({ path: file }) => {
-      if (file.includes(`${path.sep}node_modules${path.sep}`) || COPIED_FOR.includes(file)) return
+      if (file.includes(`${path.sep}node_modules${path.sep}`)) return
       const source = fs.readFileSync(file, 'utf8')
       if (!source.includes('import.meta')) return
       const literalUrl = /new URL\(\s*(['"])(\.{1,2}\/[^'"]+)\1,\s*import\.meta\.url,?\s*\)/g
       /* any other use may open a file this script would leave out of the image */
-      if (source.replace(literalUrl, '').includes('import.meta'))
+      if (!COPIED_FOR.includes(file) && source.replace(literalUrl, '').includes('import.meta'))
         throw new Error(
           `${path.relative(root, file)} uses import.meta in a way scripts/bundle-server.mjs does not know: make sure the file it opens reaches the bundle`,
         )

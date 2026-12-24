@@ -20,8 +20,8 @@ RUN bun run build
 # The bundle directory holds server.mjs, the files it opens from its own directory (each module it
 # starts as a worker thread, the migrations and the background seed), and node_modules with just the
 # external packages and their dependencies. The script fails on a worker file it cannot find.
-# --without=@electric-sql/pglite leaves the embedded database out of both and starts the
-# bundle through a check that prints why and exits 1 when DATABASE_URL is unset.
+# --without=@electric-sql/pglite leaves the embedded database out of the directory and starts the
+# server through a check that prints why and exits 1 when DATABASE_URL is unset.
 RUN bun scripts/bundle-server.mjs --without=@electric-sql/pglite
 
 # ---- runtime ----
@@ -61,6 +61,8 @@ RUN out="$(env -u DATABASE_URL timeout 60 node server.mjs 2>&1)"; code=$?; \
 # Fails the build if a worker cannot load here, as when it imports a package the bundle leaves
 # out: the server starts workers on demand, so it would boot and then fail someone's edit.
 # stallWatcher.mjs is not a pool worker and only runs inside the thread the server gives it.
+# NODE_ENV=development because workers read the server's settings as they load, and production
+# requires a sign-in secret and URL that a build does not have.
 RUN for worker in *.mjs; do \
     case "$worker" in server.mjs | stallWatcher.mjs) continue ;; esac; \
     NODE_ENV=development timeout 60 node -e "import('./$worker').then((m) => process.exit(typeof m.default === 'function' ? 0 : 1))" \

@@ -1,5 +1,5 @@
-/* Drives a running copy of the Fly image (Dockerfile.fly) through the work it does in files
-   beside its bundle: worker threads, migrations and Chromium. Needs a server on a throwaway
+/* Drives a running copy of the Fly image (Dockerfile.fly) through the work that needs more
+   than server.mjs: worker threads, migrations and Chromium. Needs a server on a throwaway
    database that lets anyone sign up:
 
      node scripts/check-fly-image.mjs <origin> [-- <command that restarts the server>]
