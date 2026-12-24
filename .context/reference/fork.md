@@ -77,6 +77,7 @@ Where an entry here and another page disagree, this page is right.
   `commentNotifications.onCanvasEvent` queues no comment digest email, whatever a person's switch
   says, and Settings → Your account hides the Notifications card (`useLean()`); verification,
   password reset, invite and canvas-share emails are unchanged;
+  the onboarding questionnaire never opens (`useOnboardingAsk`), and Your account hides the card that redoes it;
   `activeExtensions` leaves out extension webhooks, workers, canvas routes (so Storybook's
   `/api/canvases/:id/storybook` and PostHog's `/api/canvases/:id/posthog`), MCP tools (Linear's,
   Storybook's and PostHog's) and guide lines. `get_guide` (`doopGuide()` for the main guide, `guideFor` for the comments topic) and
