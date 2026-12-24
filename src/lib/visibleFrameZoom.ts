@@ -1,3 +1,5 @@
+import { unrotatePoint } from '../../shared/frameRotation'
+import { useCamera } from './camera'
 import { askFrameWindow } from './frameBridge'
 import { zoomPreview } from './frameRaster'
 import { layoutZoomFor, MAX_ZOOM } from './layoutZoom'
@@ -62,9 +64,11 @@ function showZoomPreview(frame: HTMLIFrameElement) {
   preview.cleanup = window.setTimeout(() => discardZoomPreview(frame), PREVIEW_LIFETIME_MS)
 }
 
-/* Scoped transitions are available in newer Chromium. A document transition
-   would capture unrelated panels and take the whole editor out of hit testing. */
-type Stage = HTMLElement & Partial<Pick<Document, 'startViewTransition'>>
+/* Scoped transitions are available in newer Chromium. While one captures an
+   element, a press on anything inside lands on an ancestor instead. So each
+   frame is captured on the box around its iframe: the surface's shield, the
+   pins and the titles are outside it and keep taking the pointer. */
+type Holder = HTMLElement & Partial<Pick<Document, 'startViewTransition'>>
 
 /** Chromium passes an iframe's own CSS zoom into its document as pixel
  *  density. Scale the box back around its top left to keep its place in the
@@ -85,29 +89,69 @@ export function releaseFrameDensity(frame: HTMLIFrameElement, zoom: number | 'pa
   if (density > 1 && (zoom === 'parked' || density >= DEEP_ZOOM * Math.max(1, zoom))) setFrameDensity(frame, 1)
 }
 
-/** One pending change per stage. A camera move invalidates both late replies
- *  from the old viewport and callbacks from a skipped transition. */
+/** Shrinks a holder to the part of its frame inside the stage, in whole design
+ *  px. Chromium captures all of an element at its size on screen, so a whole
+ *  frame at 8x takes gigabytes. Changes nothing and returns false when no part
+ *  is inside: a turned frame's bounds can overlap the stage while the frame
+ *  itself does not. */
+function crop(holder: HTMLElement, frame: HTMLIFrameElement, stage: DOMRect) {
+  const { zoom } = useCamera.getState().viewport
+  const box = holder.closest('[data-frame-box]')
+  const turn = new DOMMatrix(box ? getComputedStyle(box).transform : '')
+  const rotation = (Math.atan2(turn.b, turn.a) * 180) / Math.PI
+  const width = parseFloat(frame.style.width)
+  const height = parseFloat(frame.style.height)
+  const bounds = frame.getBoundingClientRect()
+  const corners = [
+    { x: stage.left, y: stage.top },
+    { x: stage.right, y: stage.top },
+    { x: stage.right, y: stage.bottom },
+    { x: stage.left, y: stage.bottom },
+  ].map((corner) => unrotatePoint(corner, bounds, { width: width * zoom, height: height * zoom }, rotation))
+  const xs = corners.map((corner) => corner.x / zoom)
+  const ys = corners.map((corner) => corner.y / zoom)
+  const left = Math.max(0, Math.floor(Math.min(...xs)))
+  const top = Math.max(0, Math.floor(Math.min(...ys)))
+  const right = Math.min(width, Math.ceil(Math.max(...xs)))
+  const bottom = Math.min(height, Math.ceil(Math.max(...ys)))
+  if (right <= left || bottom <= top) return false
+  holder.style.width = `${right - left}px`
+  holder.style.height = `${bottom - top}px`
+  holder.style.margin = `${top}px 0 0 ${left}px`
+  holder.style.overflow = 'clip'
+  frame.parentElement!.style.translate = `${-left}px ${-top}px`
+  return true
+}
+
+function uncrop(holder: HTMLElement) {
+  holder.style.width = holder.style.height = holder.style.margin = holder.style.overflow = ''
+  holder.querySelector<HTMLElement>('[data-frame-home]')!.style.translate = ''
+}
+
+/** One pending change per stage, with one capture per frame. A camera move
+ *  invalidates both late replies from the old viewport and callbacks from
+ *  skipped transitions. */
 export function visibleFrameZoom() {
   let generation = 0
   let main: HTMLIFrameElement | undefined
   let prepareTimer = 0
   let settleTimer = 0
   let redraw = false
-  let active: { stage: Stage; swap: ViewTransition } | undefined
+  let active: { holder: Holder; swap: ViewTransition }[] = []
 
   function cancel() {
     generation++
     window.clearTimeout(prepareTimer)
     window.clearTimeout(settleTimer)
     settleTimer = 0
-    if (active) {
-      active.swap.skipTransition()
-      active.stage.style.viewTransitionName = ''
+    for (const { holder, swap } of active) {
+      swap.skipTransition()
+      uncrop(holder)
     }
-    active = undefined
+    active = []
   }
 
-  function schedule(stage: Stage, world: HTMLElement, zoom: number, reason: 'camera' | 'frames') {
+  function schedule(stage: HTMLElement, world: HTMLElement, zoom: number, reason: 'camera' | 'frames') {
     if (reason === 'camera') cancel()
     else if (settleTimer) {
       // Background batches must not restart the timer or cancel the change
@@ -160,7 +204,7 @@ export function visibleFrameZoom() {
     }, delay)
   }
 
-  async function settle(stage: Stage, world: HTMLElement, density: number) {
+  async function settle(stage: HTMLElement, world: HTMLElement, density: number) {
     const current = generation
     const bounds = stage.getBoundingClientRect()
     const visible = [...world.querySelectorAll<HTMLIFrameElement>('[data-frame-home] > iframe')].filter((frame) => {
@@ -182,7 +226,7 @@ export function visibleFrameZoom() {
         if (world.contains(frame)) setFrameDensity(frame, density)
       }
     }
-    if (!stage.startViewTransition) return update()
+    if (!('startViewTransition' in stage)) return update()
 
     /* After a large overview Chrome can still have seconds of iframe paints
        queued. Starting a capture then can stall the editor's animation frames.
@@ -199,19 +243,25 @@ export function visibleFrameZoom() {
     // A throttled or unresponsive document must not block sharpening forever.
     if (replies.some((reply) => !reply)) return update()
 
-    const swap = stage.startViewTransition(() => {
-      if (current !== generation) return
-      // Keep the old pixels only. The live canvas remains clickable during the hold.
-      stage.style.viewTransitionName = 'none'
-      update()
+    const swaps = visible.flatMap((frame) => {
+      if (!world.contains(frame)) return []
+      // A frame being edited has no shield: its iframe takes the pointer, so it is not captured.
+      const holder = frame.closest<Holder>('.zoom-settle:not([data-editing])')
+      if (!holder?.startViewTransition || !crop(holder, frame, bounds)) {
+        setFrameDensity(frame, density)
+        return []
+      }
+      const swap = holder.startViewTransition(() => {
+        if (current === generation && holder.contains(frame)) setFrameDensity(frame, density)
+      })
+      void swap.ready.catch(() => {}) // a pan may skip the capture
+      return [{ holder, swap }]
     })
-    active = { stage, swap }
-    void swap.ready.catch(() => {}) // a pan may skip the capture
-    await swap.finished
-    if (active?.swap === swap) {
-      stage.style.viewTransitionName = ''
-      active = undefined
-    }
+    active = swaps
+    await Promise.all(swaps.map(({ swap }) => swap.finished))
+    if (active !== swaps) return
+    for (const { holder } of swaps) uncrop(holder)
+    active = []
   }
   return { schedule, cancel }
 }

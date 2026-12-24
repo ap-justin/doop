@@ -291,10 +291,9 @@ export function fixtureUrl(file: string): string {
  * relayed keys, `settled`) is a separate channel, not ordered against these.
  */
 
-/** For fixtures with every frame on screen. While Chromium captures the stage
- *  to sharpen the frames, a pointer event can hit the stage instead of its
- *  contents. Wait for the new density as well as the end of the transition,
- *  since the transition may not have started when the frames first appear. */
+/** For fixtures with every frame on screen. Wait for the new density as well
+ *  as the end of the held pictures, since the frames may not have started to
+ *  sharpen when they first appear. */
 export async function waitForFrameZoom(page: Page, frameCount: number): Promise<void> {
   await page.waitForFunction(
     (count) => {
@@ -304,7 +303,8 @@ export async function waitForFrameZoom(page: Page, frameCount: number): Promise<
       return (
         docs.length === count &&
         docs.every((el) => Number(el.style.zoom || 1) === density) &&
-        !stage.matches(':active-view-transition')
+        /* visibleFrameZoom clips this box until the held picture is gone */
+        docs.every((el) => !el.closest<HTMLElement>('.zoom-settle')?.style.overflow)
       )
     },
     { timeout: 10_000 },

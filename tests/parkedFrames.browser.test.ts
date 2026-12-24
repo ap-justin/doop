@@ -160,7 +160,7 @@ describe.skipIf(!findBrowserPath())('frames far off screen', { timeout: 30_000 }
     })
     await page.evaluate(() => {
       // Exercise the readiness check even in browsers without scoped transitions.
-      Object.defineProperty(document.querySelector('.stage'), 'startViewTransition', {
+      Object.defineProperty(Element.prototype, 'startViewTransition', {
         value: () => {
           throw new Error('cannot capture a frame that has not replied')
         },

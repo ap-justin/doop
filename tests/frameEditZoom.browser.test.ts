@@ -97,6 +97,30 @@ describe.skipIf(!findBrowserPath())('zooming over a frame being edited', { timeo
     expect((await surface()).width / before).toBeCloseTo(Math.exp(0.2), 2)
   })
 
+  it('keeps the edited text under the pointer while the frame sharpens', async () => {
+    const at = await editText()
+    const sampled = page.evaluate(async ({ x, y }) => {
+      const iframe = document.querySelector('iframe')!
+      const density = iframe.style.zoom
+      let missed = 0
+      /* a message loop, since animation frames wait while Chromium captures */
+      const { port1, port2 } = new MessageChannel()
+      await new Promise<void>((resolve, reject) => {
+        const giveUp = performance.now() + 10_000
+        port1.onmessage = () => {
+          if (document.elementFromPoint(x, y) !== iframe) missed++
+          if (iframe.style.zoom !== density) resolve()
+          else if (performance.now() > giveUp) reject(new Error(`still at zoom "${density}"`))
+          else port2.postMessage(null)
+        }
+        port2.postMessage(null)
+      })
+      return missed
+    }, at)
+    await wheelWith('Control', at, -100)
+    expect(await sampled).toBe(0)
+  })
+
   it('zooms about the pointer on a rotated frame', async () => {
     await showCanvasPage(page, [{ ...TEXT, rotation: 30 }])
     const centre = () =>

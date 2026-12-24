@@ -126,12 +126,8 @@ describe.skipIf(!findBrowserPath())('pixel grid', { timeout: 30_000 }, () => {
     await page.evaluate((vp) => window.rulersHarness.viewport(vp), { ...CAMERA, zoom })
     await page.waitForFunction(
       (zoom) => {
-        const stage = document.querySelector('.stage')!
-        const frame = stage.querySelector<HTMLIFrameElement>('iframe[title="Card"]')!
-        return (
-          Number(frame.style.zoom) === zoom &&
-          (!('startViewTransition' in stage) || !stage.matches(':active-view-transition'))
-        )
+        const frame = document.querySelector<HTMLIFrameElement>('.stage iframe[title="Card"]')!
+        return Number(frame.style.zoom) === zoom && !frame.closest<HTMLElement>('.zoom-settle')?.style.overflow
       },
       {},
       zoom,

@@ -10,9 +10,11 @@ import {
   holdPatches,
   holdReplies,
   holdSaves,
+  layerFrame,
   page,
   patchesHeld,
   patchesSent,
+  rectangle,
   stampFrame,
   savesHeld,
   patchRequests,
@@ -199,6 +201,164 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     expect(await density()).toBe(1)
     await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 2 }))
     await expect.poll(density).toBe(2)
+  })
+
+  it('keeps a frame and its title under the pointer while the frame sharpens', async (ctx) => {
+    if (!(await page.evaluate(() => 'startViewTransition' in document.body))) ctx.skip()
+    await seedFrames([layerFrame(rectangle)])
+    await visibleDrawing('Layers', '#rect')
+    await page.waitForFunction(
+      () => document.querySelector<HTMLIFrameElement>('iframe[title="Layers"]')?.style.zoom === '2',
+    )
+    await waitForFrameZoom(page, 1)
+    const hits = await page.evaluate(async () => {
+      const iframe = document.querySelector<HTMLIFrameElement>('iframe[title="Layers"]')!
+      const surface = iframe.closest('[data-frame-surface]')!
+      const title = document.querySelector('[data-frame-title]')!
+      const topLeft = (el: Element) => {
+        const box = el.getBoundingClientRect()
+        return document.elementFromPoint(box.x + 8, box.y + 8)
+      }
+      const onTarget = () => ({ surface: surface.contains(topLeft(iframe)), title: title.contains(topLeft(title)) })
+      const proto = Element.prototype as Element & Pick<Document, 'startViewTransition'>
+      const start = proto.startViewTransition as (this: Element, update: () => void) => ViewTransition
+      let capturing = false
+      let finished = false
+      proto.startViewTransition = function (this: Element, update: () => void) {
+        capturing = true
+        const swap = start.call(this, () => {
+          capturing = false
+          update()
+        })
+        void swap.finished.then(() => (finished = true))
+        return swap
+      } as typeof proto.startViewTransition
+      window.drawingHarness.viewport({ x: 40, y: 20, zoom: 3 })
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const before = onTarget()
+      const missed = { surface: 0, title: 0 }
+      let captured = 0
+      /* a message loop, since animation frames wait while Chromium captures */
+      const { port1, port2 } = new MessageChannel()
+      await new Promise<void>((resolve, reject) => {
+        const giveUp = performance.now() + 10_000
+        port1.onmessage = () => {
+          const now = onTarget()
+          if (!now.surface) missed.surface++
+          if (!now.title) missed.title++
+          if (capturing) captured++
+          if (finished) resolve()
+          else if (performance.now() > giveUp) reject(new Error(`still sharpening, at zoom "${iframe.style.zoom}"`))
+          else port2.postMessage(null)
+        }
+        port2.postMessage(null)
+      })
+      return { before, missed, sampledCapture: captured > 0, density: iframe.style.zoom }
+    })
+    expect(hits).toEqual({
+      before: { surface: true, title: true },
+      missed: { surface: 0, title: 0 },
+      sampledCapture: true,
+      density: '3',
+    })
+  })
+
+  describe('the last picture of a frame while it sharpens', () => {
+    /* two frames side by side, the right one turned, each reaching past the edge of the stage at 4x */
+    async function seedTwoFrames() {
+      const left = layerFrame(rectangle)
+      await seedFrames([left, { ...left, id: 'right', name: 'Right', x: 800, rotation: 90 }])
+      await page.evaluate(() => window.drawingHarness.viewport({ x: -1000, y: 0, zoom: 2 }))
+      await expect.poll(settled).toEqual(['2 ', '2 '])
+      /* longer than a slow runner takes to look, and gone with a pan or at the end of the test */
+      await page.addStyleTag({
+        content: '.zoom-settle::view-transition-group(*) { animation-duration: 1s !important }',
+      })
+    }
+
+    /* each frame's density, then any style its box still has from the hold */
+    const settled = () =>
+      page.$$eval('[data-frame-home] > iframe', (frames) =>
+        frames.map((el) => {
+          const home = el.parentElement!
+          const { width, height, margin, overflow } = home.parentElement!.style
+          return `${(el as HTMLIFrameElement).style.zoom} ${width}${height}${margin}${overflow}${home.style.translate}`
+        }),
+      )
+
+    it('stays up at the new density, over the part on screen', async (ctx) => {
+      if (!(await page.evaluate(() => 'startViewTransition' in document.body))) ctx.skip()
+      await seedTwoFrames()
+      const off = await page.evaluate(async () => {
+        const stage = document.querySelector('.stage')!.getBoundingClientRect()
+        const frames = [...document.querySelectorAll<HTMLIFrameElement>('[data-frame-home] > iframe')]
+        window.drawingHarness.viewport({ x: -2600, y: -600, zoom: 4 })
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const before = frames.map((el) => el.getBoundingClientRect())
+        const farthest = (a: number[], b: number[]) => Math.max(...a.map((edge, i) => Math.abs(edge - b[i]!)))
+        const edges = (r: DOMRect) => [r.left, r.top, r.right, r.bottom]
+        /* how far each frame has moved, and how far its held picture is from the part on screen */
+        const off: { frame: number; picture: number }[] = []
+        const giveUp = performance.now() + 10_000
+        while (!(off[0] && off[1])) {
+          if (performance.now() > giveUp) throw new Error(`frames held: ${Object.keys(off).join()}`)
+          await new Promise(requestAnimationFrame)
+          frames.forEach((el, i) => {
+            const box = el.closest('.zoom-settle')!
+            const holding = box
+              .getAnimations({ subtree: true })
+              .some((a) => (a.effect as KeyframeEffect).pseudoElement?.startsWith('::view-transition-old'))
+            if (off[i] || !holding || el.style.zoom !== '4') return
+            const was = before[i]!
+            const onScreen = [
+              Math.max(stage.left, was.left),
+              Math.max(stage.top, was.top),
+              Math.min(stage.right, was.right),
+              Math.min(stage.bottom, was.bottom),
+            ]
+            off[i] = {
+              frame: farthest(edges(el.getBoundingClientRect()), edges(was)),
+              picture: farthest(edges(box.getBoundingClientRect()), onScreen),
+            }
+          })
+        }
+        return off
+      })
+      for (const { frame, picture } of off) {
+        expect(frame).toBeLessThan(0.1)
+        /* the box ends on a whole design pixel, 4 on screen */
+        expect(picture).toBeLessThanOrEqual(4.1)
+      }
+      await expect.poll(settled).toEqual(['4 ', '4 '])
+    })
+
+    it('goes as soon as the canvas pans', async (ctx) => {
+      if (!(await page.evaluate(() => 'startViewTransition' in document.body))) ctx.skip()
+      await seedTwoFrames()
+      const held = await page.evaluate(async () => {
+        const box = document.querySelector<HTMLElement>('iframe[title="Layers"]')!.closest<HTMLElement>('.zoom-settle')!
+        const state = () => ({
+          clipped: box.style.overflow === 'clip',
+          picture: box
+            .getAnimations({ subtree: true })
+            .some((a) => (a.effect as KeyframeEffect).pseudoElement?.startsWith('::view-transition-old')),
+        })
+        window.drawingHarness.viewport({ x: -2600, y: -600, zoom: 4 })
+        const giveUp = performance.now() + 10_000
+        while (!state().picture) {
+          if (performance.now() > giveUp) throw new Error('no picture held')
+          await new Promise(requestAnimationFrame)
+        }
+        const before = state()
+        window.drawingHarness.viewport({ x: -2500, y: -600, zoom: 4 })
+        return { before, after: state() }
+      })
+      expect(held).toEqual({
+        before: { clipped: true, picture: true },
+        after: { clipped: false, picture: false },
+      })
+      await expect.poll(settled).toEqual(['4 ', '4 '])
+    })
   })
 
   it('lays the drag preview out at design px while the world is zoomed', async () => {
