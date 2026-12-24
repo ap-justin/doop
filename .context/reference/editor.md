@@ -115,11 +115,13 @@ page: [INDEX.md](INDEX.md).
   On browsers with scoped view transitions, each affected frame answers `doop:zoom-ready` after
   two recent animation callbacks. This avoids starting a capture while Chrome is still drawing
   a large overview. A 64 ms snapshot of each frame's on-screen part covers the density change in
-  either direction. Chromium sends a press inside a captured element to an ancestor, so the snapshot is
-  taken on `.zoom-settle` around the iframe: the shield, pins and titles stay outside it. A frame whose
-  text is being edited has no shield and changes density without a snapshot. Moving the camera cancels the wait or snapshot. Without scoped transitions or after
-  a 150 ms readiness timeout the editor changes density directly. Tests in `frameEdge.browser.test.ts`,
-  `parkedFrames.browser.test.ts` and `drawingGeometry.browser.test.ts` cover these paths.
+  either direction. Chromium sends a press inside a captured element to an ancestor, so the
+  snapshot is taken on `.zoom-settle` around the iframe: the shield, pins and titles stay outside
+  it. A frame whose text is being edited has no shield and changes density without a snapshot.
+  Moving the camera cancels the wait or snapshot. Without scoped transitions or after a 150 ms
+  readiness timeout the editor changes density directly. Tests in `frameEdge.browser.test.ts`,
+  `parkedFrames.browser.test.ts`, `drawingGeometry.browser.test.ts` and
+  `frameEditZoom.browser.test.ts` cover these paths.
   Other engines lay the world out at CSS zoom k and transform it by `scale(zoom / k)`.
   Each iframe undoes k with `zoom: 1/k` and `scale(k)`. `src/lib/layoutZoom.ts` snaps k to a
   float32 whose inverse multiplies back to exactly 1, since engines multiply zoom in float32.

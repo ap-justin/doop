@@ -269,6 +269,8 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
       const left = layerFrame(rectangle)
       await seedFrames([left, { ...left, id: 'right', name: 'Right', x: 800, rotation: 90 }])
       await page.evaluate(() => window.drawingHarness.viewport({ x: -1000, y: 0, zoom: 2 }))
+      await visibleDrawing('Layers', '#rect')
+      await visibleDrawing('Right', '#rect')
       await expect.poll(settled).toEqual(['2 ', '2 '])
       await answerZoomReady(page)
       /* 1s instead of 64ms, so a slow runner still sees it; a pan ends it early */
