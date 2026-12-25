@@ -113,7 +113,7 @@ page: [INDEX.md](INDEX.md).
   measured from the new level.
   A reading copies V8's counters (a few microseconds); no heap snapshot is taken. Tests:
   `heapJumps.fast.test.ts`, `stallWatchdog.test.ts`.
-- Shutdown (`shutDown` in `server/shutdown.ts`, `persist.flush`): on SIGTERM (or SIGINT, or the test
+- Shutdown (`shutDown` in `server/shutdown.ts`, `persist.flush`): on SIGTERM (or SIGINT, SIGHUP, or the test
   harness's `shutdown` message) the server stops taking work: the HTTP server stops listening, a
   request on a connection kept alive gets 503 with `Connection: close`, and every room socket is
   closed with 1012 (restart), so browsers reconnect to the server taking over. The editor spreads

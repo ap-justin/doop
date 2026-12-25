@@ -6,6 +6,7 @@ import type { WebSocketServer } from 'ws'
 import { store } from './store.ts'
 import { closeDb } from './db/index.ts'
 import * as persist from './db/persist.ts'
+import { leaveSignalsToShutdown } from './screenshot.ts'
 
 export function installShutdown() {
   /* Shutdown (a deploy's SIGTERM): stop taking connections and requests, let the requests already
@@ -71,7 +72,10 @@ export function installShutdown() {
       .catch((err) => console.error('[shutdown] failed', err))
       .finally(() => process.exit(0))
   }
-  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, shutDown)
+  /* `on`, not `once`: with no listener left, a repeated signal would end the process mid-flush and
+     leave the renderer's Chromium running */
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, shutDown)
+  leaveSignalsToShutdown()
   /* for tests only (tests/harness.ts spawns the server with an IPC channel): a `shutdown` message
      stops the server the way SIGTERM does. On Windows a signal cannot be caught, so `kill()` ends
      the process without the flush and a test restarting on the same database lost its writes. A

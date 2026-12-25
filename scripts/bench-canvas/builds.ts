@@ -111,6 +111,7 @@ export async function serve(build: Build, seedData: string, name: string): Promi
       GLASSRAY_API_KEY: '',
       SMTP_HOST: '',
       STALL_EXIT_MS: '0',
+      RENDER_WARM_UP: '0',
     },
     stdio: ['ignore', 'ignore', 'pipe'],
   })

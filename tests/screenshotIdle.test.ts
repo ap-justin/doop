@@ -3,8 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const puppeteerMocks = vi.hoisted(() => ({ launch: vi.fn() }))
-vi.mock('puppeteer-core', () => ({ default: { launch: puppeteerMocks.launch } }))
+const puppeteerMocks = vi.hoisted(() => ({ launch: vi.fn(), connect: vi.fn() }))
+vi.mock('puppeteer-core', () => ({ default: puppeteerMocks }))
 
 const IDLE_MS = 1000
 
@@ -15,19 +15,23 @@ interface FakeBrowser {
   process: () => null
   disconnect: ReturnType<typeof vi.fn>
   contexts: Array<{ close: ReturnType<typeof vi.fn> }>
+  /** the page every context of this browser opens */
+  page: { setContent: ReturnType<typeof vi.fn>; screenshot: ReturnType<typeof vi.fn> }
 }
 
 function fakeBrowser(): FakeBrowser {
+  const page = { setContent: vi.fn(async () => {}), screenshot: vi.fn(async () => {}) }
   const browser: FakeBrowser = {
     connected: true,
     contexts: [],
+    page,
     process: () => null,
     disconnect: vi.fn(async () => {}),
     close: vi.fn(async () => {
       browser.connected = false
     }),
     createBrowserContext: vi.fn(async () => {
-      const context = { close: vi.fn(async () => {}), newPage: vi.fn(async () => ({})) }
+      const context = { close: vi.fn(async () => {}), newPage: vi.fn(async () => page) }
       browser.contexts.push(context)
       return context
     }),
@@ -215,6 +219,104 @@ describe('closing the browser when idle', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(browsers[0]?.close).toHaveBeenCalledOnce()
   })
+})
+
+describe('warming up the browser', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('renders a page, and closes the browser again when no render follows', async () => {
+    await screenshot.warmUpRenderer()
+    expect(browsers[0]?.page.setContent).toHaveBeenCalledWith(expect.stringContaining('<p'))
+    expect(browsers[0]?.page.screenshot).toHaveBeenCalledOnce()
+    expect(console.warn).not.toHaveBeenCalled()
+    expect(browsers[0]?.contexts[0]?.close).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(IDLE_MS)
+    expect(browsers[0]?.close).toHaveBeenCalledOnce()
+  })
+
+  it('hands its browser to a render that arrives while it is still launching', async () => {
+    let finishLaunch = () => {}
+    puppeteerMocks.launch.mockImplementationOnce(
+      () =>
+        new Promise<FakeBrowser>((resolve) => {
+          finishLaunch = () => {
+            const browser = fakeBrowser()
+            browsers.push(browser)
+            resolve(browser)
+          }
+        }),
+    )
+    const warming = screenshot.warmUpRenderer()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
+
+    const opening = screenshot.openIsolatedPage()
+    await vi.advanceTimersByTimeAsync(0)
+    finishLaunch()
+    const isolated = await opening
+    await warming
+
+    expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
+    expect(browsers[0]?.contexts).toHaveLength(2)
+    await isolated.close()
+  })
+
+  it('leaves the next render to launch the browser when the warm-up fails', async () => {
+    puppeteerMocks.launch.mockRejectedValueOnce(new Error('no browser today'))
+    await expect(screenshot.warmUpRenderer()).resolves.toBeUndefined()
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining('browser warm-up failed'),
+      expect.objectContaining({ message: 'no browser today' }),
+    )
+
+    const isolated = await screenshot.openIsolatedPage()
+    expect(puppeteerMocks.launch).toHaveBeenCalledTimes(2)
+    await isolated.close()
+  })
+
+  it('stays quiet on a server with no local browser', async () => {
+    vi.spyOn(fs, 'accessSync').mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+    await screenshot.warmUpRenderer()
+
+    expect(console.warn).not.toHaveBeenCalled()
+    expect(puppeteerMocks.launch).not.toHaveBeenCalled()
+  })
+
+  it('opens no session on a remote browser', async () => {
+    vi.stubEnv('REMOTE_BROWSER_URL', 'ws://browser.test')
+    vi.resetModules()
+    screenshot = await import('../server/screenshot.ts')
+    await screenshot.warmUpRenderer()
+
+    expect(puppeteerMocks.connect).not.toHaveBeenCalled()
+    expect(puppeteerMocks.launch).not.toHaveBeenCalled()
+  })
+})
+
+/* A process with no shutdown of its own (a test worker, a script) needs puppeteer's handlers, or a
+   signal leaves its Chromium running. In the server, puppeteer's SIGINT handler would exit before
+   server/shutdown.ts has stored what is waiting. */
+it('lets puppeteer close the browser on a signal until a shutdown takes signals over', async () => {
+  const signals = (handled: boolean) =>
+    expect.objectContaining({ handleSIGINT: handled, handleSIGTERM: handled, handleSIGHUP: handled })
+  const first = await screenshot.openIsolatedPage()
+  expect(puppeteerMocks.launch).toHaveBeenLastCalledWith(signals(true))
+  await first.close()
+  await vi.advanceTimersByTimeAsync(IDLE_MS)
+
+  screenshot.leaveSignalsToShutdown()
+  const second = await screenshot.openIsolatedPage()
+  expect(puppeteerMocks.launch).toHaveBeenLastCalledWith(signals(false))
+  await second.close()
 })
 
 describe('failures and concurrency', () => {
