@@ -385,7 +385,9 @@ needs a reusable piece the system lacks, add it, then use it.
 - To reuse components from another canvas: list_components with libraries=true, import_component, and sync_component
   when list_components says library_update_available.
 - Workspace libraries: get_canvas lists workspaceLibraries, the components the canvas's workspace
-  has published. Use one by writing <doop-use> with its name, exactly like a local component; it is
+  has published, each by name and signature. get_component reads one in full first: when to use it,
+  its usage, markup and where it lives in code.
+  Use one by writing <doop-use> with its name, exactly like a local component; it is
   added to the canvas linked to its library. A linked component (library in list_components) has no
   main here: change it on its library canvas, then publish_library there (its used_by lists the
   canvases still to pull) and sync_component on each; without a component it pulls all that wait.
@@ -642,8 +644,8 @@ get_canvas and list_components show a canvas's components with their props.
   it. Components nest: a main can hold <doop-use> too.
 - Vary with props, not copies. Change every instance at once with update_component, never
   instance by instance; following a component keeps a frame's sign-off.
-- get_canvas → workspaceLibraries lists the components the workspace published: use them by
-  name, the same way.
+- get_canvas → workspaceLibraries lists the components the workspace published, by name and
+  signature: use them by name, the same way. get_component reads one in full first.
 - get_guide({ topic: "components" }) covers nesting, slots, variants, overrides, deleting,
   importing from other canvases and publishing libraries.
 

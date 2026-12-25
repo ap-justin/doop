@@ -442,9 +442,9 @@ export function forgetLibrary(canvasId: string) {
 
 export { LibraryAdoptError }
 
-/** A snapshot read as a definition, for rendering it where no canvas holds it yet. */
+/** A snapshot read as a definition, for reading or rendering it where no canvas holds it yet. */
 export function snapshotAsDef(snapshot: LibraryComponent): ComponentDef {
-  return linkedDef(snapshot, snapshot.name, snapshot.publishedBy, Date.now())
+  return linkedDef(snapshot, snapshot.name, snapshot.publishedBy, snapshot.publishedAt)
 }
 
 /** A nested component its own library does not publish: a library can be built

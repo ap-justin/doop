@@ -108,6 +108,8 @@ describe('workspace library tools', () => {
     const library = await workspaceCanvas('Design system', workspace.id)
     const consumer = await workspaceCanvas('Landing', workspace.id)
     await card(library.id)
+    const code = { path: 'src/ui/Card.tsx' }
+    await call('update_component', { canvas_id: library.id, component: 'Card', code })
 
     expect((await call('get_canvas', { canvas_id: consumer.id })).data.workspaceLibraries).toBeUndefined()
 
@@ -118,8 +120,32 @@ describe('workspace library tools', () => {
     expect(published.data.still_unpublished).toEqual([])
 
     const canvas = await call('get_canvas', { canvas_id: consumer.id })
-    expect(canvas.data.workspaceLibraries[0]).toMatchObject({ canvas_id: library.id, canvas_name: 'Design system' })
-    expect(canvas.data.workspaceLibraries[0].components[0].usage).toContain('<doop-use component="Card"')
+    const [listing] = canvas.data.workspaceLibraries
+    /* the whole listing: a published component costs a reader its name and signature, no more */
+    expect(listing).toEqual({
+      canvas_id: library.id,
+      canvas_name: 'Design system',
+      components: [{ name: 'Card', signature: 'Card(title: text)' }],
+    })
+
+    const read = await call('get_component', { canvas_id: consumer.id, component: listing.components[0].name })
+    expect(read.data).toMatchObject({
+      description: 'A titled surface',
+      usage: expect.stringContaining('<doop-use component="Card"'),
+      template: expect.stringContaining('<article'),
+      code,
+      instances: 0,
+      library: { canvas_id: library.id },
+    })
+    /* list_components, unlike get_canvas, gives each one ready to use */
+    const offered = await call('list_components', { canvas_id: consumer.id })
+    expect(offered.data.workspace_libraries[0].components[0]).toMatchObject({
+      name: 'Card',
+      description: 'A titled surface',
+      usage: expect.stringContaining('<doop-use component="Card"'),
+    })
+    /* reading took nothing up */
+    expect(store.getCanvas(consumer.id)?.components ?? []).toEqual([])
 
     const frame = await call('create_frame', {
       canvas_id: consumer.id,
@@ -242,6 +268,10 @@ describe('workspace library tools', () => {
     expect(plan.isError).toBe(false)
     const published = await call('publish_library', { canvas_id: pricing.id })
     expect(published.data.published.map((entry: { name: string }) => entry.name)).toEqual(['Plan'])
+
+    /* read before use, it is the component asked for, not one it is built from */
+    const read = await call('get_component', { canvas_id: landing.id, component: 'Plan' })
+    expect(read.data).toMatchObject({ name: 'Plan', library: { canvas_id: pricing.id } })
 
     const imported = await call('import_component', {
       canvas_id: landing.id,
@@ -405,6 +435,9 @@ describe('workspace library tools', () => {
       await card(library.id)
       await call('publish_library', { canvas_id: library.id })
     }
+    const read = await call('get_component', { canvas_id: consumer.id, component: 'Card' })
+    expect(read.isError).toBe(true)
+    expect(read.text).toContain('more than one library')
     const frame = await call('create_frame', {
       canvas_id: consumer.id,
       name: 'Screen',
