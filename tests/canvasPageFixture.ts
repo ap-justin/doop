@@ -1,4 +1,4 @@
-import type { Page } from 'puppeteer-core'
+import type { Page, ResponseForRequest } from 'puppeteer-core'
 import type { WireComponentDef } from '../shared/components'
 import type { DesignToken } from '../shared/designTokens'
 import type { CanvasLibrary } from '../src/lib/api'
@@ -21,6 +21,8 @@ declare global {
       leave: (clientId: string) => void
       /** a frame changed as a peer's drag step or an agent's streamed chunk changes it */
       patchFrame: (id: string, patch: Partial<Frame>) => void
+      /** an agent starts to write the frame */
+      stream: (id: string) => void
       /** the frame's HTML as the store holds it */
       frameHtml: (id: string) => string
       /** the canvas tool in use */
@@ -52,8 +54,18 @@ export async function openCanvasPage(
   await showCanvasPage(page, frames, search, canvas)
 }
 
-/** The stubs alone, for a test that has something to do before the page loads. */
-export async function prepareCanvasPage(page: Page): Promise<void> {
+/** what the stubs answer for a frame's rendered image */
+export const FRAME_IMAGE = {
+  contentType: 'image/svg+xml',
+  body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="teal"/></svg>',
+}
+
+/** The stubs alone, for a test that has something to do before the page loads. `answer` replies to a request before
+ *  the stubs do, when it returns something: it can refuse one, or hold it. */
+export async function prepareCanvasPage(
+  page: Page,
+  answer: (path: string) => Promise<Partial<ResponseForRequest>> | undefined = () => undefined,
+): Promise<void> {
   await page.evaluateOnNewDocument(() => {
     Object.defineProperty(window, 'WebSocket', {
       value: class {
@@ -66,6 +78,9 @@ export async function prepareCanvasPage(page: Page): Promise<void> {
   await page.setRequestInterception(true)
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname
+    const answered = answer(path)
+    if (answered) return void answered.then((response) => request.respond(response))
+    if (path.startsWith('/i/')) return void request.respond(FRAME_IMAGE)
     if (!path.startsWith('/api/')) return void request.continue()
     const body =
       path === '/api/auth/get-session'

@@ -17,6 +17,7 @@ import type { useFrameDocument } from './useFrameDocument'
 import type { useFrameEditing } from './useFrameEditing'
 import type { useFrameLinks } from './useFrameLinks'
 import type { useFrameHover } from './useFrameHover'
+import { useFrameStill } from './useFrameStill'
 
 interface SurfaceProps extends FrameLayerProps {
   layoutZoom: number
@@ -56,7 +57,8 @@ export function FrameSurface({
   remoteEditor,
 }: SurfaceProps) {
   const standalone = isCanvasElement(frame.html)
-  const { homeRef, runtimeReady, syncCursor, bleed, shownHtml } = frameDocument
+  const { homeRef, runtimeReady, syncCursor, bleed, shownHtml, shared, suspendPost } = frameDocument
+  const still = useFrameStill(frame, shared, editing, suspendPost)
   // Drop excess density before the first document if the camera zoomed out
   // during startup. Zooming in after placement waits for the camera to settle.
   useLayoutEffect(() => {
@@ -201,6 +203,36 @@ export function FrameSurface({
             }}
           />
         )}
+        {[still.shown, still.asked].map(
+          (src) =>
+            src && (
+              <img
+                key={src}
+                data-frame-still=""
+                src={src}
+                alt={frame.name}
+                draggable={false}
+                loading={still.loading}
+                decoding="sync"
+                className={cn(
+                  'pointer-events-none absolute inset-0 size-full max-w-none',
+                  (still.painted || src !== still.shown) && 'invisible',
+                )}
+                onLoad={() => still.answered(src, true)}
+                onError={() => still.answered(src, false)}
+              />
+            ),
+        )}
+        {!still.painted && !still.shown && (
+          /* the tint of a frame that waits for its HTML (Stage), so a design is never taken for an empty white page */
+          <div className="absolute inset-0 grid place-items-center bg-paper-deep/40 text-center text-label text-ink-faint">
+            {still.missing && (
+              <span className="max-w-[calc(100%*var(--zoom,1))] [scale:calc(1/var(--zoom,1))]">
+                preview unavailable
+              </span>
+            )}
+          </div>
+        )}
         {/* carries the iframe out by the bleed margin; visibleFrameZoom shrinks
             it to the part on screen while the frame sharpens */}
         <div
@@ -236,6 +268,7 @@ export function FrameSurface({
                 width: frame.width + 2 * bleed,
                 height: frame.height + 2 * bleed,
                 ...(imageShown ? { opacity: 0 } : null),
+                ...(still.painted ? null : { visibility: 'hidden' }),
                 /* while editing, the document takes the pointer back */
                 ...(bleed ? { pointerEvents: editing ? 'auto' : 'none' } : null),
                 ...(FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY
