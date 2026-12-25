@@ -188,9 +188,12 @@ page: [INDEX.md](INDEX.md).
   so `registerTool` takes these shapes as they are. What a refused resident call and a REST 400
   (`server/validated.ts`) say is still zod 3's wording (`plainWording` in `server/zodWording.ts`, passed to that one
   parse, never `z.config`: the SDK and better-auth may share the copy), and a wrong type is said once, without the
-  bounds zod 4 also checks. An MCP call is checked by the SDK and answers in zod 4's own words. A free-keyed object
-  is `keyed` (`shared/schemaFields.ts`), whose JSON Schema leaves out zod 4's `propertyNames`; objects no longer
-  carry `additionalProperties: false` (unknown parameters were always dropped, never refused).
+  bounds zod 4 also checks. An MCP call is checked by the SDK and answers in zod 4's own words; when a refused call
+  has an unknown parameter or lacks a required one, `server/mcp/argumentErrors.ts` adds the unknown names, the names
+  the tool takes and the ones it always requires (names only, never the values sent). Tests:
+  `mcpArgumentErrors.test.ts`. A free-keyed object is `keyed` (`shared/schemaFields.ts`), whose JSON Schema leaves out
+  zod 4's `propertyNames`; objects no longer carry `additionalProperties: false` (unknown parameters were always
+  dropped, never refused).
 - The Doop Agent's `create_frame` and `set_frame_html` take a complete document of 80 to 12,000 characters after
   trimming (`server/resident/frameHtml.ts`). For a larger new design it first creates a small, visible version.
   With the returned ID or an existing frame's ID, `begin_frame_rewrite` starts a draft, `append_frame_rewrite`
