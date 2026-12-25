@@ -5,6 +5,7 @@ import { captureLoadFailed, prepareCaptureStyles } from './captureStyleAssets'
 import { beginMutation } from './editorMutation'
 import { inspectElement } from './frameBridge'
 import { frameConflict } from './frameMutations'
+import { beginFrameSave } from './frameSaves'
 import {
   dropEntry,
   dropTransferSource,
@@ -135,9 +136,12 @@ function move(sources: Source[], over: Frame, target: DropTarget, mode: 'single'
     { before: dest, after: destAfter },
     srcs.map((src) => ({ before: src.before, after: src.shell ? null : { ...src.before, html: src.emptied! } })),
   )
+  /* the sources count as being saved from here: until the destination's save lands, the server still has the layers
+     in them */
+  const finish = srcs.map((src) => beginFrameSave(src.before.id))
   // A submitted move finishes on the server even if the editor closes.
   // Only the visit that began it may change local frames or history.
-  void mutation.track(save())
+  void mutation.track(save().finally(() => finish.forEach((done) => done())))
   return true
 
   async function save() {

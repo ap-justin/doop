@@ -38,6 +38,8 @@
         leave: (clientId) => useStore.getState().removePresence(clientId),
         /* a frame changed as a peer's drag step or an agent's streamed chunk changes it */
         patchFrame: (id, patch) => useStore.getState().patchFrameLocal(id, patch),
+        /* an agent starts to write a frame, as the room says it */
+        stream: (id) => useStore.getState().setStream(id, { name: 'Agent', color: '#07f' }),
         frameHtml: (id) => useStore.getState().canvas.frames.find((frame) => frame.id === id).html,
         tool: () => useStore.getState().tool,
       }

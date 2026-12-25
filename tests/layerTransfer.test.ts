@@ -31,6 +31,7 @@ const { ApiError } = await import('../src/lib/api')
 const { placeElement } = await import('../src/lib/layers')
 const { detachLayer, standaloneSelector, transferLayer, transferLayers } = await import('../src/lib/layerEdits')
 const { clearHistory, undo, redo } = await import('../src/lib/history')
+const { useFrameSaves } = await import('../src/lib/frameSaves')
 
 const page = (body: string) => `<!doctype html>\n<html><head></head><body>${body}</body></html>`
 
@@ -310,6 +311,20 @@ describe('transferLayer', () => {
     expect(transferLayer(source, P_B, dest, { selector: SECTION, place: 'inside' })).toBe(true)
     expect(html('f2')).toContain('#hero-copy) { color: red; }')
     expect(html('f2')).not.toContain(':is(#hero)')
+  })
+
+  /* a frame that is not being saved shows the server's image of it, which still has the layer (useFrameStill.ts) */
+  it('counts the source as being saved while the destination is', async () => {
+    const source = frameWith('f1', page('<div><p>A</p><p>B</p></div>'))
+    const dest = frameWith('f2', page('<section></section>'))
+    holdCanvas(source, dest)
+    let answer!: (saved: Frame) => void
+    updateFrame.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    expect(transferLayer(source, P_B, dest, { selector: SECTION, place: 'inside' })).toBe(true)
+    expect(updateFrame.mock.calls.map(([id]) => id)).toEqual(['f2'])
+    expect(useFrameSaves.getState().pending).toHaveProperty('f1')
+    answer({ ...dest, updatedAt: 7 })
+    await vi.waitFor(() => expect(useFrameSaves.getState().pending).toEqual({}))
   })
 
   it('puts the destination back on the server too when only the source save fails', async () => {

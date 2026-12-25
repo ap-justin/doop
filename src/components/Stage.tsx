@@ -71,6 +71,7 @@ import { pixelGridLines } from './PixelGrid'
 import { visibleFrameZoom } from '../lib/visibleFrameZoom'
 import { FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY, layoutZoomFor, MAX_ZOOM, MIN_ZOOM } from '../lib/layoutZoom'
 import { useHoldAnimationsWhileZooming } from '../hooks/use-hold-animations'
+import { useFrameStillChoice } from '../hooks/use-frame-stills'
 import { useParkedFrames } from '../hooks/use-parked-frames'
 import { useT, type PlainMessageKey } from '../lib/i18n'
 import { NO_INSETS, fitBox, fitColumnStart, type StageInsets } from '../lib/viewFit'
@@ -345,7 +346,11 @@ export function Stage({
       return
     }
     window.clearTimeout(settleTimer.current)
-    settleTimer.current = window.setTimeout(() => setLayoutZoom(layoutZoomFor(zoom, MAX_ZOOM)), 250)
+    const next = layoutZoomFor(zoom, MAX_ZOOM)
+    /* a deep zoom out does not wait for the camera to settle: at the old layout zoom WebKit draws the layers of every
+       frame that comes into view many times too large, gigabytes of them */
+    if (layoutZoomRef.current > 2 * next) return setLayoutZoom(next)
+    settleTimer.current = window.setTimeout(() => setLayoutZoom(next), 250)
   }, [frameZoom])
   const refreshZoom = useCallback(() => {
     if (FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY && ref.current && worldRef.current) {
@@ -448,6 +453,7 @@ export function Stage({
   useCameraHover(ref)
   useHoldAnimationsWhileZooming()
   const framesDrawn = useParkedFrames(ref, worldRef, parkRef, refreshZoom)
+  useFrameStillChoice(ref)
 
   /* a new layout zoom lands in the same commit as the frames' counter-zoom
      (FrameView), so no paint sees one without the other */

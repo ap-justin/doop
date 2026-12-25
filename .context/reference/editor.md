@@ -126,11 +126,12 @@ page: [INDEX.md](INDEX.md).
   Each iframe undoes k with `zoom: 1/k` and `scale(k)`. `src/lib/layoutZoom.ts` snaps k to a
   float32 whose inverse multiplies back to exactly 1, since engines multiply zoom in float32.
   WebKit (Safari, the Linux desktop app) rasterizes a composited layer at its CSS size, so a transform-only
-  scale went soft past 100%. Both engines tile what is on screen, so backing memory follows the
-  viewport, not k. From 300% a 1px pixel grid fades in over the frames (full at 500%): the
-  Stage draws it over the bare paper, under the world, and each frame draws its own over its
-  document and under its chrome (`PixelGrid.tsx`, faded by `--pixel-grid`), so pins, threads,
-  grips, cursors and guides stay above it. Tests: `pixelGrid.browser.test.ts`. Other people's
+  scale went soft past 100%. The world itself is tiled, but WebKit draws each sticky bar, scroller and animation
+  of a frame whole, at its design size times k: one frame held 1.5 GB after a deep zoom out. So once k is more than
+  twice what the camera needs, a zoom out lowers it at once (`frameStills.browser.test.ts`). From 300% a 1px pixel
+  grid fades in over the frames (full at 500%): the Stage draws it over the bare paper, under the world,
+  and each frame draws its own over its document and under its chrome (`PixelGrid.tsx`, faded by `--pixel-grid`), so
+  pins, threads, grips, cursors and guides stay above it. Tests: `pixelGrid.browser.test.ts`. Other people's
   cursors and name tags keep their screen size throughout a zoom. `Cursors.tsx` smooths only
   their movement (`translate`) and applies the inverse scale immediately. Frame
   names sit inside their frame, counter-scaled by `--zoom`, so they keep size and gap at every
@@ -188,6 +189,22 @@ page: [INDEX.md](INDEX.md).
   Session replay stops recording a parked document (`data-doop-park`, `src/lib/frameReplay.ts`) and
   records it afresh when it returns. Browsers without `moveBefore` leave documents in the world.
   Tests include `parkedFrames.fast.test.ts`, `parkedFrames.browser.test.ts` and `frameReplay.browser.test.ts`.
+- iPhone and iPad show most frames by their rendered image (`src/lib/frameStills.ts`,
+  `src/components/frame/useFrameStill.ts`, `src/hooks/use-frame-stills.ts`), because iOS reloads a tab that takes too
+  much memory and Safari holds parts of every painted document at full design size. The other documents take
+  `visibility: hidden` and stay loaded and laid out, so selecting, commenting, measuring and prototypes work on them.
+  Always painted: the frame being edited, and standalone shapes. The others share the limit `LIVE_PIXELS`, in this
+  order: frames whose edit made here is being saved, and painted frames that wait for an image of their last change,
+  so the screen never goes back to the design before the edit (a frame an agent is writing does not wait); frames
+  selected or written by an agent; then frames whose image the server refused and, once the screen needs more pixels
+  than the 1x image has, all the rest. In each group the nearest to the middle of the stage come first. The first
+  frame is painted however large it is. A frame that leaves the stage stops being painted without waiting for its
+  image. A frame past the limit keeps its last image, and shows a change only once it is saved and rendered. A visitor
+  who is not signed in gets `PREVIEW_RENDERS_PER_MIN` (12) new images a minute. A refused one is asked for again after
+  a minute, and until the server answers, its frame still counts as refused in that order. A frame past the limit
+  whose image was refused before any loaded says "preview unavailable". A screen reader gets the frame's name from an
+  image, not its text. Other browsers paint every document.
+  Tests: `frameStills.fast.test.ts`, `frameStills.browser.test.ts`.
 - Following (`src/lib/follow.ts`, the loop in `Stage.tsx`, `FollowFrame.tsx`): every face in the
   presence stack is a toggle. A person is followed by their camera (`cameraToFollow`). An agent is
   followed to the frame it works on (`agentFollowFrame`, by `locatePresence`), fitted into the open

@@ -1,6 +1,7 @@
 import { linkedLayers } from '../../lib/layerTargets'
 import { setTextEditor, setOpenTextEdit } from '../../lib/textToolTarget'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { Frame } from '../../../shared/types'
 import { useCamera } from '../../lib/camera'
 import { documentRect } from '../../lib/frameBleed'
@@ -248,7 +249,9 @@ export function useFrameEditing({
     /* A fast double-click can precede the delayed single-click probe.
        Resolve its element now so the properties panel opens in that case too. */
     if (at) probeForEdit(at)
-    setEditing(true)
+    /* drawn before the focus below: the document of a frame that shows its image is hidden (useFrameStill), and a
+       browser gives a hidden element no focus */
+    flushSync(() => setEditing(true))
     /* the keyboard goes to the frame's document, so the next keys type into
        the text rather than reach the canvas's shortcuts (T, R, …). The
        double-click landed on the shield, out here: the sandboxed document

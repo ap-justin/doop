@@ -157,5 +157,5 @@ export function useFrameDocument({
     [runtimeDocument],
   )
 
-  return { ...runtime, html, composed, shownHtml, runtimeDocument, isDocumentCurrent }
+  return { ...runtime, html, composed, shared, shownHtml, suspendPost, runtimeDocument, isDocumentCurrent }
 }
