@@ -239,6 +239,23 @@ Where an entry here and another page disagree, this page is right.
 - Typed text on the canvas: a press on comment UI commits the text being typed, like a blur, but leaves the tool and the
   selection as they were.
 
+## Rendering
+
+- Browser warm-up (`warmUpRenderer` in `server/screenshot.ts`, called by `startBackgroundJobs`): a server with a local
+  browser renders one small page as soon as it listens, so Chromium's files are in memory before the first real render.
+  Without it, the first screenshot, inspection or fitted `update_frame` after each machine start, autostop wakes
+  included, waits about 20 s while 200 to 350 MB come off a disk that smaller Fly machines limit to 16 MiB/s. A render
+  that arrives during the warm-up shares the browser being launched and waits only for what is left. The idle timer
+  closes the browser as usual; its files stay in the page cache while memory allows. `RENDER_WARM_UP` is on in
+  production and off elsewhere, and a remote browser is skipped. A failed warm-up is only logged. Tests:
+  `rendererWarmUp.server.test.ts`, `screenshotIdle.test.ts`.
+- In the server, the shared browser is launched without puppeteer's signal handlers (`leaveSignalsToShutdown` in
+  `server/screenshot.ts`, called by `installShutdown`), so SIGINT, SIGTERM and SIGHUP reach only `server/shutdown.ts`,
+  which ignores a repeat while it is finishing. Puppeteer's own SIGINT handler exits at once, which would lose the
+  writes still waiting. A process without `installShutdown` (a test worker, a script) keeps puppeteer's handlers, so a
+  signal still closes its Chromium. Tests: `screenshotIdle.test.ts`, `rendererWarmUp.server.test.ts`,
+  `shutdownSignals.server.test.ts`.
+
 ## Migrations and CI
 
 - Agent key scope, workspace limits, invite links, comment watches and canvas invite roles are migrations 0090 to 0094, after upstream's 0089.

@@ -369,6 +369,9 @@ const schema = {
   /* close the local Chromium once it has had no page open this long, so an
      idle server does not hold its memory; 0 keeps it running */
   RENDER_IDLE_CLOSE_MS: nonNegativeInt({ default: 2 * 60_000 }),
+  /* render one small page at boot, so the first real render does not wait for Chromium's files to
+     come off the disk (screenshot.ts) */
+  RENDER_WARM_UP: bool({ default: true, devDefault: false }),
   /* a remote Chrome over the DevTools protocol instead of the local one
      (Cloudflare Browser Run, browserless, a renderer service) */
   REMOTE_BROWSER_URL: str({ default: undefined }),

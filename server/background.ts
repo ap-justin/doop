@@ -7,6 +7,7 @@ import { extensions } from './extensions.ts'
 import { activeExtensions, unlessLean } from './lean.ts'
 import { startStallWatchdog } from './stallWatchdog.ts'
 import { startMemoryLog } from './memoryLog.ts'
+import { warmUpRenderer } from './screenshot.ts'
 import { outsideOperation } from './journal.ts'
 import { db, dbPool } from './db/index.ts'
 import { resealSecrets } from './secretBackfill.ts'
@@ -57,6 +58,8 @@ export function startBackgroundJobs(sockets: () => number): void {
   startStallWatchdog()
   /* and what it holds against what it has loaded, and how busy it was, every few minutes (production) */
   startMemoryLog(env.MEMORY_LOG_MS, { pool: dbPool(), sockets })
+  /* reads Chromium's files off the disk before the first render needs them */
+  if (env.RENDER_WARM_UP) void warmUpRenderer()
   /* automations fire from here: one tick a minute over the due rows */
   unlessLean(startScheduler)
   actions.startFramePlayback()

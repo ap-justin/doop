@@ -110,6 +110,17 @@ describe('server/env.ts', () => {
     expect(env.isProduction).toBe(true)
   })
 
+  it('turns the renderer warm-up on by default in production only, and off there with 0', () => {
+    stubEnv('RENDER_WARM_UP', undefined)
+    expect(env.RENDER_WARM_UP).toBe(false)
+    vi.stubEnv('BETTER_AUTH_SECRET', 'a-real-secret')
+    vi.stubEnv('BETTER_AUTH_URL', 'https://doop.example')
+    stubEnv('NODE_ENV', 'production')
+    expect(env.RENDER_WARM_UP).toBe(true)
+    stubEnv('RENDER_WARM_UP', '0')
+    expect(env.RENDER_WARM_UP).toBe(false)
+  })
+
   it('defaults to compact storage and honors explicit expanded storage', () => {
     stubEnv('DOOP_COMPACT_FRAME_STORAGE', undefined)
     expect(env.DOOP_COMPACT_FRAME_STORAGE).toBe(true)

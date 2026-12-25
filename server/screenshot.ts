@@ -186,11 +186,23 @@ function poolTuning(): Pick<
   }
 }
 
+/* whether puppeteer closes the shared browser on SIGINT, SIGTERM and SIGHUP by itself */
+let puppeteerHandlesSignals = true
+
+/** Leaves SIGINT, SIGTERM and SIGHUP to the caller's own shutdown (shutdown.ts), from the shared
+ *  browser's next launch on: puppeteer's SIGINT handler exits at once, before pending writes are
+ *  stored, and its SIGTERM handler closes the browser under renders the shutdown is waiting for.
+ *  The caller must end with `process.exit()`: puppeteer kills the browser from the exit event,
+ *  which a signal nobody handles skips. */
+export function leaveSignalsToShutdown(): void {
+  puppeteerHandlesSignals = false
+}
+
 const renderer = createRenderer({
   launch: () =>
     remoteBrowserUrl
       ? connectRemoteBrowser(remoteBrowserUrl, env.REMOTE_BROWSER_TOKEN)
-      : launchBrowser(undefined, PROTOCOL_TIMEOUT_MS),
+      : launchBrowser(undefined, PROTOCOL_TIMEOUT_MS, { handleSignals: puppeteerHandlesSignals }),
   tuning: {
     maxConcurrent: renderConcurrency,
     ...poolTuning(),
@@ -201,6 +213,34 @@ const renderer = createRenderer({
 /** A live shared browser, launched if there is none. */
 export function getBrowser(): Promise<Browser> {
   return renderer.browser()
+}
+
+/* text, an emoji and a gradient, so common fonts and the rasterizer are loaded too */
+const WARM_UP_HTML =
+  '<!doctype html><body style="background:linear-gradient(red,blue)"><p style="font-family:serif">a</p><p style="font-family:sans-serif">b 🙂</p></body>'
+
+/** Renders one small page on the local browser, so Chromium's files are in memory before anyone
+ *  waits for a render: on a slow disk, reading them can add about 20 s to the first render after a
+ *  machine start. A render that arrives meanwhile shares the browser being launched, and the idle
+ *  timer closes it as after any page. Never throws: without the warm-up the first render is only
+ *  slower. A remote browser is skipped: it has no files here and bills for its session. */
+export async function warmUpRenderer(): Promise<void> {
+  if (remoteBrowserUrl || !findBrowserPath()) return
+  const startedAt = performance.now()
+  try {
+    await renderer.withPage(
+      'warming up the browser',
+      RENDER_TIMEOUT_MS,
+      async (page) => {
+        await page.setContent(WARM_UP_HTML)
+        await page.screenshot()
+      },
+      { priority: 'background' },
+    )
+    console.log(`[renderer] browser warmed up in ${Math.round(performance.now() - startedAt)} ms`)
+  } catch (error) {
+    console.warn('[renderer] browser warm-up failed; the first render may be slow:', error)
+  }
 }
 
 /* Whole-frame screenshots as single requests to the provider's screenshot

@@ -58,6 +58,12 @@ export interface Server {
   sql(statement: string): Promise<Record<string, unknown>[]>
 }
 
+/** A server the test file booted itself, whose process it can signal or watch. A lent one has none:
+ *  other files use it next. */
+export interface OwnServer extends Server {
+  process: ChildProcess
+}
+
 /** An OS-assigned port, released again so a child can bind it. */
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -77,7 +83,7 @@ export function freePort(): Promise<number> {
  * defaults to the server's own origin. Pass `reuseDir` (a previous server's
  * dataDir) to reboot the same database on the same port.
  */
-export function startServer(env: Record<string, string> = {}, reuseDir?: string): Promise<Server> {
+export function startServer(env: Record<string, string> = {}, reuseDir?: string): Promise<OwnServer> {
   const { templateDir, compileCache } = runTemplate()
   return boot(env, reuseDir, templateDir, compileCache)
 }
@@ -157,7 +163,7 @@ export async function boot(
   reuseDir: string | undefined,
   templateDir?: string,
   compileCache?: string,
-): Promise<Server> {
+): Promise<OwnServer> {
   const start = serverCommand(compileCache)
   const dataDir = reuseDir ?? mkdtempSync(path.join(tmpdir(), 'doop-test-'))
   /* a reboot on the same port: the previous process must be gone first, or
@@ -204,6 +210,8 @@ export async function boot(
         DOOP_WRITE_BOUNDARY: 'throw',
         /* POST /test/settle-writes, behind Server.settleWrites */
         DOOP_TEST_HOOKS: 'true',
+        /* a server booted as production would otherwise launch Chromium in every such test */
+        RENDER_WARM_UP: '0',
         ...env,
       },
       /* the IPC channel is how stop() asks for a graceful shutdown (server/shutdown.ts) */
@@ -228,10 +236,11 @@ export async function boot(
       if (Date.now() > deadline) throw new Error('server did not boot within 60s')
       await new Promise((r) => setTimeout(r, 50))
     }
-    return serverAt({ base, port, startupUrl, dataDir }, stopped, async ({ keepData } = {}) => {
+    const server = serverAt({ base, port, startupUrl, dataDir }, stopped, async ({ keepData } = {}) => {
       await stopProcess(proc, stopped)
       if (!keepData) removeDataDir(dataDir)
     })
+    return { ...server, process: proc }
   }
 }
 
