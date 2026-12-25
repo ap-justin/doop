@@ -26,6 +26,7 @@ import {
   importableEntry,
   libraryCatalog,
   consumersAmong,
+  publishedComponent,
   publishToLibrary,
   unpublishFromLibrary,
   usageExample,
@@ -247,14 +248,15 @@ export const COMPONENT_TOOLS: ComponentTool[] = [
     name: 'get_component',
     title: 'Read a component',
     description:
-      'Read one component in full: its template (each element keyed with data-doop-part, the keys overrides use), its CSS, props, slots, where it is used, earlier revisions and where it lives in code. Read this before update_component.',
+      'Read one component in full: its template (each element keyed with data-doop-part, the keys overrides use), its CSS, props, slots, where it is used, earlier revisions and where it lives in code. Read this before update_component. It also reads a component of a workspace library (get_canvas → workspaceLibraries) before this canvas uses it.',
     readOnly: true,
     shape: { component: COMPONENT_REF },
     async run({ component }, { canvas }) {
       /* its earlier revisions are listed with it */
       await store.loadRevisions(canvas.id)
-      const def = findComponent(canvas.id, String(component))
-      if (!def) throw new ComponentError(`no component “${String(component)}” on this canvas`)
+      const ref = String(component)
+      const def = findComponent(canvas.id, ref) ?? publishedComponent(canvas, ref)
+      if (!def) throw new ComponentError(`no component “${ref}” on this canvas`)
       return { data: componentDetail(canvas, def) }
     },
   },

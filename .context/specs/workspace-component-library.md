@@ -137,8 +137,8 @@ restricts), `libraryPublish` on `WorkspaceSummary`, changed by an admin through
 ## Surfaces
 
 - **Agents** (`server/componentTools.ts`, so MCP and the resident agent alike): `get_canvas` lists
-  `workspaceLibraries` (what is published and not yet used here, each with its signature and a
-  ready `<doop-use>`), the resident kickoff has the same as a "Workspace library" block,
+  `workspaceLibraries` (what is published and not yet used here, each by name and
+  signature; `get_component` reads one in full before the canvas uses it),
   `list_components` adds `workspace_libraries` and marks linked components with `library`,
   `import_component` and `sync_component` understand library links (`sync_component` without a
   component pulls every update waiting on the canvas), and `publish_library` publishes

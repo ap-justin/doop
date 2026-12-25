@@ -221,7 +221,16 @@ export async function canvasOverview(
         ? { components: catalog(c, activeComponents(c.components), placements) }
         : {}),
       ...(deletedInUse.length ? { deletedComponents: deletedInUse } : {}),
-      ...(sharedLibraries.length ? { workspaceLibraries: sharedLibraries } : {}),
+      /* name and signature only: a workspace's full entries can outweigh the rest of the canvas,
+         and get_component reads any one of them */
+      ...(sharedLibraries.length
+        ? {
+            workspaceLibraries: sharedLibraries.map((shared) => ({
+              ...shared,
+              components: shared.components.map(({ name, signature }) => ({ name, signature })),
+            })),
+          }
+        : {}),
       ...(library.length ? { fonts: describeLibrary(library) } : {}),
       ...(customAgents.length
         ? {

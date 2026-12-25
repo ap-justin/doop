@@ -192,7 +192,7 @@ components as a library that other canvases of the workspace use.
 | Tool                        | What it does                                                     | Kind |
 | --------------------------- | ---------------------------------------------------------------- | ---- |
 | `list_components`           | The canvas's components with usage and library links             | R    |
-| `get_component`             | One component in full: template, CSS, props, revisions           | R    |
+| `get_component`             | One component in full, from the canvas or a workspace library    | R    |
 | `get_component_preview`     | PNG of a component, or a grid of its prop combinations           | R    |
 | `create_component`          | Makes a component from new markup or from an existing element    | W    |
 | `create_components`         | Makes several components in one call, later ones nesting earlier | W    |

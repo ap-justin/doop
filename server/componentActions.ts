@@ -31,7 +31,7 @@ import type { Actor, Canvas, Frame } from '../shared/types.ts'
 import { decodeQuotes, familyKey, fontFaceRule, usesFamily, type CustomFont } from '../shared/fonts.ts'
 import { fontsForCanvas } from './fonts.ts'
 import * as actions from './actions.ts'
-import { contextFor, referencesComponent, writeStoreFor } from './components.ts'
+import { contextFor, referencesComponent, resolveInLibraries, writeStoreFor } from './components.ts'
 import { componentStoreFor } from './componentCommandStore.ts'
 import { withIdStream } from '../shared/elementId.ts'
 import {
@@ -58,6 +58,7 @@ import {
   publishedOn,
   publishLibrary as writeLibrary,
   serves,
+  snapshotAsDef,
   snapshotClosure,
   unpublishLibrary as dropLibrary,
   workspaceCanvases,
@@ -865,6 +866,15 @@ export function libraryCatalog(canvas: Canvas) {
       ? [{ canvas_id: library.canvasId, canvas_name: library.name, components: components.map(libraryEntry) }]
       : []
   })
+}
+
+/** A component one of the canvas's workspace libraries publishes, to read before the canvas uses it:
+ *  it resolves as a `<doop-use>` of that name does, and nothing is added to the canvas. */
+export function publishedComponent(canvas: Canvas, ref: string): ComponentDef | undefined {
+  const resolved = resolveInLibraries(canvas, ref)
+  if (!resolved) return undefined
+  if ('issue' in resolved) fail(resolved.issue.message)
+  return snapshotAsDef(resolved.closure.at(-1)!)
 }
 
 /** The publication a canvas takes up under this name from one of its libraries, or the
