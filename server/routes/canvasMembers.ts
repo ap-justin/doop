@@ -12,6 +12,7 @@ import { emailShare } from '../canvasShares.ts'
 import { mailerConfigured } from '../mailer.ts'
 import {
   createCanvasInvite,
+  dropCanvasInvite,
   emailCanvasInvite,
   listCanvasInvites,
   revokeCanvasInvite,
@@ -23,9 +24,9 @@ import { loadCanvas, loadCanvasContent } from '../middleware/canvasLoading.ts'
 
 export function mountCanvasMemberRoutes(app: express.Express): void {
   /* ------------------------------------------------------------------ */
-  /* Collaborators: Figma-style invites. The owner invites existing doop */
-  /* accounts by email; members get full edit access regardless of the   */
-  /* link setting. Management is owner-only (members may remove          */
+  /* Collaborators: Figma-style invites by email, each at a role (view,  */
+  /* comment or edit) the link setting can raise but never lower. The    */
+  /* owner and the workspace's admins manage them (members may remove    */
   /* themselves); the people list is visible to anyone with access.      */
   /* ------------------------------------------------------------------ */
 
@@ -91,7 +92,7 @@ export function mountCanvasMemberRoutes(app: express.Express): void {
     if (!row) {
       /* no account yet: the invite becomes a link that creates one */
       if (!email.includes('@')) return res.status(400).json({ error: 'a valid email is required' })
-      const { invite, link, write } = await createCanvasInvite(c.id, email, req.user!.id)
+      const { invite, link, write } = await createCanvasInvite(c.id, email, req.user!.id, role)
       try {
         await emailCanvasInvite(req.user!, email, c.name, link)
       } catch (err) {
@@ -113,20 +114,23 @@ export function mountCanvasMemberRoutes(app: express.Express): void {
       void emailShare(req.user!, row.id, c)
       userEvents.notifyUsers([row.id], { type: 'canvases' })
     } else await store.setMemberRole(c.id, row.id, role)
+    await dropCanvasInvite(c.id, email)
     res.json({ userId: row.id, name: row.name, email: row.email, image: avatarUrl(row.image), owner: false, role })
   })
 
   app.get('/api/canvases/:id/invites', loadCanvas, async (req, res) => {
     const c = await requireCanvas(req, res, req.params.id, 'edit')
     if (!c) return
-    if (c.ownerId !== req.user!.id) return res.status(403).json({ error: 'only the owner can see pending invites' })
+    if (!(await canManageCanvas(req.user!.id, c)))
+      return res.status(403).json({ error: 'only the owner or a workspace admin can see pending invites' })
     res.json(await listCanvasInvites(c.id))
   })
 
   app.delete('/api/canvases/:id/invites/:inviteId', loadCanvas, async (req, res) => {
     const c = await requireCanvas(req, res, req.params.id, 'edit')
     if (!c) return
-    if (c.ownerId !== req.user!.id) return res.status(403).json({ error: 'only the owner can revoke invites' })
+    if (!(await canManageCanvas(req.user!.id, c)))
+      return res.status(403).json({ error: 'only the owner or a workspace admin can revoke invites' })
     await revokeCanvasInvite(c.id, req.params.inviteId)
     res.json({ ok: true })
   })

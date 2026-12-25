@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { CanvasRole } from '../shared/canvasRole.ts'
 import { Client, startServer, type Server } from './harness.ts'
 
 /**
@@ -53,8 +54,8 @@ async function inviteToWorkspace(email: string) {
   }
 }
 
-async function inviteToCanvas(email: string) {
-  return (await (await owner.post(`/api/canvases/${canvasId}/members`, { email })).json()) as {
+async function inviteToCanvas(email: string, role?: CanvasRole) {
+  return (await (await owner.post(`/api/canvases/${canvasId}/members`, { email, role })).json()) as {
     link: string
     invite: { id: string }
   }
@@ -166,6 +167,16 @@ describe('invite links over time', () => {
     for (const link of [cases.liveWs.link, cases.liveCv.link]) {
       expect((await anon().get(`/api/invite-links/${tokenOf(link)}`)).status).toBe(200)
     }
+  }, 70_000)
+
+  it('keeps the invited role of someone who joined through a restart', async () => {
+    const { link } = await inviteToCanvas('stays-view@example.com', 'view')
+    const guest = new Client(server)
+    expect((await accept(link, { name: 'Val', password: 'password12345' }, guest)).status).toBe(200)
+    /* the restarted server knows only what was saved */
+    await withDatabaseStopped(async () => {})
+    const people = await (await owner.get(`/api/canvases/${canvasId}/members`)).json()
+    expect(people).toContainEqual(expect.objectContaining({ email: 'stays-view@example.com', role: 'view' }))
   }, 70_000)
 
   it('shares one budget between accept and join, and a new window gives it back', async () => {

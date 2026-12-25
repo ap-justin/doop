@@ -17,6 +17,7 @@ import {
 import { sql } from 'drizzle-orm'
 import { open, seal } from '../secretBox.ts'
 import type { ActorKind, CanvasGuide, CanvasPageInfo, FrameApproval } from '../../shared/types.ts'
+import type { CanvasRole } from '../../shared/canvasRole.ts'
 import type { FrameStatus } from '../../shared/frameStatuses.ts'
 import type { AutomationRunState, AutomationTrigger, Schedule, Step } from '../../shared/automations.ts'
 import type { StorybookRunResult, StorybookSourceComponent } from '../../shared/storybookSource.ts'
@@ -284,6 +285,9 @@ export const canvasInvites = pgTable(
     id: text('id').primaryKey(),
     canvasId: text('canvas_id').notNull(),
     email: text('email').notNull(),
+    /** what the invite gives. The default is for an invite whose role was never saved (made before the
+     *  column, or by an older version on this database): it gets the least access */
+    role: text('role').$type<CanvasRole>().notNull().default('view'),
     invitedBy: text('invited_by').notNull(),
     createdAt: bigint('created_at', { mode: 'number' }).notNull(),
     tokenHash: text('token_hash').notNull(),

@@ -15,7 +15,7 @@ export const invite: Catalog['invite'] = {
   titleWorkspace: '加入 {name}',
   titleCanvas: '打开 {name}',
   ledeWorkspace: '{inviter} 邀请你加入工作区“{name}”。',
-  ledeCanvas: '{inviter} 邀请你协作编辑“{name}”。',
+  ledeCanvas: '{inviter} 邀请你加入“{name}”。',
   email: '邮箱',
   name: '你的姓名',
   password: '密码',

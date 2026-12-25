@@ -659,6 +659,13 @@
       "when": 1798024499995,
       "tag": "0093_comment_watches",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798024500995,
+      "tag": "0094_canvas_invite_role",
+      "breakpoints": true
     }
   ]
 }

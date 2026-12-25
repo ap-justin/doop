@@ -116,11 +116,6 @@ export function ShareModal({
       .listMembers(canvas.id)
       .then((members) => active && setPeople(members))
       .catch(() => active && setPeople([]))
-    if (isOwner)
-      api
-        .listCanvasInvites(canvas.id)
-        .then((invites) => active && setPending(invites))
-        .catch(() => {})
     api
       .listWorkspaces()
       .then((res) => active && setWorkspaces(res.workspaces))
@@ -128,7 +123,7 @@ export function ShareModal({
     return () => {
       active = false
     }
-  }, [canvas.id, isOwner])
+  }, [canvas.id])
 
   /* filed in a folder: its access, not the whole workspace's, is who sees it */
   const { workspaceId: canvasWorkspace, folderId: canvasFolder } = canvas
@@ -148,6 +143,17 @@ export function ShareModal({
   const workspace = canvas.workspaceId ? workspaces.find((w) => w.id === canvas.workspaceId) : undefined
   /* the owner invites and sets roles; so do the workspace's admins on its canvases */
   const canInvite = isOwner || (!!workspace && workspace.role !== 'member')
+  useEffect(() => {
+    if (!canInvite) return
+    let active = true
+    api
+      .listCanvasInvites(canvas.id)
+      .then((invites) => active && setPending(invites))
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [canvas.id, canInvite])
   const inFolder = canvas.folderId ? folder : null
   /* the workspace's admins keep its canvases to the team: no link, no gallery */
   const sharingOff = workspace?.linkSharing === 'off'
@@ -200,6 +206,7 @@ export function ShareModal({
         return
       }
       const member = result
+      setPending((current) => current.filter((other) => other.email !== member.email))
       setPeople((current) =>
         current?.some((person) => person.userId === member.userId)
           ? current.map((person) => (person.userId === member.userId ? member : person))
@@ -338,7 +345,7 @@ export function ShareModal({
           </>
         )}
         {error && <p className="mx-[2px] mt-2 text-label text-accent-ink">{error}</p>}
-        {isOwner && (
+        {canInvite && (
           // mounted before any invite, so the notice arriving inside it is announced
           <div role="status">
             {sent && <InviteLinkNotice key={sent.link ?? sent.email} email={sent.email} link={sent.link} />}
@@ -388,7 +395,7 @@ export function ShareModal({
             />
           ))}
           {people === null && <p className="text-label text-ink-faint">{t('common.loading')}</p>}
-          {isOwner && pending.length > 0 && (
+          {canInvite && pending.length > 0 && (
             <>
               <span className="mt-2 px-[2px] text-caption text-ink-faint">{t('invite.waiting')}</span>
               {pending.map((invite) => (
@@ -397,6 +404,7 @@ export function ShareModal({
                   className="px-[2px] py-1.5"
                   avatar={<Avatar name={invite.email} size={28} />}
                   name={invite.email}
+                  detail={t(INVITE_ROLE_LABELS[invite.role])}
                   trailing={
                     <Button
                       variant="bare"

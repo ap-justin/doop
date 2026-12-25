@@ -230,6 +230,8 @@ it('upgrades a database that already ran this deployment’s own migrations, kee
     /* a migration may add a column to a row, never change or drop what the row held */
     for (const table of filled)
       expect(upgraded[table], table).toEqual(seeded[table]!.map((row) => expect.objectContaining(row as object)))
+    /* an invite from before canvas invites kept their role gets the least access */
+    expect(upgraded.canvas_invites).toMatchObject([{ id: 'ci', role: 'view' }])
     await migrate(drizzle(fresh), { migrationsFolder })
     const schema = await schemaOf(client)
     expect(schema).toEqual(await schemaOf(fresh))
@@ -239,6 +241,16 @@ it('upgrades a database that already ran this deployment’s own migrations, kee
     await start()
     expect(await journal()).toEqual(applied)
     expect(await rowsOf(filled)).toEqual(upgraded)
+    expect(await schemaOf(client)).toEqual(schema)
+
+    /* moved behind upstream's at the next sync, the invite role's migration runs again and keeps saved roles */
+    await client.exec("UPDATE canvas_invites SET role = 'comment'")
+    const inviteRole = migrations.filter((m) =>
+      /ALTER TABLE "canvas_invites" ADD COLUMN .*"role"/.test(m.sql.join('\n')),
+    )
+    expect(inviteRole).toHaveLength(1)
+    await client.exec(inviteRole[0]!.sql.join('\n'))
+    expect((await client.query('SELECT role FROM canvas_invites')).rows).toEqual([{ role: 'comment' }])
     expect(await schemaOf(client)).toEqual(schema)
   } finally {
     await client.close()
