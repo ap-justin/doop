@@ -552,8 +552,8 @@ async function writeCanvasCopy(c: Canvas): Promise<void> {
   }
 }
 
-/** An invite's role: null stands for edit. */
-function storedMemberRole(role: CanvasRole): string | null {
+/** A member's role as `canvas_members` stores it: null stands for edit. */
+export function storedMemberRole(role: CanvasRole): string | null {
   return role === 'edit' ? null : role
 }
 

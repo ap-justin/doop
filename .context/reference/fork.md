@@ -16,7 +16,12 @@ Where an entry here and another page disagree, this page is right.
   `link`), so opening it proves the address; a failed send answers 502 and withdraws only that request's change (a re-invite keeps the earlier invite). Without one the inviter
   gets the link once and holds it too, so it proves nothing: an account made that way stays unverified. An expired invite
   is not pending: listing, resolving or honouring invites deletes the expired rows first, so none is hidden
-  from its owner yet still honoured (workspace invites from before links have no expiry and stay). The public
+  from the people who manage them yet still honoured (workspace invites from before links have no expiry and stay). A canvas invite
+  carries the role it gives (`canvas_invites.role`, migration 0094); one made before that column, or by an older
+  version running on the newer database, gives view when this version accepts it, because its role was never saved
+  (an invite an older version issues again keeps the role it had). Whoever may invite to a canvas (`canManageCanvas`:
+  its owner, its workspace's admins) sees and cancels its pending invites. Adding an address that has an account by now
+  ends its pending invite, so the old link cannot bring the person back after a removal. The public
   `/api/invite-links/:token` routes (`GET` for what the page shows, `POST …/accept` with a name and password,
   `POST …/join` for an account that already exists and is signed in as the invited address) answer one
   `invalid` (404) for an unknown, expired, used or revoked token; the other codes are `InviteLinkError` in
@@ -35,7 +40,7 @@ Where an entry here and another page disagree, this page is right.
   reaches PostHog: `before_send` runs `src/lib/inviteRedaction.ts` over every event, replay included. The page is
   `src/pages/InviteAccept.tsx`, the link and its Copy button `InviteLinkNotice.tsx`. Tests:
   `inviteLinks.server.test.ts` (the mailer case reads the emailed link from `tests/smtpSink.ts`), `inviteLinksLifecycle.server.test.ts` (expiry and the attempt window on a shifted
-  clock), `inviteToken.test.ts`, `inviteAccept.test.tsx`, `inviteRedaction.test.ts`.
+  clock), `inviteToken.test.ts`, `inviteAccept.test.tsx`, `shareModalInvites.test.tsx`, `inviteRedaction.test.ts`.
 - Workspace limits (`server/workspaceLimit.ts`): an agent key (fixed at creation) and an account
   webhook (changeable, `null` lifts it) may carry `workspace_ids` (migration 0091; null is no
   limit, `[]` is refused by a CHECK). A canvas is inside a limit only when it lives in a listed
@@ -236,12 +241,14 @@ Where an entry here and another page disagree, this page is right.
 
 ## Migrations and CI
 
-- Agent key scope, workspace limits, invite links and comment watches are migrations 0090 to 0093, after upstream's 0089.
+- Agent key scope, workspace limits, invite links, comment watches and canvas invite roles are migrations 0090 to 0094, after upstream's 0089.
   Databases from before that numbering ran the first three as 0049 to 0051 and upstream's later ones under shifted
   numbers. `server/db/upgradeLegacyJournal.ts` runs what such a database lacks before drizzle's migrator starts, and
-  0090 to 0093 are written to change nothing where their tables and columns already exist. The next upstream migration
-  numbered 0090 or above needs these four moved behind it again, with a later `when`: drizzle skips a journal entry dated
-  at or before the newest one a database has run. Tests: `syncMigrations.test.ts`.
+  0090 to 0094 are written to change nothing where their tables and columns already exist. The next upstream migration
+  numbered 0090 or above needs these five moved behind it again, with a later `when`: drizzle skips a journal entry dated
+  at or before the newest one a database has run. For the same reason a new migration of ours takes a `when` one second
+  after the last entry's, not the time it was generated, or an upstream migration made in between would never run.
+  Tests: `syncMigrations.test.ts`.
 - Workflow runners are GitHub-hosted: `ubuntu-24.04` for CI and the Linux desktop build, `macos-latest` for the macOS
   desktop build, GitHub's Xcode 27 macOS image for iOS, `macos-15` for Android and `windows-latest` for Windows.
 - The Fly image (`Dockerfile.fly`) runs one bundled file, so the bundle has to bring along what the server opens by

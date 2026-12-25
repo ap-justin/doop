@@ -5,6 +5,7 @@ import { fromNodeHeaders } from 'better-auth/node'
 import { db } from './db/index.ts'
 import * as t from './db/schema.ts'
 import * as authSchema from './db/auth-schema.ts'
+import { storedMemberRole } from './db/persist.ts'
 import { auth, defaultWorkspaceId } from './auth.ts'
 import { store } from './store.ts'
 import { notifyUsers } from './userEvents.ts'
@@ -17,6 +18,7 @@ import {
   type WorkspaceInviteLink,
 } from './workspaces.ts'
 import { hashInviteToken, inviteLinkUrl, newInviteToken, withInviteSignup } from './inviteToken.ts'
+import type { CanvasRole } from '../shared/canvasRole.ts'
 import type { InviteLinkError, InviteLinkInfo, PendingCanvasInvite } from '../shared/inviteLinks.ts'
 
 /**
@@ -40,11 +42,11 @@ export interface CanvasInviteWrite {
   previous: typeof t.canvasInvites.$inferSelect | null
 }
 
-/** One pending invite per canvas and address; inviting again re-issues the link. */
-export async function createCanvasInvite(canvasId: string, email: string, invitedBy: string) {
+/** One pending invite per canvas and address; inviting again re-issues the link, at the new role. */
+export async function createCanvasInvite(canvasId: string, email: string, invitedBy: string, role: CanvasRole) {
   const { token, hash, expiresAt } = newInviteToken()
   const createdAt = Date.now()
-  const fresh = { invitedBy, createdAt, tokenHash: hash, expiresAt }
+  const fresh = { role, invitedBy, createdAt, tokenHash: hash, expiresAt }
   const sameAddress = and(eq(t.canvasInvites.canvasId, canvasId), eq(t.canvasInvites.email, email))
   /* insert-or-lock rather than an upsert, so the row this call replaces is read before it is overwritten */
   const { id, previous } = await db.transaction(async (tx) => {
@@ -62,7 +64,7 @@ export async function createCanvasInvite(canvasId: string, email: string, invite
       return { id: prior.id, previous: prior }
     }
   })
-  const invite: PendingCanvasInvite = { id, email, createdAt, expiresAt }
+  const invite: PendingCanvasInvite = { id, email, role, createdAt, expiresAt }
   const write: CanvasInviteWrite = { id, tokenHash: hash, previous }
   return { invite, link: inviteLinkUrl(token), write }
 }
@@ -76,8 +78,8 @@ export async function undoCanvasInvite(write: CanvasInviteWrite): Promise<void> 
     await db.delete(t.canvasInvites).where(stillMine)
     return
   }
-  const { invitedBy, createdAt, tokenHash, expiresAt } = write.previous
-  await db.update(t.canvasInvites).set({ invitedBy, createdAt, tokenHash, expiresAt }).where(stillMine)
+  const { role, invitedBy, createdAt, tokenHash, expiresAt } = write.previous
+  await db.update(t.canvasInvites).set({ role, invitedBy, createdAt, tokenHash, expiresAt }).where(stillMine)
 }
 
 /** An expired invite is not pending: it is deleted the first time anything
@@ -90,12 +92,17 @@ export async function listCanvasInvites(canvasId: string): Promise<PendingCanvas
   await dropExpiredCanvasInvites(eq(t.canvasInvites.canvasId, canvasId))
   const rows = await db.select().from(t.canvasInvites).where(eq(t.canvasInvites.canvasId, canvasId))
   return rows
-    .map((r) => ({ id: r.id, email: r.email, createdAt: r.createdAt, expiresAt: r.expiresAt }))
+    .map((r) => ({ id: r.id, email: r.email, role: r.role, createdAt: r.createdAt, expiresAt: r.expiresAt }))
     .sort((a, b) => b.createdAt - a.createdAt)
 }
 
 export async function revokeCanvasInvite(canvasId: string, inviteId: string): Promise<void> {
   await db.delete(t.canvasInvites).where(and(eq(t.canvasInvites.canvasId, canvasId), eq(t.canvasInvites.id, inviteId)))
+}
+
+/** The address was added to the canvas directly, so its link must not bring the person back after a removal. */
+export async function dropCanvasInvite(canvasId: string, email: string): Promise<void> {
+  await db.delete(t.canvasInvites).where(and(eq(t.canvasInvites.canvasId, canvasId), eq(t.canvasInvites.email, email)))
 }
 
 /** Rejects when the mail cannot be sent; does nothing without a mailer. */
@@ -112,6 +119,7 @@ interface CanvasInviteRef {
   id: string
   canvasId: string
   invitedBy: string
+  role: CanvasRole
 }
 
 /** Turn one canvas invite into a membership: the member row and the invite's
@@ -124,12 +132,18 @@ async function acceptCanvasInvite(invite: CanvasInviteRef, userId: string): Prom
     if (canvas.ownerId !== userId)
       await tx
         .insert(t.canvasMembers)
-        .values({ canvasId: canvas.id, userId, addedBy: invite.invitedBy, addedAt: Date.now() })
+        .values({
+          canvasId: canvas.id,
+          userId,
+          role: storedMemberRole(invite.role),
+          addedBy: invite.invitedBy,
+          addedAt: Date.now(),
+        })
         .onConflictDoNothing()
     await tx.delete(t.canvasInvites).where(eq(t.canvasInvites.id, invite.id))
   })
   /* the row is committed; this brings memory up to date (its own insert is a no-op) */
-  await store.addMember(canvas.id, userId, invite.invitedBy)
+  await store.addMember(canvas.id, userId, invite.invitedBy, invite.role)
   notifyUsers([userId], { type: 'canvases' })
 }
 
@@ -168,7 +182,7 @@ async function resolve(token: string): Promise<ResolvedInvite | null> {
     inviterId: row.invitedBy,
     landing: `/c/${canvas.id}`,
     targetName: canvas.name,
-    canvasInvite: { id: row.id, canvasId: canvas.id, invitedBy: row.invitedBy },
+    canvasInvite: { id: row.id, canvasId: canvas.id, invitedBy: row.invitedBy, role: row.role },
   }
 }
 

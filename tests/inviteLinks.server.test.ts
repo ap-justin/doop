@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { CanvasRole } from '../shared/canvasRole.ts'
 import { Client, startServer, type Server } from './harness.ts'
 import { startSmtpSink, type SinkMail } from './smtpSink.ts'
 
@@ -47,8 +48,8 @@ async function inviteToWorkspace(email: string, role?: string) {
   return { res, body: await res.json() }
 }
 
-async function inviteToCanvas(email: string, onCanvas = canvasId) {
-  const res = await owner.post(`/api/canvases/${onCanvas}/members`, { email })
+async function inviteToCanvas(email: string, onCanvas = canvasId, role?: CanvasRole) {
+  const res = await owner.post(`/api/canvases/${onCanvas}/members`, { email, role })
   return { res, body: await res.json() }
 }
 
@@ -70,6 +71,13 @@ async function signUpFresh(email: string, name: string): Promise<Client> {
 }
 
 const emailsOf = (list: { email: string }[]) => list.map((i) => i.email)
+
+/** What each invited person may do on a canvas, as its share dialog shows it. */
+async function rolesOn(id: string): Promise<Record<string, CanvasRole>> {
+  const people: { email: string; role: CanvasRole }[] = await (await owner.get(`/api/canvases/${id}/members`)).json()
+  return Object.fromEntries(people.map((p) => [p.email, p.role]))
+}
+
 const infoOf = (link: string) => new Client(server).get(`/api/invite-links/${tokenOf(link)}`)
 
 describe('invite links', () => {
@@ -150,6 +158,30 @@ describe('invite links', () => {
     expect((await guest.get(`/api/canvases/${canvasId}`)).status).toBe(200)
     const pending = await (await owner.get(`/api/canvases/${canvasId}/invites`)).json()
     expect(pending.map((i: { email: string }) => i.email)).not.toContain('canvas-guest@example.com')
+  })
+
+  it.each([
+    { role: 'view', comments: 403, draws: 403 },
+    { role: 'comment', comments: 200, draws: 403 },
+    { role: 'edit', comments: 200, draws: 200 },
+  ] as const)('gives a new account the $role access it was invited with', async ({ role, comments, draws }) => {
+    const email = `new-${role}@example.com`
+    const own = await newCanvas(`Invited to ${role}`)
+    const { body } = await inviteToCanvas(email, own, role)
+    expect(body.invite.role).toBe(role)
+    expect(await (await owner.get(`/api/canvases/${own}/invites`)).json()).toMatchObject([{ email, role }])
+
+    const guest = new Client(server)
+    const accepted = await acceptAs(guest, body.link, { name: 'Gia', password: 'password12345' })
+    expect(accepted.status, await accepted.clone().text()).toBe(200)
+    const opened = await guest.get(`/api/canvases/${own}`)
+    expect(opened.status).toBe(200)
+    const pageId = (await opened.json()).pages[0].id
+    const comment = { pageId, text: 'Hi', x: 0, y: 0 }
+    expect((await guest.post(`/api/canvases/${own}/comments`, comment)).status).toBe(comments)
+    const frame = { name: 'Mine', x: 0, y: 0, width: 100, height: 100, html: '<p>x</p>' }
+    expect((await guest.post(`/api/canvases/${own}/frames`, frame)).status).toBe(draws)
+    expect(await rolesOn(own)).toMatchObject({ [email]: role })
   })
 
   it('honours only the invite behind the accepted link', async () => {
@@ -421,7 +453,7 @@ describe('invite links', () => {
         const cvId = (await (await boss.post('/api/canvases', { name: 'Resend board' })).json()).id
         const routes = [
           ['wsresend@test.dev', `/api/workspaces/${wsId}/members`, { role: 'admin' }],
-          ['cvresend@test.dev', `/api/canvases/${cvId}/members`, {}],
+          ['cvresend@test.dev', `/api/canvases/${cvId}/members`, { role: 'view' }],
         ] as const
         const delivered = new Map<string, string>()
         for (const [email, route, extra] of routes) {
@@ -444,7 +476,7 @@ describe('invite links', () => {
         /* the earlier invite as it was, its admin role included */
         expect(wsInvite?.role).toBe('admin')
         const pending = await (await boss.get(`/api/canvases/${cvId}/invites`)).json()
-        expect(emailsOf(pending)).toContain('cvresend@test.dev')
+        expect(pending).toMatchObject([{ email: 'cvresend@test.dev', role: 'view' }])
         for (const link of delivered.values()) {
           const info = await new Client(mailed).get(`/api/invite-links/${tokenOf(link)}`)
           expect(info.status, link).toBe(200)
@@ -527,13 +559,17 @@ describe('invite links', () => {
     expect((await infoOf(ws1.body.link)).status).toBe(404)
     expect((await infoOf(ws2.body.link)).status).toBe(200)
 
-    const cv1 = await inviteToCanvas('again@example.com')
-    const cv2 = await inviteToCanvas('again@example.com')
+    const cv1 = await inviteToCanvas('again@example.com', canvasId, 'edit')
+    const cv2 = await inviteToCanvas('again@example.com', canvasId, 'view')
     expect(cv2.body.link).not.toBe(cv1.body.link)
     expect((await infoOf(cv1.body.link)).status).toBe(404)
     const stale = await acceptAs(new Client(server), cv1.body.link, { name: 'Old', password: 'password12345' })
     expect(stale.status).toBe(404)
     expect((await infoOf(cv2.body.link)).status).toBe(200)
+    /* the last invite's role is the one that counts */
+    const fresh = await acceptAs(new Client(server), cv2.body.link, { name: 'New', password: 'password12345' })
+    expect(fresh.status, await fresh.clone().text()).toBe(200)
+    expect(await rolesOn(canvasId)).toMatchObject({ 'again@example.com': 'view' })
   })
 
   it('describes a canvas link, and lets an account made after the invite join it with the link', async () => {
@@ -567,7 +603,65 @@ describe('invite links', () => {
     )
   })
 
-  it('keeps pending canvas invites to the owner, and a revoke to its own canvas', async () => {
+  it('joins an account made after the invite at the invited role, and adding the person directly ends their link', async () => {
+    const own = await newCanvas('Late joiners')
+    const waiting = await inviteToCanvas('late-comment@signup-closed.invalid', own, 'comment')
+    const superseded = await inviteToCanvas('late-view@signup-closed.invalid', own, 'edit')
+    const elsewhere = await inviteToCanvas('late-view@signup-closed.invalid', await newCanvas('Elsewhere'), 'view')
+    const someoneElse = await inviteToCanvas('still-waiting@example.com', own, 'view')
+    const commenter = await signUpFresh('late-comment@signup-closed.invalid', 'Cam')
+    const viewer = await signUpFresh('late-view@signup-closed.invalid', 'Vic')
+    expect((await commenter.post(`/api/invite-links/${tokenOf(waiting.body.link)}/join`)).status).toBe(200)
+
+    /* invited again now that the account exists: a member at once, and no longer waiting */
+    const added = await inviteToCanvas('late-view@signup-closed.invalid', own, 'view')
+    expect(added.res.status).toBe(200)
+    expect(emailsOf(await (await owner.get(`/api/canvases/${own}/invites`)).json())).toEqual([
+      'still-waiting@example.com',
+    ])
+    expect((await infoOf(someoneElse.body.link)).status).toBe(200)
+    expect((await infoOf(elsewhere.body.link)).status).toBe(200)
+    expect(await rolesOn(own)).toMatchObject({
+      'late-comment@signup-closed.invalid': 'comment',
+      'late-view@signup-closed.invalid': 'view',
+    })
+
+    /* taken off the canvas, they cannot come back through the old edit link */
+    expect((await owner.delete(`/api/canvases/${own}/members/${added.body.userId}`)).status).toBe(200)
+    expect((await viewer.post(`/api/invite-links/${tokenOf(superseded.body.link)}/join`)).status).toBe(404)
+    expect(await rolesOn(own)).not.toHaveProperty('late-view@signup-closed.invalid')
+  })
+
+  it('lets a workspace admin see and cancel pending canvas invites, theirs and the owner’s, and no plain member', async () => {
+    const admin = await signUpFresh('ws-admin@signup-closed.invalid', 'Adi')
+    const member = await signUpFresh('ws-member@signup-closed.invalid', 'Mel')
+    expect((await inviteToWorkspace('ws-admin@signup-closed.invalid', 'admin')).res.status).toBe(200)
+    expect((await inviteToWorkspace('ws-member@signup-closed.invalid')).res.status).toBe(200)
+    const team = (await (await owner.post('/api/canvases', { name: 'Team board', workspaceId })).json()).id
+    const fromOwner = await inviteToCanvas('from-owner@example.com', team, 'view')
+    const res = await admin.post(`/api/canvases/${team}/members`, { email: 'from-admin@example.com', role: 'comment' })
+    const fromAdmin = await res.json()
+    expect(res.status, JSON.stringify(fromAdmin)).toBe(200)
+
+    /* a member edits the canvas, yet may not manage who is on it */
+    expect((await member.patch(`/api/canvases/${team}`, { name: 'Team board 2' })).status).toBe(200)
+    expect((await member.get(`/api/canvases/${team}/invites`)).status).toBe(403)
+    expect((await member.delete(`/api/canvases/${team}/invites/${fromAdmin.invite.id}`)).status).toBe(403)
+    expect((await infoOf(fromAdmin.link)).status).toBe(200)
+
+    const listed = await admin.get(`/api/canvases/${team}/invites`)
+    expect(listed.status).toBe(200)
+    expect(emailsOf(await listed.json()).sort()).toEqual(['from-admin@example.com', 'from-owner@example.com'])
+    for (const { id, link } of [
+      { id: fromAdmin.invite.id, link: fromAdmin.link },
+      { id: fromOwner.body.invite.id, link: fromOwner.body.link },
+    ]) {
+      expect((await admin.delete(`/api/canvases/${team}/invites/${id}`)).status).toBe(200)
+      expect((await infoOf(link)).status).toBe(404)
+    }
+  })
+
+  it('keeps pending invites on a personal canvas to its owner, and a revoke to its own canvas', async () => {
     const member = await signUpFresh('editor@signup-closed.invalid', 'Ed')
     const stranger = await signUpFresh('stranger@signup-closed.invalid', 'Str')
     const shared = await newCanvas('Owner only')

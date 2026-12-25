@@ -1,3 +1,5 @@
+import type { CanvasRole } from './canvasRole.ts'
+
 /** What /invite/<token> shows before anyone commits to it. */
 export interface InviteLinkInfo {
   kind: 'workspace' | 'canvas'
@@ -20,6 +22,8 @@ export type InviteLinkError = 'invalid' | 'account-exists' | 'in-progress'
 export interface PendingCanvasInvite {
   id: string
   email: string
+  /** the role the invited person gets when they accept */
+  role: CanvasRole
   createdAt: number
   expiresAt: number
 }
