@@ -8,6 +8,7 @@ import type { Request, Response } from 'express'
 import { store } from './store.ts'
 import { registerFramePreview } from './chatgptApp.ts'
 import { loadToolTargets } from './toolLoads.ts'
+import { explainArgumentNames } from './mcp/argumentErrors.ts'
 import { createToolContext } from './mcp/context.ts'
 import { INSTRUCTIONS } from './mcp/instructions.ts'
 import { serveMcpRequest } from './mcp/http.ts'
@@ -56,6 +57,7 @@ export function buildMcpServer(
 ): McpServer {
   const ctx = createToolContext(owner, ownerId, clientName, scope, workspaceLimit)
   const server = new McpServer({ name: 'doop-canvas', version: packageJson.version }, { instructions: INSTRUCTIONS })
+  explainArgumentNames(server)
   loadToolTargets(server)
   // Install the wrapper after loadToolTargets so it can read the canvas for each call.
   if (signalsEnabled()) {

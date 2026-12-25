@@ -290,9 +290,10 @@ to connect.
 
 ## Where to change a tool
 
-[`server/mcp.ts`](../../server/mcp.ts) assembles the MCP server. It installs canvas loading and optional Glassray
-instrumentation before registering tools. Each [tool module](../../server/mcp/tools) keeps its descriptions,
-schemas and handlers together. Integrations register their own tools through [extensions](../../server/extensions.ts).
+[`server/mcp.ts`](../../server/mcp.ts) assembles the MCP server. It installs the argument-name hint, canvas
+loading and optional Glassray instrumentation before registering tools. Each [tool module](../../server/mcp/tools)
+keeps its descriptions, schemas and handlers together. Integrations register their own tools through
+[extensions](../../server/extensions.ts).
 
 The [HTTP handler](../../server/mcp/http.ts) authenticates each request. Each new server gets its own
 [context](../../server/mcp/context.ts) for the agent's identity, canvas permissions and preview settings.
