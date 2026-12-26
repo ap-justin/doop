@@ -169,7 +169,7 @@ function report(outcome: string | null, warnings?: string[], downloads?: NoticeD
  *  frame was too big for). */
 type Fetched =
   | { ok: true; blob: Blob; fileName: string; warnings?: string[]; note?: string }
-  | { ok: false; message: string; /** set when the server asked us to wait (a 429) */ retryAfterMs?: number }
+  | { ok: false; message: string; /** set when the server asked us to wait (a 429 or 503) */ retryAfterMs?: number }
 
 /* the server's JPEG quality, so both paths agree */
 const JPG_QUALITY = 0.9
@@ -298,7 +298,8 @@ async function fetchFile(
 ): Promise<Fetched> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
-    if (res.status === 429) {
+    /* the render limit, or a busy renderer: both say when to ask again */
+    if (res.status === 429 || (res.status === 503 && res.headers.has('Retry-After'))) {
       /* no header, or an unreadable one, means the server's default minute */
       const header = res.headers.get('Retry-After')
       const seconds = header?.trim() ? Number(header) : NaN

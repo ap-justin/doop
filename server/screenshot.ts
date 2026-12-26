@@ -117,8 +117,9 @@ const PROTOCOL_TIMEOUT_MS = 60_000
 /* A local Chromium shares this machine's CPU, and a host that holds the machine back (a shared
    CPU out of its burst, a container's quota) can stretch the milliseconds a page takes to open
    into half a minute. Killing the browser then only adds to the load: a launch takes more CPU
-   than a render. So a local browser is given up as wedged only past these limits; previews.ts
-   answers whoever waits for a frame image before any of them. */
+   than a render. So a local browser is given up as wedged only past these limits, or puppeteer's
+   own 30 s wait for a new page's target; previews.ts answers whoever waits for a frame image before
+   any of them. */
 const LOCAL_LAUNCH_TIMEOUT_MS = 90_000
 const LOCAL_PATIENCE = { openTimeoutMs: 60_000, probeTimeoutMs: 60_000, closeTimeoutMs: 30_000 }
 

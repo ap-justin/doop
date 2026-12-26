@@ -8,6 +8,8 @@ import { store } from './store.ts'
 import { stampRender } from './frameCompose.ts'
 import { renderStamp, stampCurrent, type RenderStamp } from './styleVersion.ts'
 import { rateLimiter } from './rateLimit.ts'
+import { reportError } from './errorReports.ts'
+import { LayerNotFoundError } from './layerExport.ts'
 import { RendererBusyError } from './renderBrowser.ts'
 
 /**
@@ -161,7 +163,14 @@ export async function getImage(frame: Frame, req: ImageRequest): Promise<ImageRe
 export function inTime<T>(image: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const tooLate = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new RendererBusyError('the image is not ready yet')), IMAGE_WAIT_MS)
+    timer = setTimeout(() => {
+      /* this caller already has its answer, so a failure from here on is reported here */
+      image.catch((error: unknown) => {
+        if (!(error instanceof RendererBusyError || error instanceof LayerNotFoundError))
+          reportError(error, { where: 'render.late' })
+      })
+      reject(new RendererBusyError('the image is not ready yet'))
+    }, IMAGE_WAIT_MS)
   })
   return Promise.race([image, tooLate]).finally(() => clearTimeout(timer))
 }

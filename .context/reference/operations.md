@@ -22,9 +22,9 @@ page: [INDEX.md](INDEX.md).
   pool holds (browsers x pages each). Remote launches are paced at 3 per 1.25s (Cloudflare starts
   3 browsers a second for an account); a later one waits its turn.
   Every safeguard is per browser, and killing one leaves the others serving: a browser that
-  cannot open a page within 15s (60s for a local one) is killed with its process group and the open
-  retried once on another browser; a render that fails like a browser failure runs a health probe outside the gate
-  and is retried once if the probe kills the browser; a browser is recycled after 500 pages or an
+  cannot open a page within 15s (60s for a local one, or puppeteer's own 30s wait for the new page's
+  target) is killed with its process group and the open retried once on another browser; a render that
+  fails like a browser failure runs a health probe outside the gate and is retried once if the probe kills the browser; a browser is recycled after 500 pages or an
   hour (it drains its open pages first and no longer counts toward the pool), and a local one is
   closed after `RENDER_IDLE_CLOSE_MS` (2 min) with no page open, freeing its memory (0 keeps it;
   the next render launches it again). DevTools commands time out at 60s, not 180s.

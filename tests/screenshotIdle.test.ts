@@ -413,16 +413,21 @@ describe('failures and concurrency', () => {
 describe('a machine short of CPU', () => {
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-  it('waits for a browser that is only slow to open and close a page, and launches no other', async () => {
+  it('waits for a browser that is only slow to launch and to open and close a page, and launches no other', async () => {
     const slow = fakeBrowser()
     slow.createBrowserContext.mockImplementation(async () => {
       await wait(40_000)
       return { close: () => wait(20_000), newPage: async () => slow.page }
     })
-    puppeteerMocks.launch.mockResolvedValueOnce(slow)
+    /* like puppeteer, gives up at the `timeout` it is handed, 30 s without one */
+    puppeteerMocks.launch.mockImplementationOnce(async ({ timeout = 30_000 }: { timeout?: number }) => {
+      await wait(Math.min(40_000, timeout))
+      if (timeout < 40_000) throw new Error('launch timed out')
+      return slow
+    })
 
     const opening = screenshot.openIsolatedPage()
-    await vi.advanceTimersByTimeAsync(40_000)
+    await vi.advanceTimersByTimeAsync(80_000)
     const isolated = await opening
     expect(isolated.page).toBe(slow.page)
 
@@ -447,9 +452,10 @@ describe('a machine short of CPU', () => {
     puppeteerMocks.launch.mockResolvedValueOnce(slow)
 
     const rendering = screenshot.warmUpRenderer()
-    /* 40 s to open, the render's own 45 s, 40 s for the probe */
-    await vi.advanceTimersByTimeAsync(125_000)
+    /* 40 s to open, the render's own 45 s, 40 s for the probe, and some to spare */
+    await vi.advanceTimersByTimeAsync(180_000)
     await rendering
+    expect(slow.createBrowserContext).toHaveBeenCalledTimes(2)
 
     expect(slow.close).not.toHaveBeenCalled()
     expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
@@ -475,7 +481,7 @@ describe('a machine short of CPU', () => {
     puppeteerMocks.launch.mockResolvedValueOnce(wedged)
 
     const opening = screenshot.openIsolatedPage()
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(120_000)
     const isolated = await opening
 
     expect(isolated.page).toBe(browsers[0]?.page)

@@ -185,7 +185,10 @@ const card = (over: Partial<Parameters<typeof getImage>[1]> = {}) =>
   req({ ext: 'jpg', scale: 1, quality: 90, reuseStored: false, card: true, ...over })
 
 describe('frameScreenshot', () => {
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 
   it('renders a JPEG once and answers an unchanged frame from the cache', async () => {
     const f = frame({ html: '<p>one</p>' })
@@ -222,6 +225,8 @@ describe('frameScreenshot', () => {
     const ask = () => [
       frameScreenshot(f, 1),
       frameScreenshot(f, 1, { finishAnimations: false }),
+      frameScreenshot(f, 1, { delayMs: 500 }),
+      frameScreenshot(f, 1, { delayMs: 1000 }),
       getImage(f, picture).then(bytes),
     ]
 
@@ -231,9 +236,27 @@ describe('frameScreenshot', () => {
 
     const again = Promise.all(ask())
     finish(Buffer.from('slow'))
-    expect((await again).map(String)).toEqual(['slow', 'slow', 'slow'])
+    expect((await again).map(String)).toEqual(Array(5).fill('slow'))
     /* one for each kind of image; asking again began none */
-    expect(mocks.renderFrame).toHaveBeenCalledTimes(3)
+    expect(mocks.renderFrame).toHaveBeenCalledTimes(5)
+  })
+
+  it('reports a render that fails after its caller was told to try again', async () => {
+    vi.useFakeTimers()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail: (error: Error) => void = () => {}
+    mocks.renderFrame.mockReturnValue(new Promise<Buffer>((_, reject) => (fail = reject)))
+
+    const refused = expect(frameScreenshot(frame(), 1)).rejects.toThrow(/busy/)
+    await vi.advanceTimersByTimeAsync(29_999)
+    await refused
+    expect(logged).not.toHaveBeenCalled()
+
+    const failure = new Error('too heavy to render')
+    await vi.waitFor(() => expect(mocks.renderFrame).toHaveBeenCalled())
+    fail(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('render.late'), failure)
   })
 
   it('keeps a late natural capture for the next call, but not past a style change', async () => {

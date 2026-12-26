@@ -101,6 +101,18 @@ it('marks a batch busy and retries only a rate-limited file before moving to the
   expect(isFrameExporting('other')).toBe(false)
 })
 
+it('asks again for a batch file the renderer is still busy with', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ error: 'busy' }, { status: 503, headers: { 'Retry-After': '0' } }))
+    .mockResolvedValueOnce(new Response('one'))
+    .mockResolvedValueOnce(new Response('two'))
+  vi.stubGlobal('fetch', request)
+  await downloadFrameExports([frame, { ...frame, id: 'other' }], 'jpg')
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(clicked).toHaveLength(2)
+})
+
 it('moves past a file after two failed retries and reports how many downloads succeeded', async () => {
   const request = vi.fn(async (url: string) =>
     url.startsWith('/i/other.')
