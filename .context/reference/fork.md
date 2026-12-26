@@ -269,7 +269,7 @@ Where an entry here and another page disagree, this page is right.
 - A local Chromium shares the machine's CPU, so on a throttled machine it is slow, not stuck, and replacing it costs
   more CPU than the render that was waiting. `LOCAL_PATIENCE` in `server/screenshot.ts` gives it 60 s for each step of
   opening a page (15 s for a remote browser; puppeteer itself gives up on a new page's target after 30 s), 60 s for the
-  health probe and 30 s to close a page before it is killed; a launch gets 90 s. A caller waiting for a frame image gets
+  health probe and 10 s to close a page before it is killed; a launch gets 90 s. A caller waiting for a frame image gets
   `RendererBusyError` after 25 s (`IMAGE_WAIT_MS` in `server/previews.ts`) while a render that has its page goes on into
   the image cache, so asking again joins it or finds it done; the web app's image exports and copies and `doop export`
   ask up to three times (`shared/fetchImage.ts`). A capture with `delay_ms` or `finish_animations: false` is

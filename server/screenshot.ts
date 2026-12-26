@@ -119,9 +119,10 @@ const PROTOCOL_TIMEOUT_MS = 60_000
    into half a minute. Killing the browser then only adds to the load: a launch takes more CPU
    than a render. So a local browser is given up as wedged only past these limits, or puppeteer's
    own 30 s wait for a new page's target; previews.ts answers whoever waits for a frame image before
-   any of them. */
+   any of them but the close limit. A finished render waits for its page to close, so that one stays
+   short: closing took up to 4 s at 4% of a core. */
 const LOCAL_LAUNCH_TIMEOUT_MS = 90_000
-const LOCAL_PATIENCE = { openTimeoutMs: 60_000, probeTimeoutMs: 60_000, closeTimeoutMs: 30_000 }
+const LOCAL_PATIENCE = { openTimeoutMs: 60_000, probeTimeoutMs: 60_000, closeTimeoutMs: 10_000 }
 
 /** One render attempt, page open to encoded bytes. */
 const RENDER_TIMEOUT_MS = 45_000

@@ -417,7 +417,7 @@ describe('a machine short of CPU', () => {
     const slow = fakeBrowser()
     slow.createBrowserContext.mockImplementation(async () => {
       await wait(40_000)
-      return { close: () => wait(20_000), newPage: async () => slow.page }
+      return { close: () => wait(8_000), newPage: async () => slow.page }
     })
     /* like puppeteer, gives up at the `timeout` it is handed, 30 s without one */
     puppeteerMocks.launch.mockImplementationOnce(async ({ timeout = 30_000 }: { timeout?: number }) => {
@@ -432,10 +432,20 @@ describe('a machine short of CPU', () => {
     expect(isolated.page).toBe(slow.page)
 
     const closing = isolated.close()
-    await vi.advanceTimersByTimeAsync(20_000)
+    await vi.advanceTimersByTimeAsync(8_000)
     await closing
     expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
     expect(slow.close).not.toHaveBeenCalled()
+  })
+
+  it('holds a finished caller for 10 s at most when its page never closes', async () => {
+    const isolated = await screenshot.openIsolatedPage()
+    browsers[0]!.contexts[0]!.close.mockReturnValueOnce(new Promise(() => {}))
+    const closed = vi.fn()
+
+    void isolated.close().then(closed)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(closed).toHaveBeenCalledOnce()
   })
 
   it('keeps a browser whose render timed out when its health probe is only slow', async () => {
