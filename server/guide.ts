@@ -487,9 +487,9 @@ humans watching lose work they may have been reacting to.
 ## Hand over the link
 
 When the design is finished, give the person or agent who asked for it its link: they open
-it and judge it there. /c/<canvas_id>?frame=<frame_id> opens one frame, /c/<canvas_id> the
-canvas, both on the host of a frame's image_url. Send a screenshot or an export only when
-they ask for one.
+it and judge it there. /c/<canvas_id>?frame=<frame_id> opens one frame,
+/c/<canvas_id>?page=<page_id> one page, both on the host of a frame's image_url. Send a
+screenshot or an export only when they ask for one.
 
 ## Design brief — before your first frame
 
@@ -548,11 +548,11 @@ ${FRAME_STYLES}
   check the weight and style it reports and pass weight/style when a file's own are wrong.
 - Pictures on the canvas: a frame listed with \`images\` references raster images people
   uploaded or pasted, each with a \`description\` of what it shows, written by a vision model
-  (null when there is none). Read them before designing; call get_frame_screenshot on a frame
-  only when its description is null or leaves out something you need. A frame that is nothing
-  but one image (its description is the whole frame) is a reference someone pasted for you:
-  leave it unchanged and deliver in a separate frame. A design that happens to use images is an
-  ordinary frame — edit it when asked.
+  (null when there is none). Read them before designing; call get_frame_screenshot on a
+  relevant one only when its description is null or leaves out something you need. A frame
+  that is nothing but one image (its description is the whole frame) is a reference someone
+  pasted for you: leave it unchanged and deliver in a separate frame. A design that happens to
+  use images is an ordinary frame — edit it when asked.
 - Always reset: * { margin: 0; box-sizing: border-box; } and design to the exact frame size.
 - Size frames to their content: mobile screen 390×844, desktop page 1280×800, card or
   component 480×360, square social post 640×640. Set width/height on create_frame, or
@@ -867,8 +867,8 @@ When a request redesigns an existing page or site, do not restyle from vibes —
 commit to directions, then deliver a choice:
 
 - Audit the source: import_webpage for a live page so its editable HTML snapshot lands
-  on the canvas, or a bounded get_frame read (the <style> head, then the sections) for a
-  frame already on the canvas. Use view_website only for read-only inspection
+  on the canvas, or get_frame (read its <style> head, then the sections) for a frame
+  already on the canvas. Use view_website only for read-only inspection
   when the page should not be added to the canvas.
 - Persist the audit with set_guidelines as a doc named "redesign-<source>"
   (e.g. "redesign-pipefile-com"): a "Source baseline" recording the old system

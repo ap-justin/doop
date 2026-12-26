@@ -86,17 +86,21 @@ export async function push(context: Context): Promise<Outcome> {
   const all = !context.args.length
   const components = await pushComponents(context, project, all ? changedComponents(project) : named.components)
   const frames = await pushFrames(context, project, all ? changedFrames(project) : files)
-  const landed = (frames.results as { outcome: string; id: string }[]).filter(
+  const landed = (frames.results as { outcome: string; id: string; pageId?: string }[]).filter(
     (entry) => entry.outcome === 'pushed' || entry.outcome === 'created',
   )
   /* not `context.connection`: a push with nothing to send needs no key */
-  const canvas = `${resolveServer(context.env, context.flags, project)}/c/${context.canvasId()}`
+  const link = new URL(`/c/${context.canvasId()}`, resolveServer(context.env, context.flags, project))
+  /* a link naming no page opens the one the person last viewed */
+  const [page, ...others] = new Set(landed.map((entry) => entry.pageId))
+  if (landed.length === 1) link.searchParams.set('frame', landed[0]!.id)
+  else if (page && !others.length) link.searchParams.set('page', page)
   return outcome(
     [components, frames],
-    'nothing to push: no tracked file has changed',
+    'nothing to push: no tracked file has changed (push a new file by its path)',
     (file) =>
       `conflict: the canvas changed since the last pull. \`doop pull ${file} --force\` takes the canvas, ` +
       `\`doop push ${file} --force\` takes the file.`,
-    landed.length === 1 ? `${canvas}?frame=${encodeURIComponent(landed[0]!.id)}` : canvas,
+    link.href,
   )
 }

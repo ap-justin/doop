@@ -52,7 +52,7 @@ type CanvasOverview =
 
 /** When each surface looks at the pixels of a frame that carries images. */
 const SEE_IMAGES: Record<Surface, string> = {
-  mcp: 'before designing, and call get_frame_screenshot on one only when its description is null or leaves out something you need',
+  mcp: 'before designing, and call get_frame_screenshot on a relevant one only when its description is null or leaves out something you need',
   resident: 'and call screenshot_frame on the relevant ones before designing',
 }
 

@@ -21,8 +21,9 @@ your own tools, and images land on disk instead of in your context.
 ## Rules
 
 - When the design is finished, give whoever asked for it the link \`doop push\` prints: they open it
-  and judge it there. After one frame it opens on that frame: for a design of several, cut
-  \`?frame=…\` off so it opens the whole canvas. \`doop screenshot <file>\` (an image) and
+  and judge it there. After one frame it opens on that frame. For a design of several, end the
+  link in \`?page=<pageId>\` instead (\`doop frames --json\` has each frame's pageId): a link
+  without it opens the page they last viewed. \`doop screenshot <file>\` (an image) and
   \`doop inspect <file>\` (overflow, clipped text and overlaps, as data) render on the server: use
   one for a specific doubt the HTML cannot settle, never as a routine step after a push.
 - A new design is a new file: write designs/pricing.html, then
