@@ -232,6 +232,17 @@ Where an entry here and another page disagree, this page is right.
   an edit that removes the only true boolean from an instance root reads as markup written before
   booleans were marked, so it records no false override. Tests: `booleanPropAttr.test.ts`, `booleanPropConsistency.test.ts`.
 
+## Agent guidance
+
+- Design base (`DESIGN_BASE`, `DESIGN_BASE_BRIEF` in `server/guide.ts`): a style guide named `design-base` sets its
+  canvas's look and replaces the agent guide's mood, exemplar and typeface advice there. The name is the whole mark, so
+  `set_guidelines` or the Memory panel sets it, and a duplicated canvas keeps it. `get_guide` takes no canvas id and
+  serves every canvas the same text, so the note goes out where the canvas is known: the `get_canvas` notes (full
+  view, unless a Doop Agent reads the canvas as a reference), a second text block after the style guide in MCP's
+  `get_guidelines`, the `set_guidelines` result that saves the base, and a Doop Agent run's kickoff, after the redesign
+  strategy. A canvas without a design base gets none of them. Tests: `sharedToolHandlers.test.ts`,
+  `residentChecks.test.ts`.
+
 ## Comments and typing
 
 - The Comment tool a canvas opens on: canvases open in Comment mode, Escape keeps it (`toolAfterEscape`), and hidden pins

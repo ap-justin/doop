@@ -23,6 +23,7 @@ import type { Actor, AgentTask } from '../shared/types.ts'
 import { executeGuardedBatch } from './guardedBatch.ts'
 import { runRepoCards } from './githubRecon.ts'
 import { retryModelTurn } from './modelTurnRetry.ts'
+import { DESIGN_BASE, DESIGN_BASE_BRIEF } from './guide.ts'
 import { ToolFailures, signalsEnabled, userReaction } from './glassray.ts'
 import { getConnection as getPostHogConnection } from './posthog/connection.ts'
 import { crashReason, failureDetail } from './runFailure.ts'
@@ -391,6 +392,7 @@ async function runAgent(canvasId: string, agentName: string, stalled: Set<string
         ? '\n\nThis canvas has design guidelines. Use list_guidelines and read each relevant guide with get_guidelines before editing. Follow its rules.'
         : '') +
       (unscopedRedesign ? '\n\n' + REDESIGN_STRATEGY : '') +
+      (store.getGuidelines(canvasId).some((doc) => doc.name === DESIGN_BASE) ? '\n\n' + DESIGN_BASE_BRIEF : '') +
       (urls.length > 0
         ? `\n\nThe request references ${urls.join(', ')} — if each page is source material for a separate design, call import_webpage with as_reference=true BEFORE designing so an editable HTML snapshot lands on the canvas for everyone to compare against. Then call screenshot_frame on each imported source, leave those source frames unchanged, and build from their real content and structure. If the imported snapshot itself is the requested deliverable, call it with as_reference=false instead. view_website is read-only and does not add anything to the canvas.`
         : '') +

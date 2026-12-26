@@ -32,6 +32,7 @@ const { buildMcpServer } = await import('../server/mcp.ts')
 const { agentTouch, agentsInRoom, startPresenceExpiry } = await import('../server/realtime/presence.ts')
 const { execTool, newRunState } = await import('../server/resident.ts')
 const { canvasPages } = await import('../shared/pages.ts')
+const { DESIGN_BASE_BRIEF } = await import('../server/guide.ts')
 const { DEFAULT_ROLE_ID, roleName } = await import('../shared/agents.ts')
 
 const OWNER = 'test-owner-id'
@@ -276,6 +277,32 @@ describe('an MCP agent and the Doop Agent get the same answer from a shared tool
     expect(deleted).toEqual({ error: false, body: { ok: true, deleted: true } })
     expect(await inRun('set_guidelines', { name: 'tone', markdown: '' })).toEqual(deleted)
     expect(store.getGuidelines(canvasId)).toEqual([])
+  })
+
+  it('replaces the mood, exemplar and typeface advice only on a canvas with a design base', async () => {
+    const notes = async () => {
+      const { mcp, run } = await both('get_canvas', {})
+      return [mcp, run].map((answer) => (answer.body as { note: string }).note)
+    }
+    const read = async (name: string) => {
+      const { content } = await client.callTool({ name: 'get_guidelines', arguments: { canvas_id: canvasId, name } })
+      return (content as { text: string }[]).map((block) => block.text)
+    }
+
+    for (const seen of await notes()) expect(seen).not.toContain(DESIGN_BASE_BRIEF)
+    const brand = await both('set_guidelines', { name: 'brand', markdown: '# Brand' })
+    for (const { body } of [brand.mcp, brand.run]) expect(body).not.toHaveProperty('note')
+    for (const seen of await notes()) expect(seen).not.toContain(DESIGN_BASE_BRIEF)
+    expect(await read('brand')).toEqual(['# Brand'])
+
+    const base = await both('set_guidelines', { name: 'design-base', markdown: '# Base' })
+    for (const { body } of [base.mcp, base.run]) expect(body).toMatchObject({ note: DESIGN_BASE_BRIEF })
+    for (const seen of await notes()) expect(seen).toContain(DESIGN_BASE_BRIEF)
+    expect(await read('Design-Base')).toEqual(['# Base', DESIGN_BASE_BRIEF])
+    expect(await read('brand')).toEqual(['# Brand'])
+
+    await overMcp('set_guidelines', { name: 'design-base', markdown: '' })
+    for (const seen of await notes()) expect(seen).not.toContain(DESIGN_BASE_BRIEF)
   })
 
   it('paginates token dependencies without treating one page as complete coverage', async () => {

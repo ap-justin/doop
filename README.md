@@ -1036,7 +1036,7 @@ read-only / destructive / idempotent annotations; the server registers no MCP pr
 | **Design memory**        |                                                                                                                     |
 | `list_guidelines`        | List a canvas's style guides (brand rules, style recipes) with one-line summaries                                   |
 | `get_guidelines`         | Read one style guide in full — the rules every frame on the canvas must follow                                      |
-| `set_guidelines`         | Write or revise a style guide (versioned, with history)                                                             |
+| `set_guidelines`         | Write or revise a style guide (versioned, with history); one named `design-base` sets the canvas's whole look       |
 | `save_decision`          | Record a design decision so later agents don't re-litigate it; feeds the distiller                                  |
 | **Assets & inspiration** |                                                                                                                     |
 | `search_images`          | Stock photo search (Pexels) — returns thumbnails the agent picks from                                               |

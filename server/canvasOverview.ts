@@ -9,6 +9,7 @@ import { env } from './env.ts'
 import { existingStyle, existingStyleBrief } from './existingStyle.ts'
 import { frameLength } from './storedText.ts'
 import { fontsForCanvas } from './fonts.ts'
+import { DESIGN_BASE, DESIGN_BASE_BRIEF } from './guide.ts'
 import { describeSyncFlow, getSyncFlow } from './ingest.ts'
 import { store } from './store.ts'
 import { activeComponents } from '../shared/components.ts'
@@ -186,6 +187,7 @@ export async function canvasOverview(
               'This canvas has style guides. Call get_guidelines for each relevant one BEFORE designing — every frame must follow them.',
             ]
           : []),
+        ...(docs.some((d) => d.name === DESIGN_BASE) ? [DESIGN_BASE_BRIEF] : []),
         ...(library.length ? [libraryBrief(library)] : []),
         webFontsBrief(),
         ...(tokens.length ? [tokensBrief(tokens, tokenThemes)] : established ? [] : [NO_TOKENS_BRIEF]),
