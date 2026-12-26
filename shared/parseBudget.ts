@@ -87,7 +87,13 @@ export interface ParseBudget {
   spent(): number
 }
 
-export function parseBudget(defaults: ParseLimits = PARSE_LIMITS): ParseBudget {
+/** `clock` is what the time limit is counted on, in milliseconds. The server's frame worker passes its
+ *  thread's CPU time, so a parse kept waiting for a CPU is not charged for the wait; a canvas actor and
+ *  the browser's worker count elapsed time. */
+export function parseBudget(
+  defaults: ParseLimits = PARSE_LIMITS,
+  clock: () => number = () => performance.now(),
+): ParseBudget {
   let limits = defaults
   let running = false
   let chars = 0
@@ -106,12 +112,12 @@ export function parseBudget(defaults: ParseLimits = PARSE_LIMITS): ParseBudget {
     if (!running) begin(defaults)
     chars += length
     check()
-    const started = performance.now()
+    const started = clock()
     let result: T
     try {
       result = parse()
     } finally {
-      elapsed += performance.now() - started
+      elapsed += clock() - started
     }
     check()
     return result

@@ -275,8 +275,9 @@ The engine is synchronous, and what it costs is parsing. Every engine parse goes
 `AsyncLocalStorage` context opened per HTTP request (middleware in `server/index.ts`), per MCP tool call
 (`withArgsCanvases`), per resident tool call (`execTool`), per frame of the propagation queue and for an
 idle stream's settling pass. An operation may hand the parser `DOOP_WORK_BUDGET_PARSE_MB` (96) of HTML and
-spend `DOOP_WORK_BUDGET_MS` (2000) inside it; the time is parser time, not wall time, so a tool call that
-awaits a render is not charged for the wait. Past either limit the parse throws `WorkBudgetError`, which
+spend `DOOP_WORK_BUDGET_MS` (2000) inside it; the time is the thread's CPU time in the parser, not wall time, so
+neither a tool call that awaits a render nor a parse kept waiting for a CPU is charged for the wait (a canvas
+actor, handed the same limits, counts elapsed time). Past either limit the parse throws `WorkBudgetError`, which
 names the operation and the canvas: REST answers 422 `work_budget_exceeded`, MCP and the resident agent
 return it as the tool's error, and the queue skips that frame and leaves it in memory as it was (its row,
 which holds references, reads back current). A page read gives each frame an operation of its own, so

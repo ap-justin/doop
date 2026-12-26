@@ -579,6 +579,7 @@ describe('isBrowserFailure', () => {
     expect(isBrowserFailure(timeout)).toBe(true)
     expect(isBrowserFailure(protocol)).toBe(true)
     expect(isBrowserFailure(new RenderTimeoutError('rendering', 1))).toBe(true)
+    expect(isBrowserFailure(new Error("Attempted to use detached Frame '0A1B'."))).toBe(true)
     expect(isBrowserFailure(new Error('Unable to capture screenshot'))).toBe(false)
     expect(isBrowserFailure(new RendererBusyError('full'))).toBe(false)
   })

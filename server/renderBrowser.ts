@@ -27,9 +27,9 @@ import type { Browser, BrowserContext, Page } from 'puppeteer-core'
  *  - a gate bounds concurrent pages (background thumbnails get a smaller
  *    share, interactive callers are served first) and queues the rest for a
  *    bounded time, then refuses with `RendererBusyError` instead of piling up;
- *  - opening a page has a short deadline; a browser that cannot open one is
- *    killed (its whole process group) and the open retried once on another
- *    browser, so a wedge costs one slow render, not an outage;
+ *  - opening a page has a deadline (`openTimeoutMs`); a browser that cannot
+ *    open one is killed (its whole process group) and the open retried once
+ *    on another browser, so a wedge ends at that deadline;
  *  - a render that fails like a browser failure (a timeout, a closed target,
  *    a broken session) triggers a health probe outside the gate, and a
  *    browser that fails the probe is killed the same way;
@@ -62,7 +62,8 @@ export interface RendererTuning {
   maxQueued: number
   /** how long a caller waits for a slot before it is refused */
   queueTimeoutMs: number
-  /** creating a context and a page on a healthy browser takes milliseconds */
+  /** for the context, and again for the page: milliseconds each on a healthy browser, far more on a
+   *  machine short of CPU */
   openTimeoutMs: number
   /** the longest any caller may hold a page */
   leaseMs: number
@@ -102,7 +103,8 @@ export class RenderTimeoutError extends Error {
   }
 }
 
-/** The gate is full: the caller should retry shortly (HTTP 503). */
+/** The gate is full, a remote browser refuses sessions, or an image is not ready in time: the caller
+ *  should retry shortly (HTTP 503). */
 export class RendererBusyError extends Error {
   constructor(reason: string) {
     super(`The renderer is busy (${reason}); try again in a few seconds`)
@@ -125,12 +127,12 @@ export function remoteConnectFailure(error: unknown): Error {
 }
 
 /** Did the failure come from the browser rather than the frame? A stall, a
- *  closed target or a broken DevTools session all point at the browser. */
+ *  closed target, a detached frame or a broken DevTools session all point at the browser. */
 export function isBrowserFailure(error: unknown): boolean {
   if (error instanceof RenderTimeoutError) return true
   if (!(error instanceof Error)) return false
   if (['TimeoutError', 'TargetCloseError', 'ProtocolError'].includes(error.name)) return true
-  return /Target closed|Session closed|Protocol error|Connection closed|waiting for target|Timed out after waiting|protocolTimeout|Browser was disconnected|Navigating frame was detached/i.test(
+  return /Target closed|Session closed|Protocol error|Connection closed|waiting for target|Timed out after waiting|protocolTimeout|Browser was disconnected|Navigating frame was detached|detached Frame/i.test(
     error.message,
   )
 }
@@ -564,8 +566,8 @@ export function createRenderer(deps: RendererDeps): Renderer {
     } catch (error) {
       failedOpensInARow++
       releasePage(generation)
-      /* a healthy browser opens a page in milliseconds, and the gate keeps it
-         from being swamped: failing to open one is the wedge itself */
+      /* taken as the wedge itself: the deadline leaves a healthy browser time to open a page on a
+         machine short of CPU too, though puppeteer gives up on a new page after 30 s */
       if (isBrowserFailure(error)) kill(generation, `could not open a page: ${describe(error)}`)
       throw error
     }

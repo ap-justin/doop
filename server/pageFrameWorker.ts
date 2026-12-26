@@ -6,10 +6,11 @@ import { readStored, type WakeNotice, type WakeTrace } from '../shared/frameWake
 import { parseBudget, type ParseLimits } from '../shared/parseBudget.ts'
 import { verifyCompactRead } from './compactResident.ts'
 import { WORKER_THRESHOLD } from './frameThread.ts'
+import { threadCpuMs } from './threadCpu.ts'
 import { viewDigest } from './viewDigest.ts'
 
 type Input = { canvasId: string; id: string; stored: string; defs: readonly ComponentDef[]; limits: ParseLimits }
-const budget = parseBudget()
+const budget = parseBudget(undefined, threadCpuMs)
 setEngineParsers(budget.parsers)
 
 // Bound both the reply and the work to validate it after a concurrent edit.

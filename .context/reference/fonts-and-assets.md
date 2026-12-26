@@ -109,10 +109,10 @@ page: [INDEX.md](INDEX.md).
   while the frame, the tokens it names and the components it uses are as they were, one render for a burst,
   and never taken off the per-IP render budget. The preview card's `image_url` (`previewOf`,
   `server/chatgptApp.ts`) uses that URL. The card shares the finished screenshot, separately from
-  downloads. Both tools accept `finish_animations: false` for a fresh capture that leaves animations
-  running and neither reads nor fills the cache. For that capture the card links to the frame
-  without requesting a second image. An explicit `delay_ms` (CLI `--delay-ms`, 0–10000) replaces
-  the 120 ms wait after fonts settle and takes a fresh screenshot with natural playback unless
+  downloads. Both tools accept `finish_animations: false` for a capture that leaves
+  animations running. Such a capture, like one with `delay_ms`, is cached under a key of its own, only until a caller has it. With `finish_animations: false` the card
+  links to the frame without requesting a second image. An explicit `delay_ms` (CLI `--delay-ms`, 0–10000) replaces
+  the 120 ms wait after fonts settle and captures with natural playback unless
   `finish_animations: true` is explicit. A timed chat card loads the same JPEG by its own
   `?capture=` key. Stale or missing captures return 404 and never start a render.
   The Doop Agent's picture is cut to the top 4000px of a taller frame, an image of its own in the cache. Tests:

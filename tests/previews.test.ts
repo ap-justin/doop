@@ -185,6 +185,11 @@ const card = (over: Partial<Parameters<typeof getImage>[1]> = {}) =>
   req({ ext: 'jpg', scale: 1, quality: 90, reuseStored: false, card: true, ...over })
 
 describe('frameScreenshot', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
   it('renders a JPEG once and answers an unchanged frame from the cache', async () => {
     const f = frame({ html: '<p>one</p>' })
     expect((await frameScreenshot(f, 1)).toString()).toBe('rendered')
@@ -209,6 +214,66 @@ describe('frameScreenshot', () => {
     expect(mocks.renderFrame).toHaveBeenCalledTimes(3)
     await frameScreenshot({ ...f, updatedAt: 2 }, 2)
     expect(mocks.renderFrame).toHaveBeenCalledTimes(4)
+  })
+
+  it('answers busy when a render takes too long, and asking again gets that same render', async () => {
+    vi.useFakeTimers()
+    let finish: (image: Buffer) => void = () => {}
+    mocks.renderFrame.mockReturnValue(new Promise<Buffer>((resolve) => (finish = resolve)))
+    const f = frame()
+    const picture = req()
+    const ask = () => [
+      frameScreenshot(f, 1),
+      frameScreenshot(f, 1, { finishAnimations: false }),
+      frameScreenshot(f, 1, { delayMs: 500 }),
+      frameScreenshot(f, 1, { delayMs: 1000 }),
+      getImage(f, picture).then(bytes),
+    ]
+
+    const refused = ask().map((image) => expect(image).rejects.toThrow(/busy .* try again/))
+    await vi.advanceTimersByTimeAsync(29_999)
+    await Promise.all(refused)
+
+    const again = Promise.all(ask())
+    finish(Buffer.from('slow'))
+    expect((await again).map(String)).toEqual(Array(5).fill('slow'))
+    /* one for each kind of image; asking again began none */
+    expect(mocks.renderFrame).toHaveBeenCalledTimes(5)
+  })
+
+  it('reports a render that fails after its caller was told to try again', async () => {
+    vi.useFakeTimers()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail: (error: Error) => void = () => {}
+    mocks.renderFrame.mockReturnValue(new Promise<Buffer>((_, reject) => (fail = reject)))
+
+    const refused = expect(frameScreenshot(frame({ canvasId: 'heavy' }), 1)).rejects.toThrow(/busy/)
+    await vi.advanceTimersByTimeAsync(29_999)
+    await refused
+    expect(logged).not.toHaveBeenCalled()
+
+    const failure = new Error('too heavy to render')
+    await vi.waitFor(() => expect(mocks.renderFrame).toHaveBeenCalled())
+    fail(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('render.late canvas=heavy'), failure)
+  })
+
+  it('keeps a natural capture for the next call when its first caller had stopped waiting', async () => {
+    vi.useFakeTimers()
+    const f = frame({ canvasId: 'late' })
+    const ask = () => frameScreenshot(f, 1, { delayMs: 500 }).then(String)
+    let finish: (image: Buffer) => void = () => {}
+    mocks.renderFrame.mockReturnValueOnce(new Promise<Buffer>((resolve) => (finish = resolve)))
+    const left = expect(ask()).rejects.toThrow(/busy/)
+    await vi.advanceTimersByTimeAsync(29_999)
+    await left
+
+    finish(Buffer.from('late'))
+    /* the render is over before anyone asks again */
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await ask()).toBe('late')
+    expect(mocks.renderFrame).toHaveBeenCalledTimes(1)
   })
 
   it('is one render for twenty calls at once', async () => {
