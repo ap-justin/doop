@@ -8,6 +8,9 @@ import { store } from './store.ts'
 import { stampRender } from './frameCompose.ts'
 import { renderStamp, stampCurrent, type RenderStamp } from './styleVersion.ts'
 import { rateLimiter } from './rateLimit.ts'
+import { reportError } from './errorReports.ts'
+import { LayerNotFoundError } from './layerExport.ts'
+import { RendererBusyError } from './renderBrowser.ts'
 
 /**
  * Everything behind GET /i/<frameId>.<ext> except HTTP: the in-process
@@ -40,6 +43,10 @@ const imgCache = new Map<string, { image: Promise<Rendered>; stamp: RenderStamp;
 
 /** A finished image: its bytes, or the storage key they rest under (`render/…`). */
 type Rendered = { buf: Buffer } | { stored: string }
+/* The longest a caller waits for an image. A render that has its page goes on without it and lands
+   in the cache, so asking again joins it or finds it done, except on
+   `/api/frames/:id/screenshot.png` (routes/exports.ts), where every request renders anew. */
+const IMAGE_WAIT_MS = 25_000
 const IMG_CACHE_MS = 5 * 60_000
 const IMG_CACHE_MAX = 200
 
@@ -71,7 +78,8 @@ export interface ImageRequest {
 
 export type ImageResult = ({ status: 'ok' } & Rendered) | { status: 'rate-limited' }
 
-/** May reject when the render itself fails — the caller owns the 500. */
+/** Rejects when the render fails, and with a RendererBusyError when the image is not ready in time:
+ *  the caller answers 500 or 503, or 404 for a layer that is not there. */
 export async function getImage(frame: Frame, req: ImageRequest): Promise<ImageResult> {
   const preview = req.preview && req.ext === 'jpg'
   /* Keep public files separate from downloads and agent checks, even in memory.
@@ -148,7 +156,23 @@ export async function getImage(frame: Frame, req: ImageRequest): Promise<ImageRe
     remember(key, pending, stamp)
   }
 
-  return { status: 'ok', ...(await pending) }
+  return { status: 'ok', ...(await inTime(frame, pending)) }
+}
+
+/** `image` of `frame`, or a RendererBusyError when it is not ready within IMAGE_WAIT_MS. */
+export function inTime<T>({ canvasId }: Pick<Frame, 'canvasId'>, image: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const tooLate = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      /* this caller already has its answer, so a failure from here on is reported here */
+      image.catch((error: unknown) => {
+        if (!(error instanceof RendererBusyError || error instanceof LayerNotFoundError))
+          reportError(error, { where: 'render.late', canvasId })
+      })
+      reject(new RendererBusyError('the image is not ready yet'))
+    }, IMAGE_WAIT_MS)
+  })
+  return Promise.race([image, tooLate]).finally(() => clearTimeout(timer))
 }
 
 /** Where a whole-frame render is kept: in the bucket when browsers are sent there for it, so
@@ -203,14 +227,16 @@ export async function frameScreenshot(
   }: { maxHeight?: number; finishAnimations?: boolean; delayMs?: number } = {},
 ): Promise<Buffer> {
   const crop = maxHeight !== undefined && maxHeight < frame.height ? maxHeight : ''
-  const key = imageKey(frame.id, 'jpg', scale, SCREENSHOT_QUALITY, 'card', '', crop)
+  /* A natural capture is a fresh moment, never the card's cached still: kept only until a caller has it. */
+  const natural = !finishAnimations || delayMs !== undefined
+  const key =
+    imageKey(frame.id, 'jpg', scale, SCREENSHOT_QUALITY, 'card', '', crop) +
+    (natural ? `:${finishAnimations}:${delayMs}` : '')
   /* the frame object itself, not a copy: what marks a whole document goes by identity (frameCompose.ts) */
   const render = () =>
     loadScreenshot().then(({ renderFrame }) =>
       renderFrame(frame, scale, { type: 'jpeg', quality: SCREENSHOT_QUALITY, maxHeight, finishAnimations, delayMs }),
     )
-  /* A natural capture is a fresh moment, never the card's cached still. */
-  if (!finishAnimations || delayMs !== undefined) return render()
   /* kept here, not in the bucket: the card that loads it is served from this origin, and most
      screenshots are never asked for again. Nothing is awaited between finding the cache without
      the image and this, so a burst of one image is one render, and the stamp is the frame as it
@@ -222,7 +248,8 @@ export async function frameScreenshot(
     return rendering
   }
   const pending = cachedImage(frame, key) ?? begin()
-  const image = await pending
+  const image = await inTime(frame, pending)
+  if (natural && imgCache.get(key)?.image === pending) imgCache.delete(key)
   if ('buf' in image) return image.buf
   /* a browser asked for this image first and it rests in the bucket */
   const stored = await storage.getObject(image.stored)
@@ -231,8 +258,8 @@ export async function frameScreenshot(
      for the calls that found it with this one, the next screenshot and the card, which would
      otherwise answer 500. The first call back from the bucket begins it; the rest find it */
   const current = cachedImage(frame, key)
-  const replacement = await (current && current !== pending ? current : begin())
-  return 'buf' in replacement ? replacement.buf : render()
+  const replacement = await inTime(frame, current && current !== pending ? current : begin())
+  return 'buf' in replacement ? replacement.buf : inTime(frame, render())
 }
 
 /** A timed capture belongs to one chat card. A public request can only

@@ -64,6 +64,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true })
 })
@@ -406,5 +407,95 @@ describe('failures and concurrency', () => {
     await isolated.close()
     await vi.advanceTimersByTimeAsync(IDLE_MS)
     expect(browsers[0]?.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a machine short of CPU', () => {
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+  it('waits for a browser that is only slow to launch and to open and close a page, and launches no other', async () => {
+    const slow = fakeBrowser()
+    slow.createBrowserContext.mockImplementation(async () => {
+      await wait(40_000)
+      return { close: () => wait(8_000), newPage: async () => slow.page }
+    })
+    /* like puppeteer, gives up at the `timeout` it is handed, 30 s without one */
+    puppeteerMocks.launch.mockImplementationOnce(async ({ timeout = 30_000 }: { timeout?: number }) => {
+      await wait(Math.min(40_000, timeout))
+      if (timeout < 40_000) throw new Error('launch timed out')
+      return slow
+    })
+
+    const opening = screenshot.openIsolatedPage()
+    await vi.advanceTimersByTimeAsync(80_000)
+    const isolated = await opening
+    expect(isolated.page).toBe(slow.page)
+
+    const closing = isolated.close()
+    await vi.advanceTimersByTimeAsync(8_000)
+    await closing
+    expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
+    expect(slow.close).not.toHaveBeenCalled()
+  })
+
+  it('holds a finished caller for 10 s at most when its page never closes', async () => {
+    const isolated = await screenshot.openIsolatedPage()
+    browsers[0]!.contexts[0]!.close.mockReturnValueOnce(new Promise(() => {}))
+    const closed = vi.fn()
+
+    void isolated.close().then(closed)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(closed).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a browser whose render timed out when its health probe is only slow', async () => {
+    vi.stubEnv('RENDER_IDLE_CLOSE_MS', '0')
+    vi.resetModules()
+    screenshot = await import('../server/screenshot.ts')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const slow = fakeBrowser()
+    slow.createBrowserContext.mockImplementation(async () => {
+      await wait(40_000)
+      const page = { setContent: () => new Promise(() => {}), evaluate: async () => 1 }
+      return { close: async () => {}, newPage: async () => page }
+    })
+    puppeteerMocks.launch.mockResolvedValueOnce(slow)
+
+    const rendering = screenshot.warmUpRenderer()
+    /* 40 s to open, the render's own 45 s, 40 s for the probe, and some to spare */
+    await vi.advanceTimersByTimeAsync(180_000)
+    await rendering
+    expect(slow.createBrowserContext).toHaveBeenCalledTimes(2)
+
+    expect(slow.close).not.toHaveBeenCalled()
+    expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a slot for a waiting caller when only two pages render at once', async () => {
+    vi.stubEnv('RENDER_CONCURRENCY', '2')
+    vi.resetModules()
+    screenshot = await import('../server/screenshot.ts')
+
+    const thumbnail = await screenshot.openIsolatedPage({ priority: 'background' })
+    const nextThumbnail = screenshot.openIsolatedPage({ priority: 'background' })
+    const asked = await screenshot.openIsolatedPage()
+    expect(screenshot.rendererStatus()).toMatchObject({ active: 2, queued: 1 })
+
+    await Promise.all([thumbnail.close(), asked.close()])
+    await (await nextThumbnail).close()
+  })
+
+  it('still replaces a browser that never opens a page', async () => {
+    const wedged = fakeBrowser()
+    wedged.createBrowserContext.mockImplementation(() => new Promise(() => {}))
+    puppeteerMocks.launch.mockResolvedValueOnce(wedged)
+
+    const opening = screenshot.openIsolatedPage()
+    await vi.advanceTimersByTimeAsync(120_000)
+    const isolated = await opening
+
+    expect(isolated.page).toBe(browsers[0]?.page)
+    expect(wedged.close).toHaveBeenCalled()
+    await isolated.close()
   })
 })

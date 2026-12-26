@@ -86,6 +86,19 @@ describe('the work budget', () => {
     expect(framed(frames[0]!.id)).toMatch(/btn__in-\w+ big/)
   })
 
+  it('takes a frame on a machine that keeps every parse waiting for a CPU', () => {
+    const { canvas } = setup()
+    let waited = 0
+    const real = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => real() + (waited += 5_000))
+
+    const made = runOperation('mcp create_frame', canvas.id, () =>
+      actions.createFrame(canvas.id, { name: 'Busy', html: doc('<doop-use component="Button"></doop-use>') }, actor),
+    )
+
+    expect(framed(made!.id)).toContain('<button')
+  })
+
   it('charges each operation on its own, and work outside one is never refused', () => {
     stubEnv('DOOP_WORK_BUDGET_PARSE_MB', '1')
     const big = doc(filler(700 * 1024))

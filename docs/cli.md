@@ -128,7 +128,7 @@ doop expand designs/hero.html       # the frame with components and tokens writt
 Frame screenshots use JPEG. By default, Doop waits 120 ms after the frame and fonts load and
 finishes one-shot animations before capture. To capture an animation in progress, set `--delay-ms`
 to a whole number from 0 to 10000. This replaces the default wait and lets animations play naturally.
-Each timed capture starts a fresh render, so the timing is approximate.
+The timing is approximate.
 
 Component previews use PNG and do not accept `--delay-ms`.
 

@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
+import { fetchImage } from '../../shared/fetchImage.ts'
 import { readFrameHtml } from './api.ts'
 import { callJson, callTool } from './client.ts'
 import { need, numberFlag, type Context, type FrameRef, type Outcome } from './context.ts'
@@ -154,7 +155,7 @@ interface ImageExport {
 const EXPORT_FORMATS = ['png', 'jpg', 'pdf']
 
 async function download(url: string): Promise<Buffer> {
-  const response = await fetch(url)
+  const response = await fetchImage(url)
   if (!response.ok) throw new CliError(`the export at ${url} answered ${response.status}`)
   return Buffer.from(await response.arrayBuffer())
 }

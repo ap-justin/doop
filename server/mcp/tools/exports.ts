@@ -224,7 +224,7 @@ export function registerExportTools(server: McpServer, ctx: ToolContext): void {
         scale: density,
         width: pixels.width,
         height: pixels.height,
-        note: 'Public URL, no auth needed. To publish: fetch the URL and upload the bytes to the target platform (e.g. WordPress POST /wp/v2/media), or hotlink it directly — it always shows the current design.',
+        note: 'Public URL, no auth needed. To publish: fetch the URL and upload the bytes to the target platform (e.g. WordPress POST /wp/v2/media), or hotlink it directly — it always shows the current design. A 503 means it is not ready yet: ask again after the seconds in Retry-After.',
       })
     },
   )

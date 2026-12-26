@@ -7,6 +7,7 @@ import {
   fullFrameRenderScale,
 } from '../../shared/exportScale'
 import { MAX_LAYER_SELECTOR_CHARS } from '../../shared/elementId'
+import { fetchImage } from '../../shared/fetchImage'
 import type { Frame } from '../../shared/types'
 import { isDesktopShell } from './shell'
 import { inspectElement } from './frameBridge'
@@ -297,7 +298,9 @@ async function fetchFile(
   timeoutMs = EXPORT_TIMEOUT_MS,
 ): Promise<Fetched> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+    const res = url.startsWith('/i/')
+      ? await fetchImage(url, timeoutMs)
+      : await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
     if (res.status === 429) {
       /* no header, or an unreadable one, means the server's default minute */
       const header = res.headers.get('Retry-After')
@@ -566,7 +569,7 @@ async function copyPng(frame: Frame, wanted: number, element?: ElementTarget): P
     if (local) return local
     try {
       const target = serverRasterTarget(frame, 'png', scale, clip, element)
-      const res = await fetch(target.url, { signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS) })
+      const res = await fetchImage(target.url, EXPORT_TIMEOUT_MS)
       if (res.ok) {
         const whole = await res.blob()
         return target.clip ? await cropRaster(whole, target.clip, { scale: target.scale, type: 'png' }) : whole

@@ -114,6 +114,16 @@ export function launchBrowser(
    so the renderer's health probe gets to judge the browser sooner */
 const PROTOCOL_TIMEOUT_MS = 60_000
 
+/* A local Chromium shares this machine's CPU, and a host that holds the machine back (a shared
+   CPU out of its burst, a container's quota) can stretch the milliseconds a page takes to open
+   into half a minute. Killing the browser then only adds to the load: a launch takes more CPU
+   than a render. So a local browser is given up as wedged only past these limits, or puppeteer's
+   own 30 s wait for a new page's target; previews.ts answers whoever waits for a frame image before
+   any of them but the close limit. A finished render waits for its page to close, so that one stays
+   short: closing took up to 4 s at 4% of a core. */
+const LOCAL_LAUNCH_TIMEOUT_MS = 90_000
+const LOCAL_PATIENCE = { openTimeoutMs: 60_000, probeTimeoutMs: 60_000, closeTimeoutMs: 10_000 }
+
 /** One render attempt, page open to encoded bytes. */
 const RENDER_TIMEOUT_MS = 45_000
 
@@ -202,9 +212,12 @@ const renderer = createRenderer({
   launch: () =>
     remoteBrowserUrl
       ? connectRemoteBrowser(remoteBrowserUrl, env.REMOTE_BROWSER_TOKEN)
-      : launchBrowser(undefined, PROTOCOL_TIMEOUT_MS, { handleSignals: puppeteerHandlesSignals }),
+      : launchBrowser(LOCAL_LAUNCH_TIMEOUT_MS, PROTOCOL_TIMEOUT_MS, { handleSignals: puppeteerHandlesSignals }),
   tuning: {
     maxConcurrent: renderConcurrency,
+    /* with two slots or more, thumbnails leave one for whoever is waiting for an image */
+    maxBackground: Math.max(1, Math.min(2, renderConcurrency - 1)),
+    ...(remoteBrowserUrl ? {} : LOCAL_PATIENCE),
     ...poolTuning(),
     ...idleTuning(),
   },
