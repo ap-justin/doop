@@ -218,7 +218,7 @@ export function registerCollaborationTools(server: McpServer, ctx: ToolContext):
     {
       title: 'Claim open human feedback',
       description:
-        'Fetch and claim any open human feedback requests on a canvas. Tools that change the canvas deliver feedback automatically and read-only tools announce waiting requests, so call this when a result says feedback is waiting, or when you are specifically checking for feedback, e.g. an agent whose job is to poll the canvas every few minutes and address whatever humans have requested. Claiming assigns the requests to you: address each one, then review with get_frame_screenshot.',
+        'Fetch and claim any open human feedback requests on a canvas. Tools that change the canvas deliver feedback automatically and read-only tools announce waiting requests, so call this when a result says feedback is waiting, or when you are specifically checking for feedback, e.g. an agent whose job is to poll the canvas every few minutes and address whatever humans have requested. Claiming assigns the requests to you: address each one.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       inputSchema: { canvas_id: z.string(), agent_name: agentName },
     },
@@ -229,7 +229,7 @@ export function registerCollaborationTools(server: McpServer, ctx: ToolContext):
       if (fbs.length === 0) return text({ feedback: [], note: 'No open feedback requests right now.' })
       return text({
         feedback: await describeFeedback(canvas_id, fbs, actor),
-        note: "These requests are now assigned to you. Address each one (a human request overrides the don't-touch-others'-frames etiquette), review with get_frame_screenshot, and update your set_status.",
+        note: "These requests are now assigned to you. Address each one (a human request overrides the don't-touch-others'-frames etiquette) and update your set_status.",
       })
     },
   )

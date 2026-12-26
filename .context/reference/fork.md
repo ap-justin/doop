@@ -242,6 +242,13 @@ Where an entry here and another page disagree, this page is right.
   `get_guidelines`, the `set_guidelines` result that saves the base, and a Doop Agent run's kickoff, after the redesign
   strategy. A canvas without a design base gets none of them. Tests: `sharedToolHandlers.test.ts`,
   `residentChecks.test.ts`.
+- Handing over a design: what the MCP server and the `doop` CLI tell an agent (the guide, the server instructions, tool
+  descriptions, `reviewNudge` in `server/mcp/responses.ts`, `cli/doop/primer.ts`) is to check its HTML against the
+  review checkpoints and give whoever asked for the design its link. Screenshots, `inspect_frame` and exports render on
+  the server, so a text here never makes one a routine step; upstream asks for a screenshot after every write, so a sync
+  can bring that back. The Doop Agent still looks at what it changed (`server/changeChecks.ts`): notes it shares with
+  MCP name no picture tool for that. Tests, for the links only: `lazyFrameHtml.server.test.ts`,
+  `sharedToolHandlers.test.ts`, `doopCli.server.test.ts`.
 
 ## Comments and typing
 

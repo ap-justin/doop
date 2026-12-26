@@ -83,8 +83,8 @@ user without a specific canvas; another canvas owner's eligible account may prec
 - Resident kickoff quotes the first 300 characters under each frame. Only a canvas-element
   body containing one image layer, no other content, and one referenced raster asset is marked
   `(pasted image)`. A detached card containing an image remains an editable design.
-- Agents are told to inspect relevant screenshots. The broadcast does not yet update an
-  already-running agent's context or show a description tooltip in the editor.
+- The Doop Agent is told to inspect relevant screenshots, an MCP agent only when a description is
+  null or leaves something out. The broadcast does not yet update an already-running agent's context or show a description tooltip in the editor.
 
 Descriptions never modify frame HTML, alt text, versions or activity. Historical backfilling,
 frame summaries, human-facing descriptions and re-describing crops/recolors are out of scope.

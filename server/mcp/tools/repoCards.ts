@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import * as actions from '../../actions.ts'
 import { deliverRepoCard, readRepoFilesFor, repoCardBrief, repoCardTask } from '../../githubRecon.ts'
-import { text, textWithNudge, REVIEW_NUDGE, err } from '../responses.ts'
+import { text, textWithNudge, reviewNudge, err } from '../responses.ts'
 import { agentName, type ToolContext } from '../context.ts'
 
 export function registerRepoCardTools(server: McpServer, ctx: ToolContext): void {
@@ -66,7 +66,7 @@ export function registerRepoCardTools(server: McpServer, ctx: ToolContext): void
       actions.narrateAgent(canvas_id, actor, `Importing ${briefs[0]?.repo ?? 'a repository'} from GitHub`)
       return text({
         cards: briefs,
-        note: 'These cards are yours now and show on the board under your name. For each: read_repo_files → design → finish_repo_card. After a screen lands, check it with get_frame_screenshot and fix it with set_frame_html or edit_frame_html (keep the doop-github-screen meta). If one cannot be done, finish_repo_card with failed_reason.',
+        note: "These cards are yours now and show on the board under your name. For each: read_repo_files → design → finish_repo_card. After a screen lands, check it against the guide's review checkpoints and fix it with set_frame_html or edit_frame_html (keep the doop-github-screen meta). If one cannot be done, finish_repo_card with failed_reason.",
       })
     },
   )
@@ -137,7 +137,7 @@ export function registerRepoCardTools(server: McpServer, ctx: ToolContext): void
         return await withFeedback(
           textWithNudge(
             { ok: true, card_id, frame_id: frame.id, width: frame.width, height: frame.height, left },
-            REVIEW_NUDGE,
+            reviewNudge(frame),
           ),
           canvas_id,
           actor,

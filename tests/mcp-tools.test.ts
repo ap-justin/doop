@@ -577,7 +577,7 @@ describe('MCP ChatGPT app contract', () => {
         expect(String(meta['openai/toolInvocation/invoking']).length, name).toBeLessThanOrEqual(64)
         expect(String(meta['openai/toolInvocation/invoked']).length, name).toBeLessThanOrEqual(64)
       }
-      /* streaming chunks must NOT each render a card — the review screenshot after the stream does */
+      /* streaming chunks must NOT each render a card */
       expect(byName.append_frame_html!._meta?.['openai/outputTemplate']).toBeUndefined()
       /* nor the (usually still empty) frame creation — a blank artboard card that never updates */
       expect(byName.create_frame!._meta?.['openai/outputTemplate']).toBeUndefined()

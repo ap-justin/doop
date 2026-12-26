@@ -131,8 +131,7 @@ const COMPONENT_REF = z.string().describe('Component name or id')
 const FRAME_ID = z.string().describe('Frame id from get_canvas')
 const LIBRARY_NOTE =
   'This canvas is a workspace library: other canvases keep the last published version until you publish_library here (when the human wants the change shared) and each pulls it with sync_component (or, when the human asks for it everywhere, update_library_everywhere here).'
-const IMPACT_NOTE =
-  'Check one affected frame with get_frame_screenshot. Approved frames keep their sign-off: following a component is not an edit of the frame.'
+const IMPACT_NOTE = 'Approved frames keep their sign-off: following a component is not an edit of the frame.'
 
 /** Whether the instances have the change yet: said, because the call returns before they do. */
 function propagationNote(result: { propagation?: { status: string; frames: number } }): string[] {
@@ -311,7 +310,7 @@ export const COMPONENT_TOOLS: ComponentTool[] = [
             ...inferredProps(inferred),
           },
           note: [
-            `The main is frame main_frame_id on the Components page. No instance was placed: to use it, write ${usageExample(def)} in a frame's HTML, or call insert_instance. Call get_frame_screenshot on main_frame_id, and fit that frame to it with update_frame's fit_to_content "both".${inferredNote(inferred)}`,
+            `The main is frame main_frame_id on the Components page. No instance was placed: to use it, write ${usageExample(def)} in a frame's HTML, or call insert_instance. If that frame is the wrong size for it, update_frame's fit_to_content "both" fits it.${inferredNote(inferred)}`,
             ...(optional(() => componentReuseNotes(canvas, def, shared.autoProps)) ?? []),
           ].join('\n'),
           frames: view.frames,
@@ -410,7 +409,7 @@ export const COMPONENT_TOOLS: ComponentTool[] = [
         data: { ok: failed.length === 0, created: made.length, failed: failed.length, results },
         note: [
           made.length
-            ? `Made ${made.length} component${made.length === 1 ? '' : 's'} on the Components page. No instance was placed: compose screens from them with\n${usage}\nCall get_frame_screenshot on a main_frame_id or two, and fit a main to its content with update_frame's fit_to_content "both". Props each one inferred are in its inferred_props.`
+            ? `Made ${made.length} component${made.length === 1 ? '' : 's'} on the Components page. No instance was placed: compose screens from them with\n${usage}\nIf a main's frame is the wrong size for it, update_frame's fit_to_content "both" fits it. Props each one inferred are in its inferred_props.`
             : 'Nothing was made.',
           ...(failed.length
             ? [

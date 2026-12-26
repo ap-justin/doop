@@ -152,6 +152,7 @@ interface PushResult {
   outcome: PushOutcome
   id?: string
   name?: string
+  pageId?: string
   /** the canvas stored the markup differently than it was sent, and the file now matches it */
   fileUpdated?: boolean
   changedBy?: string
@@ -233,6 +234,7 @@ async function pushOne(context: Context, project: Project, file: string): Promis
     outcome: tracked ? 'pushed' : 'created',
     id: stored.id,
     name: stored.name,
+    pageId: written.frame.pageId,
     fileUpdated: written.html_changed,
   }
 }

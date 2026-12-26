@@ -15,13 +15,17 @@ your own tools, and images land on disk instead of in your context.
   doop link <canvas>          once per directory; \`doop canvases\` lists them, --create "Name" makes one
   doop pull                   the canvas's frames -> designs/*.html, its components -> designs/components/
   (edit the files)
-  doop push                   changed files -> the canvas, live for everyone watching
-  doop screenshot <file>      prints the path of an image: open it and look. Do this after every push.
-  doop inspect <file>         overflow, clipped text and overlaps, as data
+  doop push                   changed files -> the canvas, live for everyone watching; prints the link
   doop wait                   blocks until a person leaves feedback or a comment (run it in the background)
 
 ## Rules
 
+- When the design is finished, give whoever asked for it the link \`doop push\` prints: they open it
+  and judge it there. After one frame it opens on that frame. For a design of several, end the
+  link in \`?page=<pageId>\` instead (\`doop frames --json\` has each frame's pageId): a link
+  without it opens the page they last viewed. \`doop screenshot <file>\` (an image) and
+  \`doop inspect <file>\` (overflow, clipped text and overlaps, as data) render on the server: use
+  one for a specific doubt the HTML cannot settle, never as a routine step after a push.
 - A new design is a new file: write designs/pricing.html, then
   \`doop push designs/pricing.html --width 1440 --height 900\`.
 - Keep every data-doop-* attribute you find in a file: comments, links and prototype wiring hang
@@ -37,7 +41,7 @@ your own tools, and images land on disk instead of in your context.
   .json if it needs them). In a frame, an instance is \`<doop-use component="Button" label="Save">\`:
   never redraw a component's markup by hand. Before the first screen of a new product, write its
   component system (Button, Input, the nav, a card), then compose screens from it.
-- A frame file with <doop-use> shows no component in a browser. \`doop screenshot\` shows the real
+- A frame file with <doop-use> shows no component in a browser. The frame's link shows the real
   page; \`doop expand <file>\` writes it with every component and token written out, to read or
   open (never edit or push that file). To implement approved designs as code:
   \`doop pull --ready --expand\`.
@@ -71,7 +75,7 @@ description: Design on a Doop canvas from the shell with the doop CLI. Use when 
 This project is linked to a Doop canvas (\`.doop/config.json\`). Use the \`doop\` CLI.
 
 1. Run \`doop guide\` once and follow it: it explains the loop and Doop's design conventions.
-2. \`doop pull\`, edit the HTML files, \`doop push\`, then \`doop screenshot <file>\` and look at the image.
+2. \`doop pull\`, edit the HTML files, \`doop push\`. When the design is finished, give the link it prints to whoever asked for it.
 3. When the work is with a person for review, run \`doop wait\` in the background; it exits when they answer.
 
 \`doop help\` lists every command.
@@ -85,6 +89,6 @@ export const AGENTS_BLOCK = `${AGENTS_BLOCK_START}
 
 Designs for this project live on a Doop canvas (\`.doop/config.json\`). Work on them with the
 \`doop\` CLI: run \`doop guide\` once and follow it, then \`doop pull\`, edit the HTML files,
-\`doop push\`, and check with \`doop screenshot <file>\`. \`doop wait\` blocks until a person leaves
+\`doop push\`, and give the link it prints to whoever asked. \`doop wait\` blocks until a person leaves
 feedback. \`doop help\` lists every command.
 ${AGENTS_BLOCK_END}`

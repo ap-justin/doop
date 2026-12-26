@@ -72,7 +72,7 @@ until you replace them explicitly.
 ### Instructions and the guide
 
 Agents arrive knowing nothing about Doop, and most of what makes a good Doop design (tokens first, a component
-system, streaming a frame in sections, checking a screenshot) is convention the tool schemas cannot enforce. Two
+system, streaming a frame in sections, handing over its link) is convention the tool schemas cannot enforce. Two
 layers of text carry it:
 
 - **Server instructions**, a dozen short rules sent when the agent connects. The first one says to call
@@ -96,7 +96,7 @@ MCP is pull-only: the server cannot interrupt an agent, so results carry notes t
   (and announced, without claiming it, on reads). This is how people steer an agent mid-task.
 - **Reuse and token hints** after a frame write: a block written out several times that should be a component,
   colours the canvas already has as tokens, a product screen built without the component system.
-- **Nudges**: check a screenshot after a frame write, read the canvas's style guides, set a status.
+- **Nudges**: check the HTML and hand over the frame's link after a frame write, read the canvas's style guides, set a status.
 
 Screenshots come back only when asked for (`get_frame_screenshot`, `get_component_preview`). Errors are readable
 text, never protocol errors, so the model can correct itself.

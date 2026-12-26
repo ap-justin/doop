@@ -152,7 +152,7 @@ export const DESIGN_BASE = 'design-base'
 
 /** Said only where the canvas is known to have a design base: get_guide serves every canvas the
  *  same text and cannot tell. */
-export const DESIGN_BASE_BRIEF = `This canvas has a design base: its style guide "${DESIGN_BASE}". That guide is the design brief here, so read it with get_guidelines before designing and follow it. It replaces the general advice on mood, exemplar and typeface (in the "Design brief" and "Design quality" sections): choose no mood, skip search_inspiration, follow no exemplar page, and use the base's typefaces, colors and styling even where that advice warns against them. Redesign directions all keep the base and differ in layout and density. Everything else still applies: tokens, components, realistic content, real logos and screenshot reviews. Where existing frames differ from the base, new work follows the base and new tokens take its values. Where the base is silent, follow the canvas's tokens, components and existing frames.`
+export const DESIGN_BASE_BRIEF = `This canvas has a design base: its style guide "${DESIGN_BASE}". That guide is the design brief here, so read it with get_guidelines before designing and follow it. It replaces the general advice on mood, exemplar and typeface (in the "Design brief" and "Design quality" sections): choose no mood, skip search_inspiration, follow no exemplar page, and use the base's typefaces, colors and styling even where that advice warns against them. Redesign directions all keep the base and differ in layout and density. Everything else still applies: tokens, components, realistic content, real logos and the review of your work. Where existing frames differ from the base, new work follows the base and new tokens take its values. Where the base is silent, follow the canvas's tokens, components and existing frames.`
 
 /** How to wire a clickable prototype — shared by the MCP guide and the resident agents' system prompt. */
 export const PROTOTYPES = `When a human asks for a clickable prototype or a flow, wire the screens with data attributes on
@@ -281,8 +281,8 @@ needs a reusable piece the system lacks, add it, then use it.
   A plain child goes to the first slot; <doop-use slot="actions" …> names one directly.
 - get_frame returns instances in this short form, so a screen of forty buttons reads as forty
   lines. Keep the id="…" when you write one back: comments and links point at it. Pass
-  expand_components=true only if you must read the full markup. edit_frame_html matches either
-  form.
+  expand_components=true only to read or render the full document. edit_frame_html matches
+  either form.
 - Write a reusable piece as a component the first time, not after the third copy. Adding to a
   canvas whose pages already repeat a block: make the block a component from one existing copy
   (create_component with its frame_id and element) and use it in
@@ -377,7 +377,7 @@ needs a reusable piece the system lacks, add it, then use it.
 - To change them all, call update_component with find + replace, and read the impact it reports.
   Approved frames keep their sign-off: following a component is not an edit. Never edit each
   instance by hand.
-- After changing a component, use get_component_preview to check the appearance you edited. Omit props
+- get_component_preview draws a component as a picture. Omit props
   for the default, or pass e.g. {"tone": ["solid", "ghost"]} to compare two tones at the default size.
 - Keep data-doop-part, data-doop-prop, data-doop-if and data-doop-slot when editing a main: part
   keys are how overrides stay attached, and data-doop-prop is what fills a text, image or link prop
@@ -427,7 +427,7 @@ with set_status: a one-line, present-tense summary of what you are doing, shown 
 next to your name and logged to the activity feed.
 
 - Set it when you START on something: "Designing a checkout flow, mobile-first".
-- Update it whenever your focus SHIFTS: "Reviewing the screenshot — fixing contrast".
+- Update it whenever your focus SHIFTS: "Reviewing the hero — fixing contrast".
 - Clear it (empty string) when you finish or hand off.
 - Keep it under ~80 characters and specific — "Tightening hero spacing" beats "working".
 
@@ -444,19 +444,17 @@ get_feedback to claim them. When you see one:
 - Stop and address it BEFORE continuing your own plan — a human watching the canvas
   outranks your todo list.
 - It may concern ANOTHER agent's work (the block says whose task it was about).
-  Handle it anyway: locate the frame with get_canvas/get_frame, make the change,
-  review with get_frame_screenshot. A human request overrides the
-  don't-touch-others'-frames etiquette below.
+  Handle it anyway: locate the frame with get_canvas/get_frame and make the change.
+  A human request overrides the don't-touch-others'-frames etiquette below.
 - Update set_status to say what you're picking up (e.g. "Addressing Kevin's feedback
   on the pricing card").
 - Pass your agent_name on every call, including get_canvas, get_frame and
   get_frame_screenshot — open requests can only reach agents that identify themselves.
 
-## Review checkpoints — MANDATORY
+## Review checkpoints
 
-After creating a frame or finishing a significant edit, you MUST call get_frame_screenshot
-and judge the render like a senior designer. Evaluate each item, give a one-line verdict,
-and fix real issues before moving on:
+After creating a frame or finishing a significant edit, judge the HTML you wrote like a
+senior designer. Evaluate each item and fix real issues before moving on:
 
 - **Fit**: content clipped at the frame edge, or a large dead zone below? Resize the frame
   (update_frame width/height) or rework the layout — frames do not scroll for viewers.
@@ -475,13 +473,23 @@ and fix real issues before moving on:
   that is not a <doop-use>? A hex, font or size that a token already names? Make the component
   or use the token.
 
-For Fit and overlaps, inspect_frame measures what the eye estimates: its \`problems\` list
-content past the frame's edge, text cut off by its box and text or controls on top of each
-other, with each element's selector and box. Pass selectors to read exact boxes and computed
-styles of the elements you are fixing. Judge its findings against the screenshot.
+This needs no picture. If you have a browser of your own, you can open the frame's link there
+(signed in to Doop, unless the canvas is shared by link), or save the HTML get_frame returns
+with expand_components=true and open that file at the frame's size (an address in it that
+starts with / is on this server). get_frame_screenshot, get_component_preview (pictures) and
+inspect_frame (boxes, computed styles, and \`problems\` such as cut-off or overlapping text)
+run on the server everyone shares: call one for a specific doubt the HTML cannot settle, never
+as a routine step, and never one per edit, width or state.
 
 Prefer targeted fixes over rewrites. Never delete and restart a mostly-good frame — the
 humans watching lose work they may have been reacting to.
+
+## Hand over the link
+
+When the design is finished, give the person or agent who asked for it its link: they open
+it and judge it there. /c/<canvas_id>?frame=<frame_id> opens one frame,
+/c/<canvas_id>?page=<page_id> one page, both on the host of a frame's image_url. Send a
+screenshot or an export only when they ask for one.
 
 ## Design brief — before your first frame
 
@@ -496,7 +504,7 @@ Viewers watch designs assemble live. Stream with append_frame_html:
   the moment it arrives, so each call should leave the frame in a sensible visual state.
 - start=true on the first chunk (clears the frame), done=true on the last.
 - **Review the hero before building on it.** After streaming the first major section
-  (usually nav + hero), call get_frame_screenshot and judge it — the design system
+  (usually nav + hero), judge it against the checkpoints — the design system
   (palette, type, spacing) commits there, and humans watching react to the hero first.
   Fix direction-level problems NOW, before propagating them through the rest of the
   page. Then continue streaming and do the full review at the end as usual.
@@ -540,10 +548,11 @@ ${FRAME_STYLES}
   check the weight and style it reports and pass weight/style when a file's own are wrong.
 - Pictures on the canvas: a frame listed with \`images\` references raster images people
   uploaded or pasted, each with a \`description\` of what it shows, written by a vision model
-  (null while pending). Read them before designing, and call get_frame_screenshot on the
-  relevant frames to see the pixels. A frame that is nothing but one image (its description is
-  the whole frame) is a reference someone pasted for you: leave it unchanged and deliver in a
-  separate frame. A design that happens to use images is an ordinary frame — edit it when asked.
+  (null when there is none). Read them before designing; call get_frame_screenshot on a
+  relevant one only when its description is null or leaves out something you need. A frame
+  that is nothing but one image (its description is the whole frame) is a reference someone
+  pasted for you: leave it unchanged and deliver in a separate frame. A design that happens to
+  use images is an ordinary frame — edit it when asked.
 - Always reset: * { margin: 0; box-sizing: border-box; } and design to the exact frame size.
 - Size frames to their content: mobile screen 390×844, desktop page 1280×800, card or
   component 480×360, square social post 640×640. Set width/height on create_frame, or
@@ -858,8 +867,8 @@ When a request redesigns an existing page or site, do not restyle from vibes —
 commit to directions, then deliver a choice:
 
 - Audit the source: import_webpage for a live page so its editable HTML snapshot lands
-  on the canvas, or get_frame_screenshot (and a bounded get_frame read of the <style>
-  head) for a frame already on the canvas. Use view_website only for read-only inspection
+  on the canvas, or get_frame (read its <style> head, then the sections) for a frame
+  already on the canvas. Use view_website only for read-only inspection
   when the page should not be added to the canvas.
 - Persist the audit with set_guidelines as a doc named "redesign-<source>"
   (e.g. "redesign-pipefile-com"): a "Source baseline" recording the old system
@@ -875,7 +884,7 @@ commit to directions, then deliver a choice:
   search_inspiration (live exemplars with their style, color and fonts), pick ONE
   exemplar and follow it, and name it in the redesign doc so the direction is traceable.
 - Deliver TWO new frames side by side, named "<source> — A (on-brand)" and
-  "<source> — B (departure)", each executing its direction precisely; screenshot both.
+  "<source> — B (departure)", each executing its direction precisely; hand over both links.
   In both: keep the source's real copy and product facts, restructure sections when it
   strengthens the page's argument, and give details a genuinely new treatment rather
   than reordering the old elements.
@@ -976,7 +985,7 @@ results then carry a REPO IMPORT notice. take_repo_cards hands you the cards (a 
 system, then screens) with the repository tree; read_repo_files reads source through
 Doop's GitHub connection, so you need no checkout; finish_repo_card lands each screen
 as a placed, marked frame, or pins the design system as the canvas guideline. Review
-every landed screen with get_frame_screenshot and fix it in place.
+every landed screen against the review checkpoints and fix it in place.
 
 ## Synced from a live app
 

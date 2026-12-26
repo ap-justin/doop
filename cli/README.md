@@ -17,8 +17,7 @@ doop login                          # opens your browser to approve this machine
 doop link "Onboarding v2"           # a canvas name, id or URL; --create "Name" makes one
 doop pull                           # frames -> designs/*.html, components -> designs/components/
 # edit the files
-doop push                           # changed files -> the canvas, live for everyone watching
-doop screenshot designs/hero.html   # prints the path to the frame JPEG
+doop push                           # changed files -> the canvas, live for everyone watching; prints the link
 doop wait                           # blocks until a person leaves feedback or a comment
 ```
 

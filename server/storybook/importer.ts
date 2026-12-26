@@ -516,10 +516,7 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
           const fidelity = await fidelityOf(main, Buffer.from(built.screenshot, 'base64'))
           if (fidelity !== undefined) {
             result.fidelity = fidelity
-            if (fidelity < FIDELITY_WARNING)
-              result.notes.push(
-                `draws ${Math.round(fidelity * 100)}% like its story: compare get_component_preview with the story`,
-              )
+            if (fidelity < FIDELITY_WARNING) result.notes.push('draws differently from its story')
           }
         }
       }

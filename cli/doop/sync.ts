@@ -5,7 +5,7 @@ import type { Context, Outcome } from './context.ts'
 import { EXIT, usage } from './errors.ts'
 import { changedFrames, pullFrames, pushFrames } from './frames.ts'
 import { expandFrame } from './look.ts'
-import { PROJECT_DIR, componentBase, projectPath, requireProject, type Project } from './project.ts'
+import { PROJECT_DIR, componentBase, projectPath, requireProject, resolveServer, type Project } from './project.ts'
 
 /**
  * `doop pull` and `doop push`: a canvas's components and frames to and from the linked
@@ -37,14 +37,12 @@ function linked(context: Context): Project {
   return project
 }
 
-function outcome(parts: SyncPart[], empty: string, conflictHint: (file: string) => string, next?: string): Outcome {
+function outcome(parts: SyncPart[], empty: string, conflictHint: (file: string) => string, link?: string): Outcome {
   const lines = parts.flatMap((part) => part.lines)
-  const conflicts = parts.flatMap((part) => part.conflicts)
-  const data = { components: parts[0]?.results ?? [], frames: parts[1]?.results ?? [] }
-  if (!lines.length) return { text: empty, data }
-  const [first] = conflicts
+  const [first] = parts.flatMap((part) => part.conflicts)
+  const data = { components: parts[0]?.results ?? [], frames: parts[1]?.results ?? [], ...(link ? { link } : {}) }
   if (first) return { text: [...lines, '', conflictHint(first)].join('\n'), data, exitCode: EXIT.conflict }
-  return { text: [...lines, ...(next ? ['', next] : [])].join('\n'), data }
+  return { text: [...(lines.length ? lines : [empty]), ...(link ? ['', `link: ${link}`] : [])].join('\n'), data }
 }
 
 export async function pull(context: Context): Promise<Outcome> {
@@ -88,19 +86,21 @@ export async function push(context: Context): Promise<Outcome> {
   const all = !context.args.length
   const components = await pushComponents(context, project, all ? changedComponents(project) : named.components)
   const frames = await pushFrames(context, project, all ? changedFrames(project) : files)
-  const landed = (frames.results as { outcome: string; file: string }[]).find(
+  const landed = (frames.results as { outcome: string; id: string; pageId?: string }[]).filter(
     (entry) => entry.outcome === 'pushed' || entry.outcome === 'created',
   )
-  const component = (components.results as { outcome: string; file: string }[]).find(
-    (entry) => entry.outcome === 'pushed' || entry.outcome === 'created',
-  )
-  const seen = landed ?? component
+  /* not `context.connection`: a push with nothing to send needs no key */
+  const link = new URL(`/c/${context.canvasId()}`, resolveServer(context.env, context.flags, project))
+  /* a link naming no page opens the one the person last viewed */
+  const [page, ...others] = new Set(landed.map((entry) => entry.pageId))
+  if (landed.length === 1) link.searchParams.set('frame', landed[0]!.id)
+  else if (page && !others.length) link.searchParams.set('page', page)
   return outcome(
     [components, frames],
-    'nothing to push: no tracked file has changed',
+    'nothing to push: no tracked file has changed (push a new file by its path)',
     (file) =>
       `conflict: the canvas changed since the last pull. \`doop pull ${file} --force\` takes the canvas, ` +
       `\`doop push ${file} --force\` takes the file.`,
-    seen ? `next: doop screenshot ${seen.file}` : undefined,
+    link.href,
   )
 }

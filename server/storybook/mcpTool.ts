@@ -95,7 +95,7 @@ function asCaptures(raw: unknown): ComponentCapture[] | string {
 }
 
 const NEXT_STEPS =
-  'Each component is on the canvas’s Components page with its variants as enum props, its code path in `code`, and the theme as tokens. Check a few with get_component_preview beside the story; a note under a component says what did not come across. Use them in frames as <doop-use component="…">.'
+  'Each component is on the canvas’s Components page with its variants as enum props, its code path in `code`, and the theme as tokens. A note under a component says what did not come across. Use them in frames as <doop-use component="…">.'
 
 export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHelpers): void {
   const { ownerId, actorFrom, canvasFor, noCanvas, err, text, textWithNudge, withFeedback } = helpers
