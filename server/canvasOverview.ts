@@ -50,12 +50,15 @@ type CanvasOverview =
     }
   | { ok: false; error: string }
 
-/** The tool each surface looks at a frame with. */
-const SCREENSHOT_TOOL: Record<Surface, string> = { mcp: 'get_frame_screenshot', resident: 'screenshot_frame' }
+/** When each surface looks at the pixels of a frame that carries images. */
+const SEE_IMAGES: Record<Surface, string> = {
+  mcp: 'before designing, and call get_frame_screenshot on one only when you need something its description leaves out',
+  resident: 'and call screenshot_frame on the relevant ones before designing',
+}
 
 /** Said once when any listed frame carries an image. */
 const imagesNote = (surface: Surface) =>
-  `Frames with \`images\` reference pictures people uploaded or pasted; each carries a \`description\` of what it shows (null while it is being written). Read them, and call ${SCREENSHOT_TOOL[surface]} on the relevant ones before designing. A frame that is nothing but one image is a reference pasted for you: leave it as it is and deliver in a separate frame. A design that uses images is an ordinary frame.`
+  `Frames with \`images\` reference pictures people uploaded or pasted; each carries a \`description\` of what it shows (null while it is being written). Read them ${SEE_IMAGES[surface]}. A frame that is nothing but one image is a reference pasted for you: leave it as it is and deliver in a separate frame. A design that uses images is an ordinary frame.`
 
 /** get_canvas's `status` filter: a category matches every status in it, a name or id that one status; null when it
  *  names nothing on the canvas. */

@@ -903,8 +903,8 @@ Then tell the agent something like:
 > Work on canvas `<canvas-id>` (shown in the top bar). Call `get_canvas` to see the existing frames.
 > To design, create a frame with `create_frame`, then stream the design into it with `append_frame_html`
 > one complete section at a time, roughly 1–4 KB per chunk (`start=true` on the first, `done=true` on the last) so people watch it
-> build up live. Complete HTML with inline CSS. After finishing, call `get_frame_screenshot` to see it,
-> fix what looks wrong, and re-check. Pick an `agent_name` and reuse it on every call.
+> build up live. Complete HTML with inline CSS. When it is finished, give me the frame's link.
+> Pick an `agent_name` and reuse it on every call.
 
 Screenshots render in your system Chrome/Chromium via `puppeteer-core` (set `CHROME_PATH` if it isn't
 auto-detected). Humans can hit the same renderer at `GET /api/frames/:id/screenshot.png?scale=2`.
@@ -926,8 +926,7 @@ doop login                             # approve in the browser; in CI set DOOP_
 
 doop link --create "Onboarding v2"     # or an existing canvas: its id, name or URL
 doop pull                              # frames -> designs/*.html
-doop push                              # changed files -> the canvas, live
-doop screenshot designs/hero.html      # prints the path to the frame JPEG
+doop push                              # changed files -> the canvas, live; prints the link
 doop wait                              # blocks until a person leaves feedback
 ```
 
@@ -979,12 +978,12 @@ the author is always the signed-in user.
 Steering happens at three layers (the same architecture paper.design uses, plus result nudges):
 
 1. **Server `instructions`** at MCP initialize — a compact contract: load the guide, get context
-   first, stream designs, review with screenshots, keep one `agent_name`.
-2. **`get_guide` tool** — the deep playbook (mandatory review checkpoints, streaming workflow,
+   first, stream designs, hand over the link, keep one `agent_name`.
+2. **`get_guide` tool** — the deep playbook (review checkpoints, streaming workflow,
    frame sizing, design-quality doctrine, multiplayer etiquette), loaded once per session and
    re-loadable after context compaction. Source: `server/guide.ts`.
 3. **Result nudges** — `create_frame` / `set_frame_html` / final `append_frame_html` results tell
-   the agent it hasn't _seen_ its design yet and to call `get_frame_screenshot` before moving on.
+   the agent to check its HTML against the review checkpoints and to hand over the frame's link when it is done.
    Other results remind an agent to read canvas style guides it hasn't opened, to announce itself
    with `set_status`, and point out HTML that arrived escaped; open human feedback rides along too.
 
@@ -1021,7 +1020,7 @@ read-only / destructive / idempotent annotations; the server registers no MCP pr
 | `delete_frame`           | Remove a frame                                                                                                      |
 | `list_frame_versions`    | Earlier states of a frame, newest first, with author and time                                                       |
 | `restore_frame_version`  | Put a frame back to an earlier state; the replaced design is kept as a version                                      |
-| `get_frame_screenshot`   | Render the frame as a JPEG so the agent can inspect it and refine the design                                        |
+| `get_frame_screenshot`   | Render the frame as a JPEG, for a doubt the HTML can't settle                                                       |
 | `export_frame`           | PNG/JPG URLs that re-render when the design changes, or a vector PDF                                                |
 | **Prototypes**           |                                                                                                                     |
 | `get_prototype`          | Each page's flow start and every interaction (trigger, action, target), flagging links to missing frames            |

@@ -10,7 +10,7 @@ In Cursor's Agent chat, send the canvas prompt from Doop or a request such as:
 
 > Work on this Doop canvas: https://doop.design/c/YOUR_CANVAS_ID. Design a pricing page that follows its existing guidelines.
 
-The server supplies its current design instructions on connection. Changes appear live in Doop, and the agent can inspect screenshots to refine its work. Your Doop account must have access to the canvas. A Doop model-provider API key is not required when using your own Cursor agent.
+The server supplies its current design instructions on connection. Changes appear live in Doop, and the agent checks its work against Doop's review checkpoints. Your Doop account must have access to the canvas. A Doop model-provider API key is not required when using your own Cursor agent.
 
 ## Plugin installation
 
@@ -24,7 +24,7 @@ If you previously added Doop through an MCP install link or a manual config, kee
 
 - `.cursor-plugin/plugin.json`: plugin identity, metadata, and component paths.
 - `mcp.json`: one remote HTTP connection to `https://doop.design/mcp`, authenticated with OAuth.
-- `skills/doop-design/SKILL.md`: a scoped workflow that loads Doop's live guide, reads canvas context, and reviews screenshots.
+- `skills/doop-design/SKILL.md`: a scoped workflow that loads Doop's live guide, reads canvas context, and hands over the link.
 - `assets/logo.png` and `LICENSE`: Doop's logo and AGPL-3.0 license.
 
 The plugin has no executable hooks, shell commands, bundled runtime, or embedded credentials. Doop enforces the signed-in account's canvas access on server requests. Authorizing the connection allows the agent to read and modify accessible designs; disconnect it from Cursor when it is no longer needed.
@@ -45,7 +45,7 @@ This plugin always targets the hosted service. To test against your local Doop s
 Before submission, test in Cursor with a test account and canvas:
 
 1. Confirm plugin discovery after reloading and sign in through the `doop` server.
-2. Request the Doop guide, inspect a canvas, create a frame, and review its screenshot.
+2. Request the Doop guide, inspect a canvas, create a frame, and open its link.
 3. Restart Cursor and confirm the connection can resume.
 4. Disconnect the server and verify it stops making calls.
 

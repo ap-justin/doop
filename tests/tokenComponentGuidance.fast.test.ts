@@ -28,7 +28,7 @@ describe('tokens and components in the agent guidance', () => {
     expect(COMPONENTS).toContain('auto_props=false skips the automatic text, image and link props')
   })
 
-  it('adds reuse to the mandatory review', () => {
+  it('adds reuse to the review checkpoints', () => {
     expect(DOOP_GUIDE).toContain('- **Reuse**:')
   })
 

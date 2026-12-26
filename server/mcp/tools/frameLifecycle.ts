@@ -7,7 +7,7 @@ import { runCanvasWrite } from '../../canvasWrites.ts'
 import { canApproveCanvas } from '../../access.ts'
 import { captureFeature } from '../../featureEvents.ts'
 import { frameSummary } from '../../canvasOverview.ts'
-import { text, textWithNudge, REVIEW_NUDGE, err } from '../responses.ts'
+import { text, textWithNudge, reviewNudge, err } from '../responses.ts'
 import { agentName, type ToolContext } from '../context.ts'
 
 export function registerFrameLifecycleTools(server: McpServer, ctx: ToolContext): void {
@@ -91,7 +91,7 @@ export function registerFrameLifecycleTools(server: McpServer, ctx: ToolContext)
       if (!restored) return noFrame(frame_id)
       captureFeature(ownerId, 'frame_version_restored', 'mcp', { canvas_id: restored.frame.canvasId })
       return await withFeedback(
-        textWithNudge({ ok: true, frame: frameSummary(restored.frame) }, REVIEW_NUDGE),
+        textWithNudge({ ok: true, frame: frameSummary(restored.frame) }, reviewNudge(restored.frame)),
         restored.frame.canvasId,
         actorFrom(agent_name),
       )

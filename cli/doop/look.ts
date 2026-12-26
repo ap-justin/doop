@@ -134,7 +134,7 @@ export async function inspect(context: Context): Promise<Outcome> {
           : '',
         ...problems.map((problem) => `- ${JSON.stringify(problem)}`),
         problems.length
-          ? 'These are candidates: check them against `doop screenshot`. A deliberate overlap is fine.'
+          ? 'These are candidates, not verdicts: a deliberate overlap is fine.'
           : `no problems found in ${frame.name}`,
         'The full report (palette, fonts, element boxes) is in --json.',
       ].filter(Boolean)

@@ -83,9 +83,8 @@ original `openai/*` aliases set as well:
   `get_frame_screenshot`, `import_webpage`. Each adds `structuredContent:
   CanvasPreview` (`{ canvas: {id,name,url}, frames: [{id,name,width,height,image_url,url,empty}]
   }`). The compact `get_canvas` response omits the card. `create_frame` starts with an empty frame
-  and `append_frame_html` can stream many chunks. Both omit the card. A screenshot after the
-  stream shows the result in one preview. A frame whose
-  HTML is still empty (`empty: true`, e.g. listed by `get_canvas` mid-stream) shows a "Design in
+  and `append_frame_html` can stream many chunks. Both omit the card: after the
+  stream the agent gives the person the frame's link. A frame whose HTML is still empty (`empty: true`, e.g. listed by `get_canvas` mid-stream) shows a "Design in
   progress" placeholder instead of a render.
 - The component shows a grid of previews and an "Open in Doop" button. By default, `previewOf`
   builds `/i/<frame>.jpg?scale=1&quality=<quality>&v=<updatedAt>&card` URLs. The version changes
@@ -102,7 +101,7 @@ original `openai/*` aliases set as well:
   uncached render counts against the anonymous per-IP budget (`PREVIEW_RENDERS_PER_MIN`, 12).
   Three things keep it inside that budget: `get_frame_screenshot` primes the image cache with
   the render it already made (`primeImage` in `server/previews.ts`, keyed per frame version), so
-  the usual edit → screenshot → card sequence loads from cache; the card shows at most six frames
+  a card after a screenshot loads from cache; the card shows at most six frames
   and a "+N more" tile that opens the canvas; a failed load keeps its slot with a Retry button
   instead of vanishing.
 - Verified so far only in headless Chrome with mocked `window.openai`; the first real check is

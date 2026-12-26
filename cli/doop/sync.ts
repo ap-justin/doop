@@ -88,19 +88,16 @@ export async function push(context: Context): Promise<Outcome> {
   const all = !context.args.length
   const components = await pushComponents(context, project, all ? changedComponents(project) : named.components)
   const frames = await pushFrames(context, project, all ? changedFrames(project) : files)
-  const landed = (frames.results as { outcome: string; file: string }[]).find(
+  const landed = (frames.results as { outcome: string; id: string }[]).filter(
     (entry) => entry.outcome === 'pushed' || entry.outcome === 'created',
   )
-  const component = (components.results as { outcome: string; file: string }[]).find(
-    (entry) => entry.outcome === 'pushed' || entry.outcome === 'created',
-  )
-  const seen = landed ?? component
+  const canvas = `${context.connection.server}/c/${context.canvasId()}`
   return outcome(
     [components, frames],
     'nothing to push: no tracked file has changed',
     (file) =>
       `conflict: the canvas changed since the last pull. \`doop pull ${file} --force\` takes the canvas, ` +
       `\`doop push ${file} --force\` takes the file.`,
-    seen ? `next: doop screenshot ${seen.file}` : undefined,
+    `link: ${landed.length === 1 ? `${canvas}?frame=${encodeURIComponent(landed[0]!.id)}` : canvas}`,
   )
 }

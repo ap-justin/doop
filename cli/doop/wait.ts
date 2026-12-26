@@ -105,9 +105,7 @@ export async function wait(context: Context): Promise<Outcome> {
               (comment) =>
                 `comment ${comment.id} from ${comment.from}${comment.frameId ? ` on frame ${comment.frameId}` : ''}${comment.elementId ? ` element ${comment.elementId}` : ''}: ${comment.text}`,
             ),
-            ...(feedback.length
-              ? ['The feedback is now assigned to you: address it, then check with `doop screenshot`.']
-              : []),
+            ...(feedback.length ? ['The feedback is now assigned to you: address it.'] : []),
             ...(comments.length
               ? ['Answer a comment with `doop call reply_to_comment comment_id=<id> text="…"`.']
               : []),

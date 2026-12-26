@@ -249,7 +249,7 @@ describe('the doop CLI', () => {
     const pushed = await doop(['push', 'designs/hero.html', '--width', '800', '--height', '600'])
     expect(pushed.code).toBe(0)
     expect(pushed.stdout).toMatch(/created\s+designs\/hero\.html → Hero/)
-    expect(pushed.stdout).toContain('next: doop screenshot designs/hero.html')
+    expect(pushed.stdout).toMatch(new RegExp(`link: ${server.base}/c/[\\w-]+\\?frame=[\\w-]+`))
     expect(readFileSync(file, 'utf8')).toContain('<h1>Hello</h1>')
 
     const { frames } = await json<{ frames: { name: string; size: string; file: string }[] }>(['frames'])

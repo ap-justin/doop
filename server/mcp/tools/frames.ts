@@ -16,7 +16,7 @@ import { DOOP_ATTR } from '../../../shared/doopAttrs.ts'
 import {
   text,
   textWithNudge,
-  REVIEW_NUDGE,
+  reviewNudge,
   withEscapeNote,
   withComponentNotes,
   withFitNote,
@@ -47,8 +47,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext): void {
       title: 'Create a frame',
       /* no preview card: in the streaming flow the frame is empty here, and
          a card that shows a blank artboard never updates (append_frame_html
-         has no card either). The review screenshot after the stream is the
-         first card the person sees. */
+         has no card either). The person opens the frame's link. */
       description:
         'Create a new frame on a canvas with an HTML design. A frame is a rectangular artboard that renders a full HTML document (no external network access needed). Put the styles of an element in its style attribute; a <style> block is for what an attribute cannot say (keyframes, states, pseudo-elements, media queries, the reset), and <script> is allowed. If x/y are omitted the frame is auto-placed to the right of existing frames. Everyone viewing the canvas sees it appear live. Use <doop-use> for anything get_canvas lists under components. ' +
         COMPOSE_CHECK,
@@ -77,7 +76,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext): void {
         withComponentNotes(
           withEscapeNote(
             frame.html.length > 0
-              ? textWithNudge({ ok: true, frame: frameSummary(frame) }, REVIEW_NUDGE)
+              ? textWithNudge({ ok: true, frame: frameSummary(frame) }, reviewNudge(frame))
               : canvas
                 ? textWithNudge({ ok: true, frame: frameSummary(frame) }, componentSystemPlan(canvas))
                 : text({ ok: true, frame: frameSummary(frame) }),
@@ -180,7 +179,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext): void {
             await withFeedback(
               withFitNote(
                 withComponentNotes(
-                  withEscapeNote(textWithNudge({ ok: true, frame: frameSummary(frame) }, REVIEW_NUDGE), html),
+                  withEscapeNote(textWithNudge({ ok: true, frame: frameSummary(frame) }, reviewNudge(frame)), html),
                   frame,
                   { review: true },
                 ),
@@ -244,7 +243,7 @@ export function registerFrameEditTools(server: McpServer, ctx: ToolContext): voi
         done
           ? textWithNudge(
               { ok: true, streaming: false, htmlBytes: frame.html.length },
-              `Stream complete. ${REVIEW_NUDGE}`,
+              `Stream complete. ${reviewNudge(frame)}`,
             )
           : text({ ok: true, streaming: true, htmlBytes: frame.html.length }),
         streamChunkNotes(frame, { start, done }),
@@ -297,7 +296,7 @@ export function registerFrameEditTools(server: McpServer, ctx: ToolContext): voi
       return withPreview(
         await withStatusNudge(
           await withFeedback(
-            withComponentNotes(textWithNudge({ ok: true, frame: frameSummary(frame) }, REVIEW_NUDGE), frame),
+            withComponentNotes(textWithNudge({ ok: true, frame: frameSummary(frame) }, reviewNudge(frame)), frame),
             frame.canvasId,
             actorFrom(agent_name),
           ),

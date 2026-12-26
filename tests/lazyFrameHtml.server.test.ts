@@ -91,6 +91,8 @@ it('reads and edits frame html over MCP', async () => {
       arguments: { frame_id: frame.id, old_str: 'after idle', new_str: 'edited card', agent_name: 'Lazy' },
     })
     expect(edit.isError, JSON.stringify(edit.content)).toBeFalsy()
+    /* the agent hands this link over in place of a screenshot */
+    expect(JSON.stringify(edit.content)).toContain(`${server.base}/c/${canvas.id}?frame=${frame.id}`)
   } finally {
     await agent.close()
   }

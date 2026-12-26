@@ -5,6 +5,7 @@ import * as actions from '../actions.ts'
 import { ESCAPED_HTML_NOTE, looksEscapedHtml } from '../../shared/escapedHtml.ts'
 import { previewOf, type CanvasPreview } from '../chatgptApp.ts'
 import { componentWriteNotes } from '../componentTools.ts'
+import { frameLink } from '../links.ts'
 import type { Actor, Frame } from '../../shared/types.ts'
 
 export function text(data: unknown) {
@@ -21,8 +22,9 @@ export function textWithNudge(data: unknown, nudge: string) {
   }
 }
 
-export const REVIEW_NUDGE =
-  'You have not seen this design yet. Call get_frame_screenshot on it now, judge it against the review checkpoints (fit, spacing, hierarchy, contrast, alignment, realism), and fix any issues before moving on.'
+/** After a frame write: what to get right, and the link to hand over instead of a picture. */
+export const reviewNudge = (frame: Frame) =>
+  `Judge the HTML against the review checkpoints (fit, spacing, hierarchy, contrast, alignment, realism) and fix any issues. When the design is finished, give whoever asked for it this link, where they judge it: ${frameLink(frame.canvasId, frame.id)}`
 
 export type ToolContent = { content: { type: 'text' | 'image'; [k: string]: unknown }[] }
 

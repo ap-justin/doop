@@ -40,8 +40,8 @@ type FramePreview = {
   height: number
   /** public render of the frame's CURRENT design, cache-busted per edit: the
    *  very image `get_frame_screenshot` returns by default (JPEG, scale 1, its
-   *  quality; `frameScreenshot` in previews.ts), so the card's load is usually
-   *  a cache hit, and a 1x frame is already far wider than a chat card.
+   *  quality; `frameScreenshot` in previews.ts), so a card after a screenshot
+   *  loads from cache, and a 1x frame is already far wider than a chat card.
    *  Empty for a one-off capture that has no matching public image. */
   image_url: string
   /** the canvas, scrolled to this frame */
