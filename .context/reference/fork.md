@@ -271,7 +271,8 @@ Where an entry here and another page disagree, this page is right.
   opening a page (15 s for a remote browser), 60 s for the health probe and 30 s to close a page before it is killed;
   a launch gets 90 s. A caller waiting for a frame image gets `RendererBusyError` after 25 s (`IMAGE_WAIT_MS` in
   `server/previews.ts`) while a render that has its page goes on into the image cache, so asking again joins it or finds
-  it done.
+  it done. A capture with `delay_ms` or `finish_animations: false` is kept only until a caller has it, and each
+  `GET /api/frames/:id/screenshot.png` starts a render of its own.
   Keep `RENDER_CONCURRENCY` at 2 or more: a frame that embeds another frame's `/i/` image waits for a second render
   while holding its own slot. Tests: `screenshotIdle.test.ts`, `previews.test.ts`.
 

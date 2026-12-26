@@ -236,6 +236,29 @@ describe('frameScreenshot', () => {
     expect(mocks.renderFrame).toHaveBeenCalledTimes(3)
   })
 
+  it('keeps a late natural capture for the next call, but not past a style change', async () => {
+    vi.useFakeTimers()
+    const f = frame({ canvasId: 'late', html: '<p>one</p>' })
+    const ask = () => frameScreenshot(f, 1, { delayMs: 500 }).then(String)
+    let finish: (image: Buffer) => void = () => {}
+    const slow = () => mocks.renderFrame.mockReturnValueOnce(new Promise<Buffer>((resolve) => (finish = resolve)))
+
+    slow()
+    const left = expect(ask()).rejects.toThrow(/busy/)
+    await vi.advanceTimersByTimeAsync(29_999)
+    await left
+    finish(Buffer.from('late'))
+    expect(await ask()).toBe('late')
+    expect(mocks.renderFrame).toHaveBeenCalledTimes(1)
+
+    slow()
+    const old = ask()
+    bumpStyle('late', tokenDependency('--ink'))
+    expect(await ask()).toBe('rendered')
+    finish(Buffer.from('old'))
+    expect(await old).toBe('old')
+  })
+
   it('is one render for twenty calls at once', async () => {
     const f = frame({ html: '<p>one</p>' })
     const shots = await Promise.all(Array.from({ length: 20 }, () => frameScreenshot(f, 1)))

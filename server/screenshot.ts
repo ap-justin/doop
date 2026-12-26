@@ -118,7 +118,7 @@ const PROTOCOL_TIMEOUT_MS = 60_000
    CPU out of its burst, a container's quota) can stretch the milliseconds a page takes to open
    into half a minute. Killing the browser then only adds to the load: a launch takes more CPU
    than a render. So a local browser is given up as wedged only past these limits; previews.ts
-   answers whoever waits for an image before any of them. */
+   answers whoever waits for a frame image before any of them. */
 const LOCAL_LAUNCH_TIMEOUT_MS = 90_000
 const LOCAL_PATIENCE = { openTimeoutMs: 60_000, probeTimeoutMs: 60_000, closeTimeoutMs: 30_000 }
 
@@ -213,6 +213,8 @@ const renderer = createRenderer({
       : launchBrowser(LOCAL_LAUNCH_TIMEOUT_MS, PROTOCOL_TIMEOUT_MS, { handleSignals: puppeteerHandlesSignals }),
   tuning: {
     maxConcurrent: renderConcurrency,
+    /* with two slots or more, thumbnails leave one for whoever is waiting for an image */
+    maxBackground: Math.max(1, Math.min(2, renderConcurrency - 1)),
     ...(remoteBrowserUrl ? {} : LOCAL_PATIENCE),
     ...poolTuning(),
     ...idleTuning(),

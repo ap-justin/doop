@@ -455,6 +455,20 @@ describe('a machine short of CPU', () => {
     expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
   })
 
+  it('leaves a slot for a waiting caller when only two pages render at once', async () => {
+    vi.stubEnv('RENDER_CONCURRENCY', '2')
+    vi.resetModules()
+    screenshot = await import('../server/screenshot.ts')
+
+    const thumbnail = await screenshot.openIsolatedPage({ priority: 'background' })
+    const nextThumbnail = screenshot.openIsolatedPage({ priority: 'background' })
+    const asked = await screenshot.openIsolatedPage()
+    expect(screenshot.rendererStatus()).toMatchObject({ active: 2, queued: 1 })
+
+    await Promise.all([thumbnail.close(), asked.close()])
+    await (await nextThumbnail).close()
+  })
+
   it('still replaces a browser that never opens a page', async () => {
     const wedged = fakeBrowser()
     wedged.createBrowserContext.mockImplementation(() => new Promise(() => {}))

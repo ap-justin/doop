@@ -42,8 +42,8 @@ const imgCache = new Map<string, { image: Promise<Rendered>; stamp: RenderStamp;
 /** A finished image: its bytes, or the storage key they rest under (`render/…`). */
 type Rendered = { buf: Buffer } | { stored: string }
 /* The longest a caller waits for an image. A render that has its page goes on without it and lands
-   in the cache, so asking again joins it or finds it done. A natural capture (`frameScreenshot`) is
-   only joined: it is never kept. */
+   in the cache, so asking again joins it or finds it done, except on
+   `/api/frames/:id/screenshot.png` (routes/exports.ts), where every request renders anew. */
 const IMAGE_WAIT_MS = 25_000
 const IMG_CACHE_MS = 5 * 60_000
 const IMG_CACHE_MAX = 200
@@ -77,7 +77,7 @@ export interface ImageRequest {
 export type ImageResult = ({ status: 'ok' } & Rendered) | { status: 'rate-limited' }
 
 /** Rejects when the render fails, and with a RendererBusyError when the image is not ready in time:
- *  the caller answers 500 or 503. */
+ *  the caller answers 500 or 503, or 404 for a layer that is not there. */
 export async function getImage(frame: Frame, req: ImageRequest): Promise<ImageResult> {
   const preview = req.preview && req.ext === 'jpg'
   /* Keep public files separate from downloads and agent checks, even in memory.
@@ -192,9 +192,6 @@ function imageKey(
   return `${id}:${ext}:${scale}:${quality}:${variant}:${crop}:${layer}`
 }
 
-/** Natural captures being rendered, so that asking again after a busy answer starts no second one. */
-const naturalCaptures = new Map<string, Promise<Buffer>>()
-
 /** JPEG quality of the picture an agent is shown, and of the preview card that loads the same image. */
 export const SCREENSHOT_QUALITY = 90
 
@@ -221,19 +218,16 @@ export async function frameScreenshot(
   }: { maxHeight?: number; finishAnimations?: boolean; delayMs?: number } = {},
 ): Promise<Buffer> {
   const crop = maxHeight !== undefined && maxHeight < frame.height ? maxHeight : ''
-  const key = imageKey(frame.id, 'jpg', scale, SCREENSHOT_QUALITY, 'card', '', crop)
+  /* A natural capture is a fresh moment, never the card's cached still: kept only until a caller has it. */
+  const natural = !finishAnimations || delayMs !== undefined
+  const key =
+    imageKey(frame.id, 'jpg', scale, SCREENSHOT_QUALITY, 'card', '', crop) +
+    (natural ? `:${finishAnimations}:${delayMs}` : '')
   /* the frame object itself, not a copy: what marks a whole document goes by identity (frameCompose.ts) */
   const render = () =>
     loadScreenshot().then(({ renderFrame }) =>
       renderFrame(frame, scale, { type: 'jpeg', quality: SCREENSHOT_QUALITY, maxHeight, finishAnimations, delayMs }),
     )
-  /* A natural capture is a fresh moment, never the card's cached still. */
-  if (!finishAnimations || delayMs !== undefined) {
-    const moment = `${key}:${frame.updatedAt}:${frame.rendered}:${finishAnimations}:${delayMs}`
-    const capture = naturalCaptures.get(moment) ?? render().finally(() => naturalCaptures.delete(moment))
-    naturalCaptures.set(moment, capture)
-    return inTime(capture)
-  }
   /* kept here, not in the bucket: the card that loads it is served from this origin, and most
      screenshots are never asked for again. Nothing is awaited between finding the cache without
      the image and this, so a burst of one image is one render, and the stamp is the frame as it
@@ -246,6 +240,7 @@ export async function frameScreenshot(
   }
   const pending = cachedImage(frame, key) ?? begin()
   const image = await inTime(pending)
+  if (natural && imgCache.get(key)?.image === pending) imgCache.delete(key)
   if ('buf' in image) return image.buf
   /* a browser asked for this image first and it rests in the bucket */
   const stored = await storage.getObject(image.stored)

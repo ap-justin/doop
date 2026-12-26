@@ -9,9 +9,9 @@ page: [INDEX.md](INDEX.md).
 - Server-side renderer (`server/renderBrowser.ts`, used by `server/screenshot.ts`): every headless
   Chromium page (frame images, MCP screenshots, the resident's checks, PDF
   exports, website imports) goes through one gate of `RENDER_CONCURRENCY` pages (default 4;
-  background thumbnails get at most 2, a waiting agent goes before a waiting thumbnail), a bounded
-  queue that refuses with `RendererBusyError` (HTTP 503 + Retry-After) and a lease that closes a
-  page held past 120s. Behind the gate is a pool of browsers: up to `RENDER_MAX_BROWSERS` live
+  background thumbnails get at most 2, and at most one fewer than `RENDER_CONCURRENCY` when it is two
+  or more; a waiting agent goes before a waiting thumbnail), a bounded queue that refuses with
+  `RendererBusyError` (HTTP 503 + Retry-After) and a lease that closes a page held past 120s. Behind the gate is a pool of browsers: up to `RENDER_MAX_BROWSERS` live
   ones, each holding at most `RENDER_PAGES_PER_BROWSER` pages at a time. A page goes to a live
   browser with room (a connected one before one still launching, the least loaded, the oldest on a
   tie, so a quiet server keeps to one browser and the rest idle out), and a browser is launched
@@ -22,8 +22,8 @@ page: [INDEX.md](INDEX.md).
   pool holds (browsers x pages each). Remote launches are paced at 3 per 1.25s (Cloudflare starts
   3 browsers a second for an account); a later one waits its turn.
   Every safeguard is per browser, and killing one leaves the others serving: a browser that
-  cannot open a page within 15s is killed with its process group and the open retried once on
-  another browser; a render that fails like a browser failure runs a health probe outside the gate
+  cannot open a page within 15s (60s for a local one) is killed with its process group and the open
+  retried once on another browser; a render that fails like a browser failure runs a health probe outside the gate
   and is retried once if the probe kills the browser; a browser is recycled after 500 pages or an
   hour (it drains its open pages first and no longer counts toward the pool), and a local one is
   closed after `RENDER_IDLE_CLOSE_MS` (2 min) with no page open, freeing its memory (0 keeps it;
