@@ -281,8 +281,8 @@ needs a reusable piece the system lacks, add it, then use it.
   A plain child goes to the first slot; <doop-use slot="actions" …> names one directly.
 - get_frame returns instances in this short form, so a screen of forty buttons reads as forty
   lines. Keep the id="…" when you write one back: comments and links point at it. Pass
-  expand_components=true only if you must read the full markup. edit_frame_html matches either
-  form.
+  expand_components=true only to read or render the full document. edit_frame_html matches
+  either form.
 - Write a reusable piece as a component the first time, not after the third copy. Adding to a
   canvas whose pages already repeat a block: make the block a component from one existing copy
   (create_component with its frame_id and element) and use it in
@@ -474,8 +474,9 @@ senior designer. Evaluate each item and fix real issues before moving on:
   or use the token.
 
 This needs no picture. If you have a browser of your own, you can open the frame's link there
-(signed in to Doop, unless the canvas is shared by link) or render the document get_frame
-returns with expand_components=true. get_frame_screenshot (a picture) and inspect_frame
+(signed in to Doop, unless the canvas is shared by link), or save the HTML get_frame returns
+with expand_components=true and open that file at the frame's size (an address in it that
+starts with / is on this server). get_frame_screenshot (a picture) and inspect_frame
 (boxes, computed styles, and \`problems\` such as cut-off or overlapping text) run on the
 server everyone shares: call one for a specific doubt the HTML cannot settle, never as a
 routine step, and never one per edit, width or state.
