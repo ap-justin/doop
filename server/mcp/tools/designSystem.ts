@@ -3,9 +3,10 @@ import { MAX_DECISION_CHARS } from '../../../shared/designDecisions.ts'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { TOOL_SHAPES } from '../../agentToolShapes.ts'
+import { DESIGN_BASE, DESIGN_BASE_BRIEF } from '../../guide.ts'
 import { listedGuidelines, readGuideline } from '../../sharedToolHandlers.ts'
 import * as actions from '../../actions.ts'
-import { text, err } from '../responses.ts'
+import { text, err, withNotesFirst } from '../responses.ts'
 import { agentName, type ToolContext } from '../context.ts'
 
 export function registerDesignSystemTools(server: McpServer, ctx: ToolContext): void {
@@ -47,7 +48,12 @@ export function registerDesignSystemTools(server: McpServer, ctx: ToolContext): 
       const result = readGuideline(canvas_id, name)
       if (!result.ok) return err(result.error)
       if (agent_name) actions.markGuidelinesSeen(canvas_id, agentKeyOf(actorFrom(agent_name)))
-      return await withFeedbackNotice(text(result.data), canvas_id, agent_name ? actorFrom(agent_name) : undefined)
+      const notes = name.trim().toLowerCase() === DESIGN_BASE ? [DESIGN_BASE_BRIEF] : []
+      return await withFeedbackNotice(
+        withNotesFirst(text(result.data), notes),
+        canvas_id,
+        agent_name ? actorFrom(agent_name) : undefined,
+      )
     },
   )
 

@@ -42,6 +42,7 @@ const resident = await import('../server/resident.ts')
 const screenshot = await import('../server/screenshot.ts')
 const website = await import('../server/website.ts')
 const { WebsiteCaptureUnavailableError } = await import('../server/websiteAccess.ts')
+const { DESIGN_BASE_BRIEF } = await import('../server/guide.ts')
 const propagation = await import('../server/propagation.ts')
 const { stillToCheck } = await import('../server/changeChecks.ts')
 const { instancesIn } = await import('../server/componentActions.ts')
@@ -428,6 +429,28 @@ it('looks up design resources on demand from both the CLI and API startup prompt
   expect(await exec(state, 'get_tokens', { name_pattern: '--sheet-*' })).toContain('--sheet-inset')
   expect(await exec(state, 'list_components', { query: 'pool booking' })).toContain('Shared pool booking button')
   expect(JSON.parse(await exec(state, 'list_fonts', {})).webFonts.length).toBeGreaterThan(0)
+})
+
+it('tells a run about the design base only on a canvas that has one', async () => {
+  const kickoffs: string[] = []
+  const model = {
+    provider: 'claude-local',
+    label: 'Claude CLI',
+    userId: OWNER,
+    runHarness(req: LocalHarnessRequest) {
+      kickoffs.push(req.prompt)
+      return Promise.resolve({ success: false, text: 'End of test' })
+    },
+  }
+  const task = { status: 'Design a settings screen' }
+  actions.setGuideline(canvasId, 'brand', '# Brand', actor())
+  await runCard(model, task)
+  actions.setGuideline(canvasId, 'design-base', '# Base', actor())
+  await runCard(model, task)
+
+  expect(kickoffs).toHaveLength(2)
+  expect(kickoffs[0]).not.toContain(DESIGN_BASE_BRIEF)
+  expect(kickoffs[1]).toContain(DESIGN_BASE_BRIEF)
 })
 
 describe('a run on the Claude Plan', () => {

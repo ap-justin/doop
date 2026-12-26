@@ -145,6 +145,15 @@ and fonts they share, so create those as tokens before your first new frame inst
 copying hex values from page to page. Leave the existing frames as they are unless asked,
 and offer to move them onto the tokens when you finish.`
 
+/** A style guide with this name is its canvas's design base: it fixes the look, so it takes the
+ *  place of the mood, exemplar and typeface advice above. The name is the whole mark, so
+ *  set_guidelines sets it and a copied canvas keeps it. */
+export const DESIGN_BASE = 'design-base'
+
+/** Said only on a canvas with a design base, where the canvas is known (get_canvas, get_guidelines
+ *  and a resident run's kickoff): get_guide serves every canvas the same text and cannot tell. */
+export const DESIGN_BASE_BRIEF = `This canvas has a design base: its style guide "${DESIGN_BASE}". That guide is the design brief here, so read it with get_guidelines before designing and follow it. On this canvas it replaces the general advice on mood, exemplar and typeface (the "Design brief" and "Design quality" sections): choose no mood, skip search_inspiration, follow no exemplar page, and use the base's typefaces even if that advice calls them default faces. Colors and styling that advice warns against are right when the base asks for them. Redesign directions all keep the base and differ in layout and density. Everything else still applies: tokens, components, realistic content, real logos and screenshot reviews. Where the base is silent, follow the canvas's tokens, components and existing frames.`
+
 /** How to wire a clickable prototype — shared by the MCP guide and the resident agents' system prompt. */
 export const PROTOTYPES = `When a human asks for a clickable prototype or a flow, wire the screens with data attributes on
 the element that triggers each step (edit_frame_html is enough; they are inert on the canvas and

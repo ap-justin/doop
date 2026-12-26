@@ -10,6 +10,7 @@ import { MAX_CANVAS_NAME, MAX_PAGE_NAME } from '../shared/pages.ts'
 import { MAX_GUIDELINE_CHARS, MAX_GUIDELINE_TITLE_CHARS } from './actions.ts'
 import { BACKGROUND_SLOTS, BACKGROUND_STYLES, BACKGROUND_TONES } from './backgrounds.ts'
 import { FIT_AXES, FIT_ON } from './frameFit.ts'
+import { DESIGN_BASE } from './guide.ts'
 import { IMAGE_ASPECTS, IMAGE_QUALITIES } from './imageGen.ts'
 import { insightsInput, pagesInput } from './posthog/insights.ts'
 
@@ -93,7 +94,11 @@ export const TOOL_SHAPES = {
   list_guidelines: {},
   get_guidelines: { name: z.string().describe('Doc name from get_canvas / list_guidelines, e.g. "feature-image"') },
   set_guidelines: {
-    name: z.string().describe('Doc slug, e.g. "feature-image" (a-z, 0-9, hyphens)'),
+    name: z
+      .string()
+      .describe(
+        `Doc slug, e.g. "feature-image" (a-z, 0-9, hyphens). "${DESIGN_BASE}" is reserved: that guide fixes the canvas's whole look and replaces choosing one, so use it only when a person asks for a design base`,
+      ),
     markdown: z
       .string()
       .max(MAX_GUIDELINE_CHARS)
