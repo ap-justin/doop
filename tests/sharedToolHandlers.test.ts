@@ -156,6 +156,8 @@ describe('MCP status across a pause', () => {
         done,
       })
       expect(result).not.toContain('set_status')
+      /* only the end of the stream carries the link to hand over */
+      expect(result.includes(`/c/${canvasId}?frame=${frameId}`)).toBe(done)
       expect(live()).toBe(status)
     }
   })

@@ -154,9 +154,9 @@ the package; the dashboard rejects them.
 
 ## Test the app
 
-Connect your instance through the ChatGPT plugin settings. Run a brief and check that the preview card
-renders and “Open in Doop” opens the right canvas. Revoke the token and check that the next call asks
-you to sign in again.
+Connect your instance through the ChatGPT plugin settings. Ask for an edit to an existing
+frame and check that the preview card renders and “Open in Doop” opens the right canvas. Revoke the token
+and check that the next call asks you to sign in again.
 
 Example prompts for the listing:
 

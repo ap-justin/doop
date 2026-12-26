@@ -55,7 +55,7 @@ export function registerInspectionTools(server: McpServer, ctx: ToolContext): vo
       title: 'Screenshot a frame',
       _meta: previewMeta('Rendering the frame…', 'Frame rendered'),
       description:
-        'Render a frame and return a screenshot of it (a JPEG). For one specific doubt the HTML cannot settle: never a routine step, and never one per edit, width or state. To show someone a design, give them its link: /c/<canvas_id>?frame=<frame_id>.',
+        'Render a frame and return a screenshot of it (a JPEG). For one specific doubt the HTML cannot settle: never a routine step, and never one per edit, width or state. To show someone a design, give them its link on this server: /c/<canvas_id>?frame=<frame_id>.',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: {
         ...frameScreenshotParameters.shape,

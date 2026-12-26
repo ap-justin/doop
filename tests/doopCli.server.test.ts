@@ -249,12 +249,21 @@ describe('the doop CLI', () => {
     const pushed = await doop(['push', 'designs/hero.html', '--width', '800', '--height', '600'])
     expect(pushed.code).toBe(0)
     expect(pushed.stdout).toMatch(/created\s+designs\/hero\.html → Hero/)
-    expect(pushed.stdout).toMatch(new RegExp(`link: ${server.base}/c/[\\w-]+\\?frame=[\\w-]+`))
     expect(readFileSync(file, 'utf8')).toContain('<h1>Hello</h1>')
 
-    const { frames } = await json<{ frames: { name: string; size: string; file: string }[] }>(['frames'])
+    const { canvas, frames } = await json<{
+      canvas: { id: string }
+      frames: { id: string; name: string; size: string; file: string }[]
+    }>(['frames'])
     expect(frames).toEqual([expect.objectContaining({ name: 'Hero', size: '800×600', file: 'designs/hero.html' })])
-    expect((await doop(['push'])).stdout).toContain('nothing to push')
+    const link = `${server.base}/c/${canvas.id}`
+    expect(pushed.stdout).toContain(`link: ${link}?frame=${frames[0]!.id}\n`)
+
+    /* with nothing left to send, a push still gives the link, and needs no key */
+    const signedOut = await doop(['push'], work, { DOOP_CONFIG_DIR: join(home, 'signed-out'), DOOP_API_KEY: '' })
+    expect(signedOut).toMatchObject({ code: 0, stdout: expect.stringContaining('nothing to push') })
+    expect(signedOut.stdout).toContain(`link: ${link}\n`)
+    expect(await json(['push'])).toMatchObject({ link })
   })
 
   it('pushes an edit', async () => {
@@ -415,6 +424,9 @@ describe('the doop CLI', () => {
     expect(usage).toContain('<doop-use')
     writeFileSync(join(work, 'designs/card.html'), `<main><h2>Card</h2>${usage}</main>`)
     expect((await doop(['push', 'designs/card.html', '--width', '400', '--height', '300'])).code).toBe(0)
+    /* several frames in one push: the link opens the canvas, not one of them */
+    const both = await doop(['push', 'designs/hero.html', 'designs/card.html', '--force'])
+    expect(both.stdout).toMatch(/^link: \S+\/c\/[\w-]+$/m)
     /* the frame's file stays a reference to the component */
     const card = readFileSync(join(work, 'designs/card.html'), 'utf8')
     expect(card).toContain('<doop-use')

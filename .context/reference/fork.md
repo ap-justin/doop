@@ -247,7 +247,8 @@ Where an entry here and another page disagree, this page is right.
   review checkpoints and give whoever asked for the design its link. Screenshots, `inspect_frame` and exports render on
   the server, so a text here never makes one a routine step; upstream asks for a screenshot after every write, so a sync
   can bring that back. The Doop Agent still looks at what it changed (`server/changeChecks.ts`): notes it shares with
-  MCP name no picture tool for that.
+  MCP name no picture tool for that. Tests: `lazyFrameHtml.server.test.ts`, `sharedToolHandlers.test.ts`,
+  `doopCli.server.test.ts`.
 
 ## Comments and typing
 

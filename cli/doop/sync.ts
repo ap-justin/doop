@@ -5,7 +5,7 @@ import type { Context, Outcome } from './context.ts'
 import { EXIT, usage } from './errors.ts'
 import { changedFrames, pullFrames, pushFrames } from './frames.ts'
 import { expandFrame } from './look.ts'
-import { PROJECT_DIR, componentBase, projectPath, requireProject, type Project } from './project.ts'
+import { PROJECT_DIR, componentBase, projectPath, requireProject, resolveServer, type Project } from './project.ts'
 
 /**
  * `doop pull` and `doop push`: a canvas's components and frames to and from the linked
@@ -37,14 +37,12 @@ function linked(context: Context): Project {
   return project
 }
 
-function outcome(parts: SyncPart[], empty: string, conflictHint: (file: string) => string, next?: string): Outcome {
+function outcome(parts: SyncPart[], empty: string, conflictHint: (file: string) => string, link?: string): Outcome {
   const lines = parts.flatMap((part) => part.lines)
-  const conflicts = parts.flatMap((part) => part.conflicts)
-  const data = { components: parts[0]?.results ?? [], frames: parts[1]?.results ?? [] }
-  if (!lines.length) return { text: empty, data }
-  const [first] = conflicts
+  const [first] = parts.flatMap((part) => part.conflicts)
+  const data = { components: parts[0]?.results ?? [], frames: parts[1]?.results ?? [], ...(link ? { link } : {}) }
   if (first) return { text: [...lines, '', conflictHint(first)].join('\n'), data, exitCode: EXIT.conflict }
-  return { text: [...lines, ...(next ? ['', next] : [])].join('\n'), data }
+  return { text: [...(lines.length ? lines : [empty]), ...(link ? ['', `link: ${link}`] : [])].join('\n'), data }
 }
 
 export async function pull(context: Context): Promise<Outcome> {
@@ -91,13 +89,14 @@ export async function push(context: Context): Promise<Outcome> {
   const landed = (frames.results as { outcome: string; id: string }[]).filter(
     (entry) => entry.outcome === 'pushed' || entry.outcome === 'created',
   )
-  const canvas = `${context.connection.server}/c/${context.canvasId()}`
+  /* not `context.connection`: a push with nothing to send needs no key */
+  const canvas = `${resolveServer(context.env, context.flags, project)}/c/${context.canvasId()}`
   return outcome(
     [components, frames],
     'nothing to push: no tracked file has changed',
     (file) =>
       `conflict: the canvas changed since the last pull. \`doop pull ${file} --force\` takes the canvas, ` +
       `\`doop push ${file} --force\` takes the file.`,
-    `link: ${landed.length === 1 ? `${canvas}?frame=${encodeURIComponent(landed[0]!.id)}` : canvas}`,
+    landed.length === 1 ? `${canvas}?frame=${encodeURIComponent(landed[0]!.id)}` : canvas,
   )
 }

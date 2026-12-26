@@ -85,7 +85,8 @@ the same canvas. `.doop/state.json` and the generated files beside it are ignore
 
 To tell the coding agents that work in a repository about Doop, run `doop init`: it adds a short block to
 `AGENTS.md` and, with `--skill` or in a repository set up for Claude, a Claude Code skill. Both point the agent
-at `doop guide`, which explains the loop and Doop's design conventions.
+at `doop guide`, which explains the loop and Doop's design conventions. Run it again after updating the CLI:
+it replaces both with the current text.
 
 `doop wait` remembers the newest comment it has seen in `.doop/state.json`, so a comment left while the agent
 was busy is the first thing the next `doop wait` reports.
@@ -116,7 +117,7 @@ Each component on the canvas is three files in `designs/components/`:
 
 Edit them and `doop push`: every instance on the canvas follows. A new component is a new `.html` there, pushed
 by path. In a frame, an instance is a `<doop-use component="Button" label="Save">` tag, so a frame file opened
-in a browser does not show its components. To see the real page:
+in a browser does not show its components. The frame's link shows the real page. To get it as a file:
 
 ```bash
 doop screenshot designs/hero.html   # a JPEG of the rendered frame

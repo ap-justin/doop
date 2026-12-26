@@ -21,9 +21,10 @@ your own tools, and images land on disk instead of in your context.
 ## Rules
 
 - When the design is finished, give whoever asked for it the link \`doop push\` prints: they open it
-  and judge it there. \`doop screenshot <file>\` (an image) and \`doop inspect <file>\` (overflow,
-  clipped text and overlaps, as data) render on the server: use one for a specific doubt the HTML
-  cannot settle, never as a routine step after a push.
+  and judge it there. After one frame it opens on that frame: for a design of several, cut
+  \`?frame=…\` off so it opens the whole canvas. \`doop screenshot <file>\` (an image) and
+  \`doop inspect <file>\` (overflow, clipped text and overlaps, as data) render on the server: use
+  one for a specific doubt the HTML cannot settle, never as a routine step after a push.
 - A new design is a new file: write designs/pricing.html, then
   \`doop push designs/pricing.html --width 1440 --height 900\`.
 - Keep every data-doop-* attribute you find in a file: comments, links and prototype wiring hang

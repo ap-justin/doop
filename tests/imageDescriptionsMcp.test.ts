@@ -98,6 +98,16 @@ it('get_canvas lists a frame’s images, pending ones included, and says how to 
   expect(frames.find((f) => f.id === 'design')).not.toHaveProperty('images')
   expect(body.note).toContain('Frames with `images`')
   await client.close()
+
+  /* each surface is told to use the screenshot tool it has */
+  expect(body.note).toContain('get_frame_screenshot')
+  const run = await execTool(
+    { type: 'tool_use', id: 'canvas', name: 'get_canvas', input: {} },
+    CANVAS,
+    resolveActor({ name: 'Doop', kind: 'agent' }),
+    newRunState(),
+  )
+  expect(JSON.parse(String(run.content)).note).toContain('screenshot_frame')
 })
 
 it('get_frame carries the same images beside the HTML', async () => {
