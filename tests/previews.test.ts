@@ -259,7 +259,7 @@ describe('frameScreenshot', () => {
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('render.late canvas=heavy'), failure)
   })
 
-  it('keeps a natural capture that finished after its caller left for the next call', async () => {
+  it('keeps a natural capture for the next call when its first caller had stopped waiting', async () => {
     vi.useFakeTimers()
     const f = frame({ canvasId: 'late' })
     const ask = () => frameScreenshot(f, 1, { delayMs: 500 }).then(String)

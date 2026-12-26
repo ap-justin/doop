@@ -3,6 +3,8 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { afterEach, expect, it, vi } from 'vitest'
 import { extensions } from '../server/extensions.ts'
+import * as previews from '../server/previews.ts'
+import { RendererBusyError } from '../server/renderBrowser.ts'
 import { mountFrameImageRoutes } from '../server/routes/assets.ts'
 import { store } from '../server/store.ts'
 import type { Frame } from '../shared/types.ts'
@@ -11,21 +13,38 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('downloads a registered frame format and limits expensive renders per IP', async () => {
-  const frame: Frame = {
-    id: 'card',
-    canvasId: 'canvas',
-    pageId: 'page',
-    name: '  Card/ "Front"! ',
-    x: 0,
-    y: 0,
-    width: 200,
-    height: 100,
-    html: '<p>Front</p>',
-    createdAt: 1,
-    updatedAt: 1,
-    updatedBy: 'Ada',
+const frame: Frame = {
+  id: 'card',
+  canvasId: 'canvas',
+  pageId: 'page',
+  name: '  Card/ "Front"! ',
+  x: 0,
+  y: 0,
+  width: 200,
+  height: 100,
+  html: '<p>Front</p>',
+  createdAt: 1,
+  updatedAt: 1,
+  updatedBy: 'Ada',
+}
+
+it('tells a caller when to ask again while the renderer is busy', async () => {
+  vi.spyOn(store, 'getFrame').mockReturnValue(frame)
+  vi.spyOn(previews, 'getImage').mockRejectedValue(new RendererBusyError('full'))
+  const app = express()
+  mountFrameImageRoutes(app)
+  const server = app.listen(0, '127.0.0.1')
+  try {
+    await once(server, 'listening')
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/i/${frame.id}.png`)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Retry-After')).toBe('10')
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
   }
+})
+
+it('downloads a registered frame format and limits expensive renders per IP', async () => {
   vi.spyOn(store, 'getFrame').mockReturnValue(frame)
   const load = vi.spyOn(store, 'renderableFrame').mockResolvedValue(frame)
   const render = vi.fn(async (source: Frame) => Buffer.from(source.html))

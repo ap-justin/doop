@@ -81,6 +81,7 @@ page: [INDEX.md](INDEX.md).
   - `where` values: `route.unhandled` (the last error handler, `routeErrorAnswer` in `server/http.ts`: every
     route without a catch of its own), `process.unhandled_rejection`, `pages.duplicate`, `canvas.duplicate`,
     `canvas.people`, `community.copy`, `render` (frame images, screenshots, PDF export),
+    `render.late` (a frame image that failed after its caller was told the renderer is busy),
     `assets.read`, `backgrounds.read`, `avatar.upload`, `fonts.upload`, `fonts.delete`,
     `folders.write`, `agents.create|update|delete`, `skills.create|update|delete`,
     `workspaces.sharing_policy|delete|set_role|remove_member`, `billing.webhook`, `billing.webhook_crashed`,

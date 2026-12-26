@@ -79,6 +79,6 @@ export function layerExport(frame: Frame, ref: LayerRef, req: LayerExportRequest
     image_url: base,
     download_url: `${base}&download`,
     scale,
-    note: `Public URL, no auth needed: the frame rendered whole and cut to this layer's box (up to ${exportPixelSize(frame, scale).width}px wide), so inherited styles and the background behind it are in the picture. It re-renders when the frame changes; it answers 404 if the layer is gone or has no visible size. To publish, fetch it and upload the bytes, or hotlink it.`,
+    note: `Public URL, no auth needed: the frame rendered whole and cut to this layer's box (up to ${exportPixelSize(frame, scale).width}px wide), so inherited styles and the background behind it are in the picture. It re-renders when the frame changes; it answers 404 if the layer is gone or has no visible size. A 503 means it is still rendering: ask again after the seconds in Retry-After. To publish, fetch it and upload the bytes, or hotlink it.`,
   }
 }

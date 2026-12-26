@@ -7,6 +7,7 @@ import {
   fullFrameRenderScale,
 } from '../../shared/exportScale'
 import { MAX_LAYER_SELECTOR_CHARS } from '../../shared/elementId'
+import { fetchImage } from '../../shared/fetchImage'
 import type { Frame } from '../../shared/types'
 import { isDesktopShell } from './shell'
 import { inspectElement } from './frameBridge'
@@ -290,19 +291,6 @@ function exportName(frame: Frame, element?: ElementTarget): string {
   return `${frameName} - ${safeName(element.name) || 'element'}`
 }
 
-const MAX_IMAGE_ASKS = 3
-
-/** An image the server renders. A busy renderer answers 503 before the picture is done and goes on
- *  with it, so asking again joins that render or finds it finished. */
-async function fetchImage(url: string, timeoutMs = EXPORT_TIMEOUT_MS): Promise<Response> {
-  for (let asks = 1; ; asks++) {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
-    const retryAfter = res.headers.get('Retry-After')
-    if (res.status !== 503 || !retryAfter || asks === MAX_IMAGE_ASKS) return res
-    await delay(Math.min(Number(retryAfter) || 0, 60) * 1000)
-  }
-}
-
 async function fetchFile(
   url: string,
   label: string,
@@ -581,7 +569,7 @@ async function copyPng(frame: Frame, wanted: number, element?: ElementTarget): P
     if (local) return local
     try {
       const target = serverRasterTarget(frame, 'png', scale, clip, element)
-      const res = await fetchImage(target.url)
+      const res = await fetchImage(target.url, EXPORT_TIMEOUT_MS)
       if (res.ok) {
         const whole = await res.blob()
         return target.clip ? await cropRaster(whole, target.clip, { scale: target.scale, type: 'png' }) : whole
