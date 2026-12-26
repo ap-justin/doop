@@ -54,8 +54,8 @@ export const workBudgetRefusal: express.ErrorRequestHandler = (error, _req, res,
   res.status(422).json({ error: error.message, code: 'work_budget_exceeded' })
 }
 
-/** A full render queue is a 503 with Retry-After, not a 500: the renderer is
- *  healthy, only busy, and the client should come back in a few seconds. */
+/** A busy renderer (a full queue, an image not ready in time) is a 503 with
+ *  Retry-After, not a 500: the client should come back in a few seconds. */
 export function sendRenderFailure(res: express.Response, error: unknown, fallback = 'render failed') {
   if (error instanceof RendererBusyError) {
     res.set('Retry-After', '10')

@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { parse as parseDocument, parseFragment as parseDocumentFragment } from 'parse5'
 import { env } from './env.ts'
 import { transaction } from './journal.ts'
+import { threadCpuMs } from './threadCpu.ts'
 
 /**
  * How much one operation may make the component engine do. The engine is
@@ -14,9 +15,9 @@ import { transaction } from './journal.ts'
  * time spent in it. Over either limit the parse is refused with a
  * WorkBudgetError: a request path answers with it, the queue skips the frame.
  *
- * The time limit counts time inside the parser, not wall time since the
- * operation began: a tool call that awaits a render for ten seconds has done
- * no work here, and must not be refused for it.
+ * The time limit counts CPU time inside the parser, not wall time: a tool call
+ * that awaits a render for ten seconds has done no work here, and a parse that
+ * waits for a CPU on a busy machine is no heavier for it. Neither wait is charged.
  *
  * Work outside any operation (a timer, a socket message) is counted per turn of
  * the event loop and only logged when it goes over: refusing it would throw
@@ -24,7 +25,7 @@ import { transaction } from './journal.ts'
  *
  * Restyling frames after a token change costs string work more than parsing
  * and needs a time limit of
- * its own, charged frame by frame (`restyleWork`).
+ * its own, in elapsed time, charged frame by frame (`restyleWork`).
  */
 
 export type BudgetReason = 'bytes' | 'time' | 'restyle'
@@ -203,12 +204,12 @@ function timed<T>(bytes: number, run: () => T): T {
   const operation = scoped ?? unscopedWork()
   operation.parsedBytes += bytes
   enforce(operation, !!scoped)
-  const started = performance.now()
+  const started = threadCpuMs()
   let result: T
   try {
     result = run()
   } finally {
-    operation.parseMs += performance.now() - started
+    operation.parseMs += threadCpuMs() - started
   }
   enforce(operation, !!scoped)
   return result

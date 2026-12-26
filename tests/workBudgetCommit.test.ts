@@ -681,8 +681,11 @@ afterEach(async () => {
 })
 
 function ownClock() {
-  const real = performance.now.bind(performance)
-  vi.spyOn(performance, 'now').mockImplementation(() => real() + slow.offset)
+  const real = process.threadCpuUsage.bind(process)
+  vi.spyOn(process, 'threadCpuUsage').mockImplementation(() => {
+    const { user, system } = real()
+    return { user: user + slow.offset * 1000, system }
+  })
 }
 
 describe('the time budget', () => {

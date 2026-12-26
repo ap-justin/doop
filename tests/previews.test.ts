@@ -185,6 +185,8 @@ const card = (over: Partial<Parameters<typeof getImage>[1]> = {}) =>
   req({ ext: 'jpg', scale: 1, quality: 90, reuseStored: false, card: true, ...over })
 
 describe('frameScreenshot', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('renders a JPEG once and answers an unchanged frame from the cache', async () => {
     const f = frame({ html: '<p>one</p>' })
     expect((await frameScreenshot(f, 1)).toString()).toBe('rendered')
@@ -209,6 +211,29 @@ describe('frameScreenshot', () => {
     expect(mocks.renderFrame).toHaveBeenCalledTimes(3)
     await frameScreenshot({ ...f, updatedAt: 2 }, 2)
     expect(mocks.renderFrame).toHaveBeenCalledTimes(4)
+  })
+
+  it('answers busy when a render takes too long, and asking again gets that same render', async () => {
+    vi.useFakeTimers()
+    let finish: (image: Buffer) => void = () => {}
+    mocks.renderFrame.mockReturnValue(new Promise<Buffer>((resolve) => (finish = resolve)))
+    const f = frame()
+    const picture = req()
+    const ask = () => [
+      frameScreenshot(f, 1),
+      frameScreenshot(f, 1, { finishAnimations: false }),
+      getImage(f, picture).then(bytes),
+    ]
+
+    const refused = ask().map((image) => expect(image).rejects.toThrow(/busy .* try again/))
+    await vi.advanceTimersByTimeAsync(29_999)
+    await Promise.all(refused)
+
+    const again = Promise.all(ask())
+    finish(Buffer.from('slow'))
+    expect((await again).map(String)).toEqual(['slow', 'slow', 'slow'])
+    /* one for each kind of image; asking again began none */
+    expect(mocks.renderFrame).toHaveBeenCalledTimes(3)
   })
 
   it('is one render for twenty calls at once', async () => {

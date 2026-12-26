@@ -8,8 +8,7 @@ const WARM_UP = { RENDER_WARM_UP: '1', REMOTE_BROWSER_URL: '' }
 const rendererCounters = async (server: Server) => (await fetch(`${server.base}/healthz/renderer`)).json()
 
 /* These tests never ask for a render, and /healthz/renderer only reads counters, so a page served
-   is the warm-up's. On a cold runner the first launch can run into puppeteer's 30 s limit, and the
-   renderer then launches once more. */
+   is the warm-up's. A cold runner can take many seconds over the first launch. */
 const warmedUp = (server: Server) =>
   vi.waitFor(
     async () => {

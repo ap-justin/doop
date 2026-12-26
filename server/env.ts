@@ -226,7 +226,7 @@ const schema = {
      serve GET /test/mail, the mail sent to an address, links and all (server/index.ts) */
   DOOP_TEST_HOOKS: bool({ default: false }),
   /* what one operation (a request, a tool call, one frame of the propagation queue) may
-     hand the component engine's HTML parser, and how long it may spend in it
+     hand the component engine's HTML parser, and how much CPU time it may spend in it
      (server/workBudget.ts); 0 lifts a limit */
   DOOP_WORK_BUDGET_PARSE_MB: nonNegativeInt({ default: 96 }),
   DOOP_WORK_BUDGET_MS: nonNegativeInt({ default: 2000 }),

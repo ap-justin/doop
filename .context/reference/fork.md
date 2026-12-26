@@ -266,6 +266,14 @@ Where an entry here and another page disagree, this page is right.
   writes still waiting. A process without `installShutdown` (a test worker, a script) keeps puppeteer's handlers, so a
   signal still closes its Chromium. Tests: `screenshotIdle.test.ts`, `rendererWarmUp.server.test.ts`,
   `shutdownSignals.server.test.ts`.
+- A local Chromium shares the machine's CPU, so on a throttled machine it is slow, not stuck, and replacing it costs
+  more CPU than the render that was waiting. `LOCAL_PATIENCE` in `server/screenshot.ts` gives it 60 s for each step of
+  opening a page (15 s for a remote browser), 60 s for the health probe and 30 s to close a page before it is killed;
+  a launch gets 90 s. A caller waiting for a frame image gets `RendererBusyError` after 25 s (`IMAGE_WAIT_MS` in
+  `server/previews.ts`) while a render that has its page goes on into the image cache, so asking again joins it or finds
+  it done.
+  Keep `RENDER_CONCURRENCY` at 2 or more: a frame that embeds another frame's `/i/` image waits for a second render
+  while holding its own slot. Tests: `screenshotIdle.test.ts`, `previews.test.ts`.
 
 ## Migrations and CI
 

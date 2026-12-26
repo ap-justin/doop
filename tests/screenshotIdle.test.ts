@@ -64,6 +64,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true })
 })
@@ -406,5 +407,65 @@ describe('failures and concurrency', () => {
     await isolated.close()
     await vi.advanceTimersByTimeAsync(IDLE_MS)
     expect(browsers[0]?.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a machine short of CPU', () => {
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+  it('waits for a browser that is only slow to open and close a page, and launches no other', async () => {
+    const slow = fakeBrowser()
+    slow.createBrowserContext.mockImplementation(async () => {
+      await wait(40_000)
+      return { close: () => wait(20_000), newPage: async () => slow.page }
+    })
+    puppeteerMocks.launch.mockResolvedValueOnce(slow)
+
+    const opening = screenshot.openIsolatedPage()
+    await vi.advanceTimersByTimeAsync(40_000)
+    const isolated = await opening
+    expect(isolated.page).toBe(slow.page)
+
+    const closing = isolated.close()
+    await vi.advanceTimersByTimeAsync(20_000)
+    await closing
+    expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
+    expect(slow.close).not.toHaveBeenCalled()
+  })
+
+  it('keeps a browser whose render timed out when its health probe is only slow', async () => {
+    vi.stubEnv('RENDER_IDLE_CLOSE_MS', '0')
+    vi.resetModules()
+    screenshot = await import('../server/screenshot.ts')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const slow = fakeBrowser()
+    slow.createBrowserContext.mockImplementation(async () => {
+      await wait(40_000)
+      const page = { setContent: () => new Promise(() => {}), evaluate: async () => 1 }
+      return { close: async () => {}, newPage: async () => page }
+    })
+    puppeteerMocks.launch.mockResolvedValueOnce(slow)
+
+    const rendering = screenshot.warmUpRenderer()
+    /* 40 s to open, the render's own 45 s, 40 s for the probe */
+    await vi.advanceTimersByTimeAsync(125_000)
+    await rendering
+
+    expect(slow.close).not.toHaveBeenCalled()
+    expect(puppeteerMocks.launch).toHaveBeenCalledOnce()
+  })
+
+  it('still replaces a browser that never opens a page', async () => {
+    const wedged = fakeBrowser()
+    wedged.createBrowserContext.mockImplementation(() => new Promise(() => {}))
+    puppeteerMocks.launch.mockResolvedValueOnce(wedged)
+
+    const opening = screenshot.openIsolatedPage()
+    await vi.advanceTimersByTimeAsync(60_000)
+    const isolated = await opening
+
+    expect(isolated.page).toBe(browsers[0]?.page)
+    expect(wedged.close).toHaveBeenCalled()
+    await isolated.close()
   })
 })
