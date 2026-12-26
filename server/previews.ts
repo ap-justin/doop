@@ -156,18 +156,18 @@ export async function getImage(frame: Frame, req: ImageRequest): Promise<ImageRe
     remember(key, pending, stamp)
   }
 
-  return { status: 'ok', ...(await inTime(pending)) }
+  return { status: 'ok', ...(await inTime(frame, pending)) }
 }
 
-/** `image`, or a RendererBusyError when it is not ready within IMAGE_WAIT_MS. */
-export function inTime<T>(image: Promise<T>): Promise<T> {
+/** `image` of `frame`, or a RendererBusyError when it is not ready within IMAGE_WAIT_MS. */
+export function inTime<T>({ canvasId }: Pick<Frame, 'canvasId'>, image: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const tooLate = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       /* this caller already has its answer, so a failure from here on is reported here */
       image.catch((error: unknown) => {
         if (!(error instanceof RendererBusyError || error instanceof LayerNotFoundError))
-          reportError(error, { where: 'render.late' })
+          reportError(error, { where: 'render.late', canvasId })
       })
       reject(new RendererBusyError('the image is not ready yet'))
     }, IMAGE_WAIT_MS)
@@ -248,7 +248,7 @@ export async function frameScreenshot(
     return rendering
   }
   const pending = cachedImage(frame, key) ?? begin()
-  const image = await inTime(pending)
+  const image = await inTime(frame, pending)
   if (natural && imgCache.get(key)?.image === pending) imgCache.delete(key)
   if ('buf' in image) return image.buf
   /* a browser asked for this image first and it rests in the bucket */
@@ -258,8 +258,8 @@ export async function frameScreenshot(
      for the calls that found it with this one, the next screenshot and the card, which would
      otherwise answer 500. The first call back from the bucket begins it; the rest find it */
   const current = cachedImage(frame, key)
-  const replacement = await inTime(current && current !== pending ? current : begin())
-  return 'buf' in replacement ? replacement.buf : inTime(render())
+  const replacement = await inTime(frame, current && current !== pending ? current : begin())
+  return 'buf' in replacement ? replacement.buf : inTime(frame, render())
 }
 
 /** A timed capture belongs to one chat card. A public request can only

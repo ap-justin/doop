@@ -101,16 +101,27 @@ it('marks a batch busy and retries only a rate-limited file before moving to the
   expect(isFrameExporting('other')).toBe(false)
 })
 
-it('asks again for a batch file the renderer is still busy with', async () => {
-  const request = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json({ error: 'busy' }, { status: 503, headers: { 'Retry-After': '0' } }))
-    .mockResolvedValueOnce(new Response('one'))
-    .mockResolvedValueOnce(new Response('two'))
-  vi.stubGlobal('fetch', request)
-  await downloadFrameExports([frame, { ...frame, id: 'other' }], 'jpg')
-  expect(request).toHaveBeenCalledTimes(3)
-  expect(clicked).toHaveLength(2)
+/** Answers "busy" until the `nth` request. */
+const busyUntil = (nth: number, body: string) => {
+  let asks = 0
+  return vi.fn(async () =>
+    ++asks < nth
+      ? Response.json({ error: 'The renderer is busy' }, { status: 503, headers: { 'Retry-After': '0' } })
+      : new Response(body),
+  )
+}
+
+it('asks again for a picture the renderer is still busy with, and gives up after three times', async () => {
+  vi.stubGlobal('fetch', busyUntil(3, 'png-bytes'))
+  await downloadFrameExport(frame, 'png')
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(clicked).toHaveLength(1)
+
+  vi.stubGlobal('fetch', busyUntil(4, 'png-bytes'))
+  await downloadFrameExport(frame, 'png')
+  expect(fetch).toHaveBeenCalledTimes(3)
+  expect(clicked).toHaveLength(1)
+  expect(useStore.getState().notice).toMatchObject({ text: 'The renderer is busy', busy: false })
 })
 
 it('moves past a file after two failed retries and reports how many downloads succeeded', async () => {
@@ -340,6 +351,15 @@ it('copies the PNG, handing the clipboard the pending render so the click still 
   expect(await written[0]!.text()).toBe('png-bytes')
   expect(clicked).toHaveLength(0)
   expect(useStore.getState().notice).toMatchObject({ text: 'PNG copied', busy: false })
+})
+
+it('copies a PNG the renderer was still busy with', async () => {
+  vi.stubGlobal('fetch', busyUntil(2, 'png-bytes'))
+  const { written } = stubClipboard()
+
+  await copyFramePng(frame)
+
+  expect(await written[0]!.text()).toBe('png-bytes')
 })
 
 it('reports the server error when the PNG to copy fails to render', async () => {

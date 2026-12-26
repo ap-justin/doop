@@ -169,7 +169,7 @@ function report(outcome: string | null, warnings?: string[], downloads?: NoticeD
  *  frame was too big for). */
 type Fetched =
   | { ok: true; blob: Blob; fileName: string; warnings?: string[]; note?: string }
-  | { ok: false; message: string; /** set when the server asked us to wait (a 429 or 503) */ retryAfterMs?: number }
+  | { ok: false; message: string; /** set when the server asked us to wait (a 429) */ retryAfterMs?: number }
 
 /* the server's JPEG quality, so both paths agree */
 const JPG_QUALITY = 0.9
@@ -290,6 +290,19 @@ function exportName(frame: Frame, element?: ElementTarget): string {
   return `${frameName} - ${safeName(element.name) || 'element'}`
 }
 
+const MAX_IMAGE_ASKS = 3
+
+/** An image the server renders. A busy renderer answers 503 before the picture is done and goes on
+ *  with it, so asking again joins that render or finds it finished. */
+async function fetchImage(url: string, timeoutMs = EXPORT_TIMEOUT_MS): Promise<Response> {
+  for (let asks = 1; ; asks++) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+    const retryAfter = res.headers.get('Retry-After')
+    if (res.status !== 503 || !retryAfter || asks === MAX_IMAGE_ASKS) return res
+    await delay(Math.min(Number(retryAfter) || 0, 60) * 1000)
+  }
+}
+
 async function fetchFile(
   url: string,
   label: string,
@@ -297,9 +310,10 @@ async function fetchFile(
   timeoutMs = EXPORT_TIMEOUT_MS,
 ): Promise<Fetched> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
-    /* the render limit, or a busy renderer: both say when to ask again */
-    if (res.status === 429 || (res.status === 503 && res.headers.has('Retry-After'))) {
+    const res = url.startsWith('/i/')
+      ? await fetchImage(url, timeoutMs)
+      : await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+    if (res.status === 429) {
       /* no header, or an unreadable one, means the server's default minute */
       const header = res.headers.get('Retry-After')
       const seconds = header?.trim() ? Number(header) : NaN
@@ -567,7 +581,7 @@ async function copyPng(frame: Frame, wanted: number, element?: ElementTarget): P
     if (local) return local
     try {
       const target = serverRasterTarget(frame, 'png', scale, clip, element)
-      const res = await fetch(target.url, { signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS) })
+      const res = await fetchImage(target.url)
       if (res.ok) {
         const whole = await res.blob()
         return target.clip ? await cropRaster(whole, target.clip, { scale: target.scale, type: 'png' }) : whole

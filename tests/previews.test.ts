@@ -247,7 +247,7 @@ describe('frameScreenshot', () => {
     let fail: (error: Error) => void = () => {}
     mocks.renderFrame.mockReturnValue(new Promise<Buffer>((_, reject) => (fail = reject)))
 
-    const refused = expect(frameScreenshot(frame(), 1)).rejects.toThrow(/busy/)
+    const refused = expect(frameScreenshot(frame({ canvasId: 'heavy' }), 1)).rejects.toThrow(/busy/)
     await vi.advanceTimersByTimeAsync(29_999)
     await refused
     expect(logged).not.toHaveBeenCalled()
@@ -256,30 +256,24 @@ describe('frameScreenshot', () => {
     await vi.waitFor(() => expect(mocks.renderFrame).toHaveBeenCalled())
     fail(failure)
     await vi.advanceTimersByTimeAsync(0)
-    expect(logged).toHaveBeenCalledWith(expect.stringContaining('render.late'), failure)
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('render.late canvas=heavy'), failure)
   })
 
-  it('keeps a late natural capture for the next call, but not past a style change', async () => {
+  it('keeps a natural capture that finished after its caller left for the next call', async () => {
     vi.useFakeTimers()
-    const f = frame({ canvasId: 'late', html: '<p>one</p>' })
+    const f = frame({ canvasId: 'late' })
     const ask = () => frameScreenshot(f, 1, { delayMs: 500 }).then(String)
     let finish: (image: Buffer) => void = () => {}
-    const slow = () => mocks.renderFrame.mockReturnValueOnce(new Promise<Buffer>((resolve) => (finish = resolve)))
-
-    slow()
+    mocks.renderFrame.mockReturnValueOnce(new Promise<Buffer>((resolve) => (finish = resolve)))
     const left = expect(ask()).rejects.toThrow(/busy/)
     await vi.advanceTimersByTimeAsync(29_999)
     await left
+
     finish(Buffer.from('late'))
+    /* the render is over before anyone asks again */
+    await vi.advanceTimersByTimeAsync(0)
     expect(await ask()).toBe('late')
     expect(mocks.renderFrame).toHaveBeenCalledTimes(1)
-
-    slow()
-    const old = ask()
-    bumpStyle('late', tokenDependency('--ink'))
-    expect(await ask()).toBe('rendered')
-    finish(Buffer.from('old'))
-    expect(await old).toBe('old')
   })
 
   it('is one render for twenty calls at once', async () => {

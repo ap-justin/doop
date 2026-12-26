@@ -566,8 +566,8 @@ export function createRenderer(deps: RendererDeps): Renderer {
     } catch (error) {
       failedOpensInARow++
       releasePage(generation)
-      /* the deadline is far past what a healthy browser needs, on a machine
-         short of CPU too: failing to open a page is the wedge itself */
+      /* taken as the wedge itself: the deadline leaves a healthy browser time to open a page on a
+         machine short of CPU too, though puppeteer gives up on a new page after 30 s */
       if (isBrowserFailure(error)) kill(generation, `could not open a page: ${describe(error)}`)
       throw error
     }

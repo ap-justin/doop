@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { emptyBodyByDefault, INTERNAL_ERROR, routeErrorAnswer } from '../server/http.ts'
 import { CanvasLoadConflict } from '../server/canvasLifecycle.ts'
-import { canvasRefusal, importRefusal } from '../server/middleware/errors.ts'
+import { canvasRefusal, importRefusal, sendRenderFailure } from '../server/middleware/errors.ts'
+import { RendererBusyError } from '../server/renderBrowser.ts'
 import * as ingest from '../server/ingest.ts'
 import { mountIngestRoutes } from '../server/routes/sync.ts'
 
@@ -96,6 +97,9 @@ describe('an async handler that rejects', () => {
       },
       importRefusal('import failed'),
     )
+    app.get('/renderer-busy', (_req, res) => {
+      sendRenderFailure(res, new RendererBusyError('full'))
+    })
     mountIngestRoutes(app)
     app.use(canvasRefusal)
     app.use(routeErrorAnswer)
@@ -118,6 +122,12 @@ describe('an async handler that rejects', () => {
     expect(res.status).toBe(503)
     expect(res.headers.get('Retry-After')).toBe('1')
     expect(await res.json()).toEqual({ error: new CanvasLoadConflict().message })
+  })
+
+  it('asks for a retry when the renderer is busy', async () => {
+    const res = await fetchWithin('/renderer-busy')
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Retry-After')).toBe('10')
   })
 
   it('preserves the retry response when a sync upload cannot load the canvas', async ({ onTestFinished }) => {

@@ -22,7 +22,7 @@ export function mountExportRoutes(app: express.Express): void {
     try {
       const { renderFrame } = await import('../screenshot.ts')
       const scale = fitExportScale(frame, parseExportScale(req.query.scale) ?? 1)
-      const png = await inTime(renderFrame(frame, fullFrameRenderScale(frame, scale)))
+      const png = await inTime(frame, renderFrame(frame, fullFrameRenderScale(frame, scale)))
       res.type('png').send(png)
     } catch (e) {
       sendRenderFailure(res, e)
