@@ -5,6 +5,7 @@ import { canvasOverview } from './canvasOverview.ts'
 import { runCanvasWrite } from './canvasWrites.ts'
 import * as persist from './db/persist.ts'
 import { captureFeature, captureTokenResults } from './featureEvents.ts'
+import { DESIGN_BASE, DESIGN_BASE_BRIEF } from './guide.ts'
 import { addPage, pageList, savePages } from './pageTools.ts'
 import { PrototypeScanError } from './prototypeIndex.ts'
 import { prototypeReport, prototypeUrl, setPrototypeStart } from './prototypeTools.ts'
@@ -192,7 +193,14 @@ const HANDLERS: { [Name in SharedToolName]?: SharedToolHandler<Name> } = {
         return {
           ok: true,
           data: doc
-            ? { ok: true, name: doc.name, title: actions.guidelineTitle(doc), bytes: doc.markdown.length }
+            ? {
+                ok: true,
+                name: doc.name,
+                title: actions.guidelineTitle(doc),
+                bytes: doc.markdown.length,
+                /* the agent that saves the base may design next, without reading the canvas again */
+                ...(doc.name === DESIGN_BASE ? { note: DESIGN_BASE_BRIEF } : {}),
+              }
             : { ok: true, deleted: true },
         }
       } catch (e) {

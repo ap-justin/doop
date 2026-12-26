@@ -290,11 +290,13 @@ describe('an MCP agent and the Doop Agent get the same answer from a shared tool
     }
 
     for (const seen of await notes()) expect(seen).not.toContain(DESIGN_BASE_BRIEF)
-    await overMcp('set_guidelines', { name: 'brand', markdown: '# Brand' })
+    const brand = await both('set_guidelines', { name: 'brand', markdown: '# Brand' })
+    for (const { body } of [brand.mcp, brand.run]) expect(body).not.toHaveProperty('note')
     for (const seen of await notes()) expect(seen).not.toContain(DESIGN_BASE_BRIEF)
     expect(await read('brand')).toEqual(['# Brand'])
 
-    await overMcp('set_guidelines', { name: 'design-base', markdown: '# Base' })
+    const base = await both('set_guidelines', { name: 'design-base', markdown: '# Base' })
+    for (const { body } of [base.mcp, base.run]) expect(body).toMatchObject({ note: DESIGN_BASE_BRIEF })
     for (const seen of await notes()) expect(seen).toContain(DESIGN_BASE_BRIEF)
     expect(await read('Design-Base')).toEqual(['# Base', DESIGN_BASE_BRIEF])
     expect(await read('brand')).toEqual(['# Brand'])

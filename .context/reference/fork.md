@@ -234,12 +234,13 @@ Where an entry here and another page disagree, this page is right.
 
 ## Agent guidance
 
-- Design base (`DESIGN_BASE`, `DESIGN_BASE_BRIEF` in `server/guide.ts`): a style guide named `design-base` fixes its
-  canvas's look and replaces the guide's mood, exemplar and typeface advice there. The name is the whole mark, so
+- Design base (`DESIGN_BASE`, `DESIGN_BASE_BRIEF` in `server/guide.ts`): a style guide named `design-base` sets its
+  canvas's look and replaces the agent guide's mood, exemplar and typeface advice there. The name is the whole mark, so
   `set_guidelines` or the Memory panel sets it, and a duplicated canvas keeps it. `get_guide` takes no canvas id and
   serves every canvas the same text, so the note goes out where the canvas is known: the `get_canvas` notes (full
-  view), a second text block after the guide in MCP's `get_guidelines`, and a Doop Agent run's kickoff, after the
-  redesign strategy. A canvas without that guide gets none of them. Tests: `sharedToolHandlers.test.ts`,
+  view, unless a Doop Agent reads the canvas as a reference), a second text block after the style guide in MCP's
+  `get_guidelines`, the `set_guidelines` result that saves the base, and a Doop Agent run's kickoff, after the redesign
+  strategy. A canvas without a design base gets none of them. Tests: `sharedToolHandlers.test.ts`,
   `residentChecks.test.ts`.
 
 ## Comments and typing

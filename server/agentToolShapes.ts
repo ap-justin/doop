@@ -97,7 +97,7 @@ export const TOOL_SHAPES = {
     name: z
       .string()
       .describe(
-        `Doc slug, e.g. "feature-image" (a-z, 0-9, hyphens). "${DESIGN_BASE}" is reserved: that guide fixes the canvas's whole look and replaces choosing one, so use it only when a person asks for a design base`,
+        `Doc slug, e.g. "feature-image" (a-z, 0-9, hyphens). Use "${DESIGN_BASE}" only when a person asks for a design base: that guide sets the canvas's whole look, so agents choose none of their own`,
       ),
     markdown: z
       .string()
