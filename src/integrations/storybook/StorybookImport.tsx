@@ -139,7 +139,11 @@ function StorybookRun({
   return (
     <>
       <ModalTitle>
-        {job.state === 'running' ? 'Importing components' : job.state === 'failed' ? 'Import failed' : 'Imported'}
+        {job.state === 'running'
+          ? 'Importing components'
+          : job.state === 'failed'
+            ? 'Import failed'
+            : 'Import finished'}
       </ModalTitle>
       {job.state === 'running' && (
         <>
@@ -155,7 +159,8 @@ function StorybookRun({
       {job.result && (
         <>
           <ModalLede>
-            {job.summary}. The components are on the Components page; tokens and fonts are the canvas’s.
+            {job.summary}. Components marked created, updated or unchanged are on the Components page, and their tokens
+            and fonts are on this canvas.
             {job.result.tokens.leftAlone.length > 0 &&
               ` ${job.result.tokens.leftAlone.length} tokens the canvas already had were left as they are.`}
           </ModalLede>
@@ -233,10 +238,7 @@ function StorybookReview({
         <ModalTitle>Choose components</ModalTitle>
         <Badge shape="pill">{new URL(discovery.url).host}</Badge>
       </div>
-      <ModalLede>
-        {discovery.components.length} {discovery.components.length === 1 ? 'component' : 'components'} found. Each lands
-        as a Doop component with its controls as variants; up to {MAX_STORYBOOK_COMPONENTS} per import.
-      </ModalLede>
+      <ModalLede>Each lands as a Doop component with its choice and on/off controls as variants.</ModalLede>
       <SearchField
         className="mt-4"
         variant="ring"
@@ -398,8 +400,9 @@ export function StorybookImportSection({ canvasId, setReview, onClose, onBack }:
     <>
       <ImportStepHeader icon={<AppIcon brand="storybook" size={40} />} title="Import from Storybook" />
       <ModalLede>
-        Paste the address your Storybook is published at. Its components land as Doop components with their controls as
-        variants, linked to their source files, and its theme becomes the canvas’s tokens. Import again to sync.
+        A published Storybook’s components land as Doop components, with choice and on/off controls as variants and
+        links to their source files. Its theme colors, radii and fonts become tokens, and the canvas’s own tokens keep
+        their values.
       </ModalLede>
       <Field className="mt-[22px]" label="Storybook URL" labelVariant="form" htmlFor="storybook-url">
         <Input
@@ -445,7 +448,7 @@ export function StorybookImportSection({ canvasId, setReview, onClose, onBack }:
         <CodeBlock className="mt-2" text={cliCommand(canvasId)} />
       </Disclosure>
       <ImportStepFooter
-        note="Variants are CSS: a control that changes markup keeps its default’s. Each component shows how closely it matches its story."
+        note="Variants are CSS: a control that changes markup keeps its default’s."
         onBack={onBack}
         backDisabled={busy}
       >

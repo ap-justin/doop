@@ -52,6 +52,10 @@ it('lists a file reader without requiring an integration settings card', () => {
   expect(sources.find((source) => source.id === 'example')?.blurb).toBe('Example file')
 })
 
+it('leaves an integration not marked keptInLean out of the picker in lean mode', () => {
+  expect(importSources(undefined, true).map((source) => source.id)).toEqual(['website', 'storybook', 'liveapp'])
+})
+
 async function withPicker(
   source: string,
   exercise: (close: ReturnType<typeof vi.fn>, done: ReturnType<typeof vi.fn>) => Promise<void>,

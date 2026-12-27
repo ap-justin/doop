@@ -6,12 +6,13 @@ import { mentionedRole, type AgentRole, type Roster } from '../shared/agents.ts'
  * Lean mode (DOOP_LEAN=1 or true, any case): Doop as a shared canvas for MCP
  * agents, without the in-app Doop Agent and model accounts, new billing, Slack
  * and Linear, automations, GitHub and Meta import, Community, the desktop
- * connect relay, iOS live activities, Gemini cloud workers and the PostHog
- * relay. The Storybook import stays on. Comment digest emails are never queued
- * or sent, and Settings hides their switch; verification, password reset,
- * invite and canvas-share emails are unchanged. Image generation draws on the
- * server's own keys only, and Stripe subscriptions already on file are still
- * cancelled and seat-synced. Off, the server is unchanged.
+ * connect relay, iOS live activities, Gemini cloud workers, and the PostHog
+ * integration and relay. The Storybook import stays on. Comment digest emails
+ * are never queued or sent, and Settings hides their switch; verification,
+ * password reset, invite and canvas-share emails are unchanged. Image
+ * generation draws on the server's own keys only, and Stripe subscriptions
+ * already on file are still cancelled and seat-synced. Off, the server is
+ * unchanged.
  *
  * The features stay in the code: their routes are refused here, and their
  * background workers are skipped at the points that start them.

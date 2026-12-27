@@ -83,9 +83,8 @@ Where an entry here and another page disagree, this page is right.
   says, and Settings → Your account hides the Notifications card (`useLean()`); verification,
   password reset, invite and canvas-share emails are unchanged;
   the onboarding questionnaire never opens (`useOnboardingAsk`), and Your account hides the card that redoes it;
-  `activeExtensions` keeps only the extensions marked `keptInLean`, which is the Storybook import: its canvas routes
-  (`/api/canvases/:id/storybook`), MCP tools (`list_storybook_components`, `import_storybook`, `sync_storybook`) and
-  guide line work as with lean off. The other extensions lose their webhooks, workers, canvas routes (PostHog's
+  `activeExtensions` keeps only the extensions marked `keptInLean`, which is the Storybook import: its canvas routes,
+  MCP tools and guide line ([import-export.md](import-export.md)) work as with lean off. The other extensions lose their webhooks, workers, canvas routes (PostHog's
   `/api/canvases/:id/posthog`, also in the gate's path list so production answers 404), MCP tools (Linear's and
   PostHog's) and guide lines. `get_guide` (`doopGuide()` for the main guide, `guideFor` for the comments topic) and
   the `reply_to_comment` description read the same way: no in-app agent, board cards or metering, and @Doop comments are the MCP agents'.

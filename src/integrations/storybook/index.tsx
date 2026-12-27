@@ -37,7 +37,7 @@ export const storybookIntegration: ClientIntegration = {
   Tile: StorybookTile,
   importSource: {
     title: 'Storybook',
-    blurb: 'Your real components, kept in sync.',
+    blurb: 'Your components, with variants, tokens and fonts.',
     icon: <AppIcon brand="storybook" />,
   },
   disconnectCopy: 'automations.disconnect',

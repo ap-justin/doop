@@ -95,7 +95,7 @@ function asCaptures(raw: unknown): ComponentCapture[] | string {
 }
 
 const NEXT_STEPS =
-  'Each component is on the canvas’s Components page with its variants as enum props, its code path in `code`, and the theme as tokens. A note under a component says what did not come across. Use them in frames as <doop-use component="…">.'
+  'Each component marked created, updated or unchanged is on the canvas’s Components page with its variants as enum props, its code path in `code`, and the theme as tokens. A note under a component says what did not come across, except controls with more than 12 options and number or object controls, which are left out without a note. Use them in frames as <doop-use component="…">.'
 
 export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHelpers): void {
   const { ownerId, actorFrom, canvasFor, noCanvas, err, text, textWithNudge, withFeedback } = helpers
@@ -229,7 +229,7 @@ export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHel
     {
       title: 'Sync components with Storybook',
       description:
-        'Bring a canvas’s Storybook components up to date with the Storybook they came from: every component it imported is rendered again and updated where it changed (instances follow), unchanged ones are left alone, tokens it made take their new values. Pass url when the canvas imports from more than one Storybook. Call it after the Storybook was redeployed, e.g. from CI.',
+        'Bring a canvas’s Storybook components up to date with the Storybook they came from: every component it imported is rendered again and updated where it changed (instances follow), unchanged ones are left alone, tokens it made take their new values. Pass url when the canvas imports from more than one Storybook. Call it after the Storybook was redeployed, e.g. from CI. For a Storybook this server cannot reach (localhost, VPN), run the push command of Doop’s CLI again instead.',
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         canvas_id: z.string(),

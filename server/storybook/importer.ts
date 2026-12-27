@@ -556,5 +556,5 @@ export function summarize(result: StorybookRunResult): string {
     result.fonts.added.length &&
       `${result.fonts.added.length} font ${result.fonts.added.length === 1 ? 'family' : 'families'}`,
   ].filter(Boolean)
-  return parts.length ? `Storybook: ${parts.join(' · ')}` : 'Storybook: nothing to import'
+  return parts.length ? `Storybook: ${parts.join(', ')}` : 'Storybook: nothing to import'
 }
