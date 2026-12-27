@@ -7,6 +7,7 @@ import { registerStorybookMcpTools } from './mcpTool.ts'
 export const storybookExtension: ServerExtension = {
   id: 'storybook',
   reachesOutsideDoop: false,
+  keptInLean: true,
   canvasRouter: storybookCanvasRouter,
   registerMcpTools: registerStorybookMcpTools,
   mcpGuideLines: [

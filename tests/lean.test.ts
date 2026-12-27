@@ -9,6 +9,7 @@ import {
   unlessLean,
   unrecognisedLeanValue,
 } from '../server/lean.ts'
+import { extensions } from '../server/extensions.ts'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
 
 /**
@@ -97,10 +98,8 @@ describe('isLeanDisabledPath', () => {
     '/api/canvases/c1/cards',
     '/api/canvases/c1/cards/t1/retry',
     '/api/canvases/c1/publish',
-    '/api/canvases/c1/storybook',
-    '/api/canvases/c1/storybook/sources',
-    '/api/canvases/c1/storybook/sources/s1/sync',
-    '/api/canvases/c1/storybook/jobs/j1',
+    '/api/canvases/c1/posthog',
+    '/api/canvases/c1/posthog/heatmap',
     '/api/feedback/f1/retry',
     '/api/comments/x1/retry',
     '/api/workspaces/w1/billing/checkout',
@@ -137,7 +136,8 @@ describe('isLeanDisabledPath', () => {
     '/i/abc.png',
     '/c/abc',
     '/api/canvases/c1/githubish',
-    '/api/canvases/c1/storybooks',
+    '/api/canvases/c1/storybook/import',
+    '/api/canvases/c1/storybook/sources/s1/sync',
     '/api/communityx',
     '/relayed',
   ]
@@ -152,11 +152,20 @@ describe('isLeanDisabledPath', () => {
 })
 
 describe('activeExtensions', () => {
-  it('is the whole list when lean is off and empty when it is on', () => {
-    const all = [{ id: 'linear' }, { id: 'slack' }]
-    expect(activeExtensions(all)).toBe(all)
+  it('is the whole list when lean is off, and only the Storybook import when it is on', () => {
+    expect(activeExtensions(extensions)).toBe(extensions)
+    expect(extensions.map(({ id }) => id)).toEqual(expect.arrayContaining(['linear', 'slack', 'posthog', 'storybook']))
     stubEnv('DOOP_LEAN', '1')
-    expect(activeExtensions(all)).toEqual([])
+    expect(activeExtensions(extensions).map(({ id }) => id)).toEqual(['storybook'])
+  })
+
+  it('gates the path of every canvas router lean leaves out, so production answers 404', () => {
+    stubEnv('DOOP_LEAN', '1')
+    const on = activeExtensions(extensions)
+    const off = extensions.filter((extension) => extension.canvasRouter && !on.includes(extension))
+    expect(off.map(({ id }) => id)).toContain('posthog')
+    for (const { id, canvasPath } of off)
+      expect(isLeanDisabledPath(`/api/canvases/c1/${canvasPath ?? id}/x`), id).toBe(true)
   })
 })
 

@@ -110,6 +110,8 @@ export interface ServerExtension {
   /** The tools act on an account outside Doop's canvases (a Linear or Slack workspace), which a
    *  workspace limit cannot bound: a key limited to workspaces is not given them. */
   reachesOutsideDoop: boolean
+  /** Stays on in lean mode (server/lean.ts), which leaves out every extension without it. */
+  keptInLean?: boolean
   /** Public, signed provider webhooks; mounted before the JSON/session middleware. */
   webhookRouter?(): express.Router
   /** Install app-wide routes after the API and before static fallbacks. */

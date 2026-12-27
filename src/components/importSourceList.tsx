@@ -6,11 +6,12 @@ import { isLean } from '@/lib/lean'
 
 /** The sources the import picker offers, in order — the canvas page's modal
  *  and Home's Import button show the same list, so it lives once. Lean mode
- *  turns integrations and GitHub import off, leaving the website and the live app. */
+ *  turns GitHub import and the integrations off, leaving the website, the live app and the
+ *  integrations marked `keptInLean`. */
 export function importSources(t: Translate = translate, lean: boolean = isLean()): ImportSource[] {
   function sources(position?: 'file' | 'end') {
-    return clientIntegrations.flatMap(({ id, ImportSection, importSource, importPosition }) =>
-      ImportSection && importSource && position === importPosition
+    return clientIntegrations.flatMap(({ id, ImportSection, importSource, importPosition, keptInLean }) =>
+      ImportSection && importSource && position === importPosition && (keptInLean || !lean)
         ? [{ id, ...(typeof importSource === 'function' ? importSource(t) : importSource) }]
         : [],
     )
@@ -38,5 +39,5 @@ export function importSources(t: Translate = translate, lean: boolean = isLean()
     },
     ...sources('end'),
   ]
-  return lean ? all.filter((source) => source.id === 'website' || source.id === 'liveapp') : all
+  return lean ? all.filter((source) => source.id !== 'github') : all
 }

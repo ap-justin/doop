@@ -43,7 +43,8 @@ export async function startStorybookJob(
   label: string,
 ): Promise<StorybookJob> {
   const running = runningJobOn(input.canvasId)
-  if (running) throw new StorybookBusyError(`a Storybook import is already running on this canvas (job ${running.id})`)
+  if (running)
+    throw new StorybookBusyError('a Storybook import is already running on this canvas: try again when it finishes')
   const worker = actions.resolveActor({ name: STORYBOOK_WORKER, kind: 'agent', owner: input.user.name })
   const job: StorybookJob = {
     id: nanoid(10),
@@ -77,7 +78,7 @@ export async function startStorybookJob(
       job.error = error instanceof Error ? error.message : String(error)
       job.state = 'failed'
       await actions.finishProgressTask(input.canvasId, task.id, {
-        status: `Storybook import failed — ${job.error}`,
+        status: `Storybook import failed: ${job.error}`,
         failed: true,
       })
     })

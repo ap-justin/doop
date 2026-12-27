@@ -103,6 +103,7 @@ function StorybookRun({
 }) {
   const [job, setJob] = useState(initial)
   const [retryDelay, setRetryDelay] = useState(1200)
+  const [lost, setLost] = useState(false)
 
   useEffect(() => {
     if (job.state !== 'running') return
@@ -119,13 +120,14 @@ function StorybookRun({
             error.status >= 400 &&
             error.status < 500 &&
             ![408, 429].includes(error.status)
-          )
+          ) {
+            setLost(true)
             setJob((current) => ({
               ...current,
               state: 'failed',
               error: errorOf(error, 'The import status is unavailable'),
             }))
-          else {
+          } else {
             setRetryDelay((delay) => Math.min(delay * 2, 15000))
             setJob((current) => ({ ...current }))
           }
@@ -139,7 +141,13 @@ function StorybookRun({
   return (
     <>
       <ModalTitle>
-        {job.state === 'running' ? 'Importing components' : job.state === 'failed' ? 'Import failed' : 'Imported'}
+        {job.state === 'running'
+          ? 'Importing components'
+          : job.state === 'failed'
+            ? lost
+              ? 'Import status unavailable'
+              : 'Import failed'
+            : 'Import finished'}
       </ModalTitle>
       {job.state === 'running' && (
         <>
@@ -155,7 +163,7 @@ function StorybookRun({
       {job.result && (
         <>
           <ModalLede>
-            {job.summary}. The components are on the Components page; tokens and fonts are the canvas’s.
+            {job.summary}. Components marked created, updated or unchanged are on the Components page.
             {job.result.tokens.leftAlone.length > 0 &&
               ` ${job.result.tokens.leftAlone.length} tokens the canvas already had were left as they are.`}
           </ModalLede>
@@ -233,10 +241,7 @@ function StorybookReview({
         <ModalTitle>Choose components</ModalTitle>
         <Badge shape="pill">{new URL(discovery.url).host}</Badge>
       </div>
-      <ModalLede>
-        {discovery.components.length} {discovery.components.length === 1 ? 'component' : 'components'} found. Each lands
-        as a Doop component with its controls as variants; up to {MAX_STORYBOOK_COMPONENTS} per import.
-      </ModalLede>
+      <ModalLede>Each lands as a Doop component, and its choice and on/off controls can become variants.</ModalLede>
       <SearchField
         className="mt-4"
         variant="ring"
@@ -398,8 +403,9 @@ export function StorybookImportSection({ canvasId, setReview, onClose, onBack }:
     <>
       <ImportStepHeader icon={<AppIcon brand="storybook" size={40} />} title="Import from Storybook" />
       <ModalLede>
-        Paste the address your Storybook is published at. Its components land as Doop components with their controls as
-        variants, linked to their source files, and its theme becomes the canvas’s tokens. Import again to sync.
+        A published Storybook’s components land as Doop components, and their choice and on/off controls can become
+        variants. Theme colors, radii and fonts can become tokens, and tokens that didn’t come from this Storybook keep
+        their values.
       </ModalLede>
       <Field className="mt-[22px]" label="Storybook URL" labelVariant="form" htmlFor="storybook-url">
         <Input
@@ -439,13 +445,13 @@ export function StorybookImportSection({ canvasId, setReview, onClose, onBack }:
         label="Storybook on localhost or behind a VPN"
       >
         <Note size="sm" className="mt-2 block">
-          Run the CLI where the Storybook runs, with an agent key from Settings → Agent keys. It renders the stories on
-          your machine (with Playwright or Puppeteer from your project) and sends them here.
+          Run the CLI in your project folder, on a machine that can open the Storybook, with an agent key from Settings
+          → Agent keys. It renders the stories there (with the project’s Playwright or Puppeteer) and sends them here.
         </Note>
         <CodeBlock className="mt-2" text={cliCommand(canvasId)} />
       </Disclosure>
       <ImportStepFooter
-        note="Variants are CSS: a control that changes markup keeps its default’s. Each component shows how closely it matches its story."
+        note="Variants are CSS: a control that changes markup keeps its default’s."
         onBack={onBack}
         backDisabled={busy}
       >

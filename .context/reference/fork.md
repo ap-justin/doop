@@ -74,7 +74,7 @@ Where an entry here and another page disagree, this page is right.
   Doop as a canvas for MCP agents. `leanGate`, mounted right after `/healthz`, sends the routes of
   the in-app Doop Agent and model accounts (custom agents `/api/agents` and custom providers
   included), the image-model pick (`/api/image-model`), billing (the Stripe webhook,
-  `/api/billing`, workspace checkout / portal / sync), Slack and Linear, the Storybook import, automations, GitHub and
+  `/api/billing`, workspace checkout / portal / sync), Slack and Linear, automations, GitHub and
   Meta import, Community, the desktop connect relay, live activities, the local-agent and Gemini
   cloud MCP endpoints and the PostHog relay out of the router, so they answer Express's own 404.
   The code stays. `resident.onFeedback` returns early, so no resident run starts, and
@@ -83,9 +83,10 @@ Where an entry here and another page disagree, this page is right.
   says, and Settings → Your account hides the Notifications card (`useLean()`); verification,
   password reset, invite and canvas-share emails are unchanged;
   the onboarding questionnaire never opens (`useOnboardingAsk`), and Your account hides the card that redoes it;
-  `activeExtensions` leaves out extension webhooks, workers, canvas routes (so Storybook's
-  `/api/canvases/:id/storybook` and PostHog's `/api/canvases/:id/posthog`), MCP tools (Linear's,
-  Storybook's and PostHog's) and guide lines. `get_guide` (`doopGuide()` for the main guide, `guideFor` for the comments topic) and
+  `activeExtensions` keeps only the extensions marked `keptInLean`, which is the Storybook import: its canvas routes,
+  MCP tools and guide line ([import-export.md](import-export.md)) work as with lean off. The other extensions lose their webhooks, workers, canvas routes (PostHog's
+  `/api/canvases/:id/posthog`, also in the gate's path list so production answers 404), MCP tools (Linear's and
+  PostHog's) and guide lines. `get_guide` (`doopGuide()` for the main guide, `guideFor` for the comments topic) and
   the `reply_to_comment` description read the same way: no in-app agent, board cards or metering, and @Doop comments are the MCP agents'.
   `POST /api/tasks/:id/feedback` stays open, unmetered, to carry human replies to MCP agents'
   tasks; `addTaskFeedback` addresses a reply to no resident role, so any MCP agent claims it. `generate_image` draws on the server's image keys only, never a connected model
@@ -101,9 +102,10 @@ Where an entry here and another page disagree, this page is right.
   (`?pane=agent` falls back to General) and Show Prompt Box switch, the canvas `PromptBar` (the
   Agents tab's empty state points at MCP instead), the ⌘K palette's Ask agent row, the Workspace
   page's Agents pane (`workspacePanesFor`) and the home hero composer, the rail's Community /
-  Automations / Integrations, the Components tab's Browse Community, the share dialog's community listing and the GitHub and integration
-  import cards. Tests: `lean.test.ts`, `leanHttp.server.test.ts`, `leanFlag.test.tsx`, `leanHides.test.tsx`,
-  `leanPolish.test.tsx`, `leanPolishServer.test.ts`, `leanBilling.test.ts`, `leanImportPicker.test.tsx`, `leanTaskFeedback.test.ts`,
+  Automations / Integrations, the Components tab's Browse Community, the share dialog's community listing and the
+  GitHub import card. The import picker keeps the website, the live app and the integrations marked `keptInLean`
+  (Storybook). Tests: `lean.test.ts`, `leanHttp.server.test.ts`, `leanFlag.test.tsx`, `leanHides.test.tsx`,
+  `leanPolish.test.tsx`, `leanPolishServer.test.ts`, `leanBilling.test.ts`, `leanImportPicker.test.tsx`, `optionalImport.test.tsx`, `leanTaskFeedback.test.ts`,
   `accountSettingsLean.test.tsx`, the lean cases in `commentNotifications.test.ts`.
 
 ## Fonts and assets

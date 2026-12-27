@@ -48,7 +48,7 @@ export function storybookCanvasRouter({ requireCanvas, takeImportSlot }: CanvasR
     const canvas = await requireCanvas(req, res, req.params.id, 'edit')
     if (!canvas) return
     try {
-      if (!takeImportSlot(req.user!.id)) return res.status(429).json({ error: 'too many imports — wait a minute' })
+      if (!takeImportSlot(req.user!.id)) return res.status(429).json({ error: 'too many imports, wait a minute' })
       const { base, components } = await readStorybook(String(req.body?.url ?? ''))
       const source = await sourceByUrl(canvas.id, base.href)
       const offers: StorybookOffer[] = components.map((component) => ({
@@ -72,7 +72,7 @@ export function storybookCanvasRouter({ requireCanvas, takeImportSlot }: CanvasR
       if (picks.length > MAX_STORYBOOK_COMPONENTS)
         return res.status(400).json({ error: `an import takes up to ${MAX_STORYBOOK_COMPONENTS} components at a time` })
       const url = storybookBase(String(req.body?.url ?? '')).href
-      if (!takeImportSlot(req.user!.id)) return res.status(429).json({ error: 'too many imports — wait a minute' })
+      if (!takeImportSlot(req.user!.id)) return res.status(429).json({ error: 'too many imports, wait a minute' })
       const actor = actions.resolveActor({ name: req.user!.name, kind: 'user' })
       const label = `Importing ${picks.length} ${picks.length === 1 ? 'component' : 'components'} from Storybook`
       const job = await startStorybookJob({ canvasId: canvas.id, url, picks, user: person(req), actor }, label)
@@ -98,7 +98,7 @@ export function storybookCanvasRouter({ requireCanvas, takeImportSlot }: CanvasR
     try {
       const source = await sourceById(canvas.id, req.params.sourceId)
       if (!source) return res.status(404).json({ error: 'not found' })
-      if (!takeImportSlot(req.user!.id)) return res.status(429).json({ error: 'too many imports — wait a minute' })
+      if (!takeImportSlot(req.user!.id)) return res.status(429).json({ error: 'too many imports, wait a minute' })
       const actor = actions.resolveActor({ name: req.user!.name, kind: 'user' })
       const job = await startStorybookJob(
         {
@@ -133,7 +133,10 @@ export function storybookCanvasRouter({ requireCanvas, takeImportSlot }: CanvasR
     const canvas = await requireCanvas(req, res, req.params.id, 'edit')
     if (!canvas) return
     const job = jobById(canvas.id, req.params.jobId)
-    if (!job) return res.status(404).json({ error: 'not found' })
+    if (!job)
+      return res
+        .status(404)
+        .json({ error: 'this import is no longer tracked: check the Components page for what landed' })
     res.json({ job: jobView(job) })
   })
 
