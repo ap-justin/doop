@@ -159,7 +159,7 @@ describe('activeExtensions', () => {
     expect(activeExtensions(extensions).map(({ id }) => id)).toEqual(['storybook'])
   })
 
-  it('leaves out no canvas router whose path the gate lets through, so production answers 404', () => {
+  it('gates the path of every canvas router lean leaves out, so production answers 404', () => {
     stubEnv('DOOP_LEAN', '1')
     const on = activeExtensions(extensions)
     const off = extensions.filter((extension) => extension.canvasRouter && !on.includes(extension))

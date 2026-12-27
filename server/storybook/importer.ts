@@ -69,7 +69,7 @@ export async function readStorybook(raw: string): Promise<{ base: URL; component
   }
   if (!json)
     throw new StorybookImportError(
-      `no Storybook index at ${base.href}: give the address the Storybook is published at (its index.json must be public). For a Storybook only your machine reaches (localhost, behind a VPN), use the CLI.`,
+      `no Storybook index could be read at ${base.href}: give the address the Storybook is published at (its index.json must be public). For a Storybook only your machine reaches (localhost, behind a VPN), use the CLI.`,
     )
   const components = groupComponents(parseStoryIndex(json))
   if (!components.length) throw new StorybookImportError('that Storybook has no stories')
@@ -166,7 +166,7 @@ async function importFonts(
     const face = parseFace(text)
     if (face && !webFontByFamily(face.family)) faces.set(face.url, face)
   }
-  if (faces.size > MAX_FONT_FILES) notes.push(`${faces.size} font files: only the first ${MAX_FONT_FILES} were added`)
+  if (faces.size > MAX_FONT_FILES) notes.push(`${faces.size} font files: only the first ${MAX_FONT_FILES} were tried`)
   for (const face of [...faces.values()].slice(0, MAX_FONT_FILES)) {
     try {
       const buf = face.url.startsWith('data:') ? decodeDataUri(face.url) : await fetchRemote(face.url, 10_000_000)
@@ -318,7 +318,7 @@ async function writeComponent(
         outcome: 'skipped',
         notes: [
           ...base.notes,
-          `this canvas already has a component named “${built.name}” that this Storybook did not make: left alone. Rename it, or import onto another canvas.`,
+          `this canvas already has a component named “${built.name}” that is not linked to this story title at this Storybook address: left alone. Rename it, or import onto another canvas.`,
         ],
       },
     }
@@ -436,7 +436,7 @@ export async function runStorybookImport(input: StorybookImportInput): Promise<S
           title,
           name: title.split('/').pop() ?? title,
           outcome: 'failed',
-          notes: ['no longer in the Storybook'],
+          notes: ['not in the Storybook under this title'],
         })
     }
     report('Rendering stories', true)

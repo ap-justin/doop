@@ -105,7 +105,7 @@ Where an entry here and another page disagree, this page is right.
   Automations / Integrations, the Components tab's Browse Community, the share dialog's community listing and the
   GitHub import card. The import picker keeps the website, the live app and the integrations marked `keptInLean`
   (Storybook). Tests: `lean.test.ts`, `leanHttp.server.test.ts`, `leanFlag.test.tsx`, `leanHides.test.tsx`,
-  `leanPolish.test.tsx`, `leanPolishServer.test.ts`, `leanBilling.test.ts`, `leanImportPicker.test.tsx`, `leanTaskFeedback.test.ts`,
+  `leanPolish.test.tsx`, `leanPolishServer.test.ts`, `leanBilling.test.ts`, `leanImportPicker.test.tsx`, `optionalImport.test.tsx`, `leanTaskFeedback.test.ts`,
   `accountSettingsLean.test.tsx`, the lean cases in `commentNotifications.test.ts`.
 
 ## Fonts and assets

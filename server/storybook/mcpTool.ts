@@ -95,7 +95,7 @@ function asCaptures(raw: unknown): ComponentCapture[] | string {
 }
 
 const NEXT_STEPS =
-  'Each component marked created, updated or unchanged is on the canvas’s Components page with its variants as enum props, its code path in `code`, and the theme as tokens. A note under a component says what did not come across, except controls with more than 12 options and number or object controls, which are left out without a note. Use them in frames as <doop-use component="…">.'
+  'Each component marked created, updated or unchanged is on the canvas’s Components page with its variants as enum props and its code path in `code`. `tokens` lists the theme tokens this run created or updated and, under `leftAlone`, the names where the canvas kept its own value. Notes under a component name the losses the import noticed; some controls are left out without one, such as those with more than 12 options, number and object controls, and text controls with no default value. Use the components in frames as <doop-use component="…">.'
 
 export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHelpers): void {
   const { ownerId, actorFrom, canvasFor, noCanvas, err, text, textWithNudge, withFeedback } = helpers
@@ -118,7 +118,7 @@ export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHel
     {
       title: 'List a Storybook’s components',
       description:
-        'Read a published Storybook (its URL, e.g. https://storybook.example.com) and list the components import_storybook can bring onto a canvas: each story title, its Doop name, how many stories it has and its source file. Also says which of them this canvas already imports from that Storybook.',
+        'Read a published Storybook (its URL, e.g. https://storybook.example.com) and list the components import_storybook can bring onto a canvas: each story title, its Doop name, how many stories it has and its source file (its stories file when the Storybook names no other). Also says which of them this canvas already imports from that Storybook.',
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         canvas_id: z.string(),
@@ -155,7 +155,7 @@ export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHel
     {
       title: 'Import components from Storybook',
       description:
-        'Bring a team’s real components from its published Storybook onto a canvas as Doop components: each story rendered and lifted with its CSS, its controls (variant, size, boolean flags) as enum props whose variants are CSS, shown text as text props, its source file as `code`, the theme’s colors as tokens (with dark when the Storybook has it) and its fonts in the font library. Pass the Storybook URL and the story titles to import (from list_storybook_components); importing again updates what changed. Runs as a job: if it is not done within a minute, the answer has a job_id to wait on. A Storybook only the developer’s machine reaches (localhost, VPN) is imported with Doop’s CLI, which calls this tool with `captures`.',
+        'Bring a team’s real components from its published Storybook onto a canvas as Doop components: one story per title rendered and lifted with its CSS, its controls (variant, size, boolean flags) as enum props whose variants are CSS, shown text as text props, its source file as `code` (its stories file when the Storybook names no other), the theme’s CSS variables that hold a color, radius or font family as tokens (with dark when the Storybook has it) and its fonts in the font library. Pass the Storybook URL and the story titles to import (from list_storybook_components); importing again updates what changed. Runs as a job: if it is not done within a minute, the answer has a job_id to wait on. A Storybook only the developer’s machine reaches (localhost, VPN) is imported with Doop’s CLI, which calls this tool with `captures`.',
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         canvas_id: z.string(),
@@ -183,7 +183,10 @@ export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHel
       if (!(await canvasFor(canvas_id, 'edit'))) return noCanvas(canvas_id)
       if (job_id) {
         const job = jobById(canvas_id, job_id)
-        if (!job) return err(`no Storybook import ${job_id} on this canvas (finished imports are kept 30 minutes)`)
+        if (!job)
+          return err(
+            `no Storybook import ${job_id} on this canvas: finished imports are kept 30 minutes, and a server restart forgets them all. Check the canvas’s Components page for what landed.`,
+          )
         return answer(job, canvas_id, agent_name)
       }
       if (!ownerId) return err('importing needs a signed-in account')
@@ -229,7 +232,7 @@ export function registerStorybookMcpTools(server: McpServer, helpers: McpToolHel
     {
       title: 'Sync components with Storybook',
       description:
-        'Bring a canvas’s Storybook components up to date with the Storybook they came from: every component it imported is rendered again and updated where it changed (instances follow), unchanged ones are left alone, tokens it made take their new values. Pass url when the canvas imports from more than one Storybook. Call it after the Storybook was redeployed, e.g. from CI. For a Storybook this server cannot reach (localhost, VPN), run the push command of Doop’s CLI again instead.',
+        'Bring a canvas’s Storybook components up to date with the Storybook they came from: every component it imported is rendered again. One whose story changed is updated (instances follow), one whose story did not is left alone, and one deleted from the canvas is created again. Tokens it made take the Storybook’s values, also where someone changed them on the canvas. Pass url when the canvas imports from more than one Storybook. Call it after the Storybook was redeployed, e.g. from CI. For a Storybook this server cannot reach (localhost, VPN), run the push command of Doop’s CLI again instead.',
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       inputSchema: {
         canvas_id: z.string(),
