@@ -33,6 +33,7 @@ function StorybookSettingsCard(_props: SettingsCardProps) {
 export const storybookIntegration: ClientIntegration = {
   id: 'storybook',
   name: 'Storybook',
+  keptInLean: true,
   Tile: StorybookTile,
   importSource: {
     title: 'Storybook',

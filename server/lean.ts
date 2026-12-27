@@ -4,14 +4,14 @@ import { mentionedRole, type AgentRole, type Roster } from '../shared/agents.ts'
 
 /**
  * Lean mode (DOOP_LEAN=1 or true, any case): Doop as a shared canvas for MCP
- * agents, without the in-app Doop Agent and model accounts, new billing, Slack,
- * Linear and the Storybook import, automations, GitHub and Meta import, Community, the desktop
+ * agents, without the in-app Doop Agent and model accounts, new billing, Slack
+ * and Linear, automations, GitHub and Meta import, Community, the desktop
  * connect relay, iOS live activities, Gemini cloud workers and the PostHog
- * relay. Comment digest emails are never queued or sent, and Settings hides
- * their switch; verification, password reset, invite and canvas-share emails
- * are unchanged. Image generation draws on the server's own keys only, and Stripe
- * subscriptions already on file are still cancelled and seat-synced. Off, the
- * server is unchanged.
+ * relay. The Storybook import stays on. Comment digest emails are never queued
+ * or sent, and Settings hides their switch; verification, password reset,
+ * invite and canvas-share emails are unchanged. Image generation draws on the
+ * server's own keys only, and Stripe subscriptions already on file are still
+ * cancelled and seat-synced. Off, the server is unchanged.
  *
  * The features stay in the code: their routes are refused here, and their
  * background workers are skipped at the points that start them.
@@ -44,9 +44,9 @@ const LEAN_DISABLED_PATHS: readonly RegExp[] = [
   /^\/(local-agent|gemini-cloud)\/mcp\//i,
   /^\/api\/(live-activities|community|automations|integrations|local-agent|agent-allowance|image-model|billing)(\/|$)/i,
   /^\/api\/(model-account|custom-providers|agent-runners|agents|github)(\/|$)/i,
-  /* storybook and posthog: extension canvas routers, left unmounted by `activeExtensions`, which in production
+  /* posthog: an extension's canvas router, left unmounted by `activeExtensions`, which in production
      would fall through to the SPA's index.html instead of a 404 */
-  /^\/api\/canvases\/[^/]+\/(github|cards|storybook|posthog)(\/|$)/i,
+  /^\/api\/canvases\/[^/]+\/(github|cards|posthog)(\/|$)/i,
   /^\/api\/canvases\/[^/]+\/publish\/?$/i,
   /^\/api\/(feedback|comments)\/[^/]+\/retry\/?$/i,
   /^\/api\/workspaces\/[^/]+\/billing\//i,
@@ -64,9 +64,9 @@ export const leanGate: RequestHandler = (req, _res, next) => {
   next()
 }
 
-/** The server extensions the core offers its hooks to: none in lean mode. */
-export function activeExtensions<T>(all: readonly T[]): readonly T[] {
-  return leanMode() ? [] : all
+/** The server extensions the core offers its hooks to: in lean mode, only those marked `keptInLean`. */
+export function activeExtensions<T extends { keptInLean?: boolean }>(all: readonly T[]): readonly T[] {
+  return leanMode() ? all.filter((extension) => extension.keptInLean) : all
 }
 
 /** The resident role a comment @mentions: none in lean mode, where the in-app

@@ -59,7 +59,9 @@ server.listen({ port: PORT, host: HOST }, () => {
   const displayHost = HOST?.includes(':') ? `[${HOST}]` : (HOST ?? 'localhost')
   console.log(`⟡ doop server     http://${displayHost}:${PORT}`)
   if (leanMode())
-    console.log('⟡ lean mode         on: the in-app Doop Agent, billing, automations and integrations are off')
+    console.log(
+      '⟡ lean mode         on: the in-app Doop Agent, billing, automations and integrations are off, except the Storybook import',
+    )
   const ignoredLean = unrecognisedLeanValue()
   if (ignoredLean !== undefined)
     console.warn(

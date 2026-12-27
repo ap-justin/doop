@@ -8,7 +8,7 @@ import { Modal } from '../src/components/ui/modal'
 import { setLean, useLean } from '../src/lib/lean'
 
 /* The import picker as Home and the canvas page mount it: sources from
-   importSources(undefined, useLean()). Lean keeps the website and the live app. */
+   importSources(undefined, useLean()). Lean keeps the website, the Storybook and the live app. */
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -38,16 +38,19 @@ afterEach(async () => {
 })
 
 describe('the import picker', () => {
-  it('offers the website, live app and GitHub sources when lean is off', () => {
+  it('offers the website, Storybook, live app and GitHub sources when lean is off', () => {
     expect(document.body.textContent).toContain('Website')
     expect(document.body.textContent).toContain('Live app')
+    expect(document.body.textContent).toContain('Storybook')
     expect(document.body.textContent).toContain('GitHub repo')
   })
 
-  it('drops GitHub as soon as a late lean answer arrives, keeping the website and live app', async () => {
+  it('drops GitHub as soon as a late lean answer arrives, keeping the website, Storybook and live app', async () => {
     await act(async () => setLean(true))
+    expect(importSources(undefined, true).map(({ id }) => id)).toEqual(['website', 'storybook', 'liveapp'])
     expect(document.body.textContent).not.toContain('GitHub repo')
     expect(document.body.textContent).toContain('Website')
+    expect(document.body.textContent).toContain('Storybook')
     expect(document.body.textContent).toContain('Live app')
   })
 

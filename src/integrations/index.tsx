@@ -83,6 +83,9 @@ type ClientIntegrationBase = Settings & {
    *  `icon` is its `AppIcon` at the list's 32px */
   importSource?: Omit<ImportSource, 'id'> | ((t: Translate) => Omit<ImportSource, 'id'>)
   importPosition?: 'file' | 'end'
+  /** Its row stays in the import picker in lean mode. The server keeps its routes on the same terms
+   *  (`keptInLean` in server/extensions.ts). */
+  keptInLean?: boolean
   /** A pasted link can go directly to its integration, even from Website. */
   importLink?: {
     matches(url: string): boolean

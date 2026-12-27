@@ -6,7 +6,7 @@ import { Client, startServer, type Server } from './harness.ts'
 /**
  * DOOP_LEAN=1 end to end, beside the same server with lean off: the disabled
  * features' routes answer as routes that do not exist, everything kept still
- * works, and MCP agents get no Linear tools.
+ * works, the Storybook import included, and MCP agents get no Linear or PostHog tools.
  */
 
 /** No free resident tasks and no model keys: with lean off, the meter refuses an @mention. */
@@ -115,10 +115,7 @@ function disabledRoutes({ canvasId, workspaceId, commentId }: Booted): DisabledR
     ['GET', '/api/github/app'],
     ['GET', `/api/canvases/${canvasId}/github`],
     ['POST', `/api/canvases/${canvasId}/cards`],
-    ['GET', `/api/canvases/${canvasId}/storybook/sources`],
-    ['POST', `/api/canvases/${canvasId}/storybook/discover`],
-    ['POST', `/api/canvases/${canvasId}/storybook/sources/source-1/sync`],
-    ['DELETE', `/api/canvases/${canvasId}/storybook/sources/source-1`],
+    ['GET', `/api/canvases/${canvasId}/posthog/heatmap`],
     ['PUT', `/api/canvases/${canvasId}/publish`],
     ['DELETE', `/api/canvases/${canvasId}/publish`],
     ['POST', '/api/feedback/fb-1/retry'],
@@ -168,11 +165,12 @@ async function toolNames(b: Booted): Promise<string[]> {
   return ((await mcp(b.server, await agentKey(b), 'tools/list')).result?.tools ?? []).map((t) => t.name)
 }
 
-const LINEAR_TOOLS = ['list_linear_issues', 'get_linear_issue']
+const OFF_TOOLS = ['list_linear_issues', 'get_linear_issue', 'list_posthog_pages', 'get_page_insights']
+const STORYBOOK_TOOLS = ['list_storybook_components', 'import_storybook', 'sync_storybook']
 
-/** Guide lines about features lean mode turns off: the Linear extension (closing the main guide)
- *  and metered resident @mentions (in the comments topic). */
-const LEAN_DROPPED_GUIDE = ['- Linear:', 'Writing is metered only when a reply @mentions a resident role']
+/** Guide lines about features lean mode turns off: the Linear and PostHog extensions (closing the
+ *  main guide) and metered resident @mentions (in the comments topic). */
+const LEAN_DROPPED_GUIDE = ['- Linear:', '- PostHog:', 'Writing is metered only when a reply @mentions a resident role']
 
 /** One page of the playbook `get_guide` serves. */
 async function guideTopic(b: Booted, topic: string): Promise<string> {
@@ -249,6 +247,19 @@ describe('lean mode on', () => {
     }
   })
 
+  it('answers the Storybook source routes from their own handlers: an empty list, and no such source', async () => {
+    const base = `/api/canvases/${b.canvasId}/storybook/sources`
+    const listed = await b.owner.get(base)
+    expect(listed.status).toBe(200)
+    expect(await listed.json()).toEqual({ sources: [] })
+    const synced = await b.owner.post(`${base}/source-1/sync`, {})
+    expect(synced.status).toBe(404)
+    expect(await synced.json()).toEqual({ error: 'not found' })
+    const removed = await b.owner.req(`${base}/source-1`, { method: 'DELETE' })
+    expect(removed.status).toBe(404)
+    expect(await removed.json()).toEqual({ error: 'not found' })
+  })
+
   it('forwards nothing to PostHog', async () => {
     await sendRelay(b)
     expect(b.upstream.hits).toEqual([])
@@ -301,12 +312,20 @@ describe('lean mode on', () => {
     /* only the lean guide says this; the stock one names the built-in Doop Agent's roles instead */
     expect(text).toContain('This server has no built-in Doop Agent')
     for (const line of LEAN_DROPPED_GUIDE) expect(text).not.toContain(line)
+    expect(text).toContain('- Storybook:')
   })
 
-  it('lists no Linear tools to an unlimited agent key, and keeps the design tools', async () => {
+  it('lists no Linear or PostHog tools to an unlimited agent key, and keeps the Storybook and design tools', async () => {
     const names = await toolNames(b)
-    for (const tool of LINEAR_TOOLS) expect(names).not.toContain(tool)
-    for (const tool of ['create_canvas', 'reply_to_comment', 'resolve_comment', 'generate_image', 'upload_asset'])
+    for (const tool of OFF_TOOLS) expect(names).not.toContain(tool)
+    for (const tool of [
+      ...STORYBOOK_TOOLS,
+      'create_canvas',
+      'reply_to_comment',
+      'resolve_comment',
+      'generate_image',
+      'upload_asset',
+    ])
       expect(names).toContain(tool)
   })
 
@@ -369,19 +388,6 @@ describe('lean mode off', () => {
     }
   })
 
-  it('answers the Storybook source routes from their own handlers: an empty list, and no such source', async () => {
-    const base = `/api/canvases/${b.canvasId}/storybook/sources`
-    const listed = await b.owner.get(base)
-    expect(listed.status).toBe(200)
-    expect(await listed.json()).toEqual({ sources: [] })
-    const synced = await b.owner.post(`${base}/source-1/sync`, {})
-    expect(synced.status).toBe(404)
-    expect(await synced.json()).toEqual({ error: 'not found' })
-    const removed = await b.owner.req(`${base}/source-1`, { method: 'DELETE' })
-    expect(removed.status).toBe(404)
-    expect(await removed.json()).toEqual({ error: 'not found' })
-  })
-
   it('forwards the analytics relay to PostHog, ingestion and assets alike', async () => {
     b.upstream.hits.length = 0
     await sendRelay(b)
@@ -399,14 +405,14 @@ describe('lean mode off', () => {
     expect((await res.json()).error).toBe('resident_limit')
   })
 
-  it('describes Linear and resident @mentions in the MCP guide', async () => {
+  it('describes Linear, PostHog and resident @mentions in the MCP guide', async () => {
     const text = await guide(b)
     for (const line of LEAN_DROPPED_GUIDE) expect(text).toContain(line)
   })
 
-  it('lists the Linear tools to an unlimited agent key', async () => {
+  it('lists the Linear and PostHog tools to an unlimited agent key', async () => {
     const names = await toolNames(b)
-    for (const tool of LINEAR_TOOLS) expect(names).toContain(tool)
+    for (const tool of OFF_TOOLS) expect(names).toContain(tool)
   })
 
   it('describes the in-app agent, board cards and metering in the guide and reply_to_comment', async () => {
