@@ -1,6 +1,6 @@
 /**
  * Instance-wide sign-in policy, set by instance admins in Admin → Sign-in and
- * kept in one database row (server/instanceSettings.ts). Env keeps the
+ * kept in one database row (server/accounts/instanceSettings.ts). Env keeps the
  * secrets and the provider wiring (OIDC_*, GOOGLE_*, SMTP_*); this is the
  * policy on top of them, changeable without a redeploy.
  */
@@ -21,6 +21,21 @@ export const DEFAULT_INSTANCE_SETTINGS: InstanceSettings = {
   emailPasswordSignup: true,
   ssoAutoRedirect: false,
   defaultWorkspaceId: null,
+}
+
+/** The ways in this server offers, as its environment sets them up (`loginProvidersConfig`,
+ *  server/accounts/auth.ts): one button each on the sign-in page. */
+export interface LoginProviders {
+  /** SSO through OIDC, and the name its button goes by */
+  enabled: boolean
+  displayName?: string
+  google: boolean
+  microsoft: boolean
+  github: boolean
+  /** "Sign in with Apple" in a browser */
+  apple: boolean
+  /** the iOS app's own Sign in with Apple */
+  appleNative: boolean
 }
 
 /** What the sign-in page needs from the settings: the public half. */

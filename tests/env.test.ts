@@ -121,13 +121,6 @@ describe('server/env.ts', () => {
     expect(env.RENDER_WARM_UP).toBe(false)
   })
 
-  it('defaults to compact storage and honors explicit expanded storage', () => {
-    stubEnv('DOOP_COMPACT_FRAME_STORAGE', undefined)
-    expect(env.DOOP_COMPACT_FRAME_STORAGE).toBe(true)
-    stubEnv('DOOP_COMPACT_FRAME_STORAGE', 'false')
-    expect(env.DOOP_COMPACT_FRAME_STORAGE).toBe(false)
-  })
-
   it('keeps actor enrollment manual by default and accepts only nonnegative limits', () => {
     stubEnv('CANVAS_ACTORS_SIGNUP_CAP', undefined)
     expect(env.CANVAS_ACTORS_SIGNUP_CAP).toBe(0)

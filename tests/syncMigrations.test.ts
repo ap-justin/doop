@@ -54,6 +54,7 @@ it.each(cases)(
           `)
       }
       await client.exec(`
+        INSERT INTO "user"(id, name, email) VALUES ('existing', 'Existing', 'existing@test.dev');
         INSERT INTO local_agent_preferences (user_id, enabled, model) VALUES ('existing', true, 'default');
         INSERT INTO canvases(id, name, created_at, updated_at) VALUES ('canvas', 'My canvas', 1, 1)
       `)
@@ -153,9 +154,9 @@ it.each(cases)(
   30_000,
 )
 
-/* This deployment ran its own migrations (0090 to 0093 here) at other places in the
-   earlier journal: the first three midway, the comment watches last. */
-const DEPLOYMENT_OWN = [90, 91, 92, 93]
+/* This deployment's own schema (consolidated into 0099 here) originally ran at earlier positions
+   in the journal, before upstream's 0080–0098. */
+const DEPLOYMENT_OWN = [99]
 const LAST_DEPLOYED = 1797320259247
 
 /** Every column, constraint and index, in an order that does not depend on when each was made. */
@@ -185,6 +186,8 @@ it('upgrades a database that already ran this deployment’s own migrations, kee
     for (const [i, migration] of migrations.entries()) {
       if ((i < 80 && !preActor.includes(i)) || DEPLOYMENT_OWN.includes(i)) await client.exec(migration.sql.join('\n'))
     }
+    /* simulate a pre-role canvas_invites table from before canvas invite roles shipped */
+    await client.exec('ALTER TABLE "canvas_invites" DROP COLUMN "role"')
     await client.exec(`
       INSERT INTO "user"(id, name, email) VALUES ('ada', 'Ada', 'ada@test.dev');
       INSERT INTO workspaces(id, name, owner_id, created_at, updated_at) VALUES ('ws', 'Studio', 'ada', 1, 1);
@@ -252,6 +255,122 @@ it('upgrades a database that already ran this deployment’s own migrations, kee
     await client.exec(inviteRole[0]!.sql.join('\n'))
     expect((await client.query('SELECT role FROM canvas_invites')).rows).toEqual([{ role: 'comment' }])
     expect(await schemaOf(client)).toEqual(schema)
+  } finally {
+    await client.close()
+    await fresh.close()
+  }
+}, 30_000)
+
+/** Shipped fork v0.20.0 migrations (0090–0094) as applied to live databases before this sync. */
+const FORK_V20_MIGRATIONS = `
+ALTER TABLE "agent_keys" ADD COLUMN IF NOT EXISTS "scope" text DEFAULT 'full' NOT NULL;
+ALTER TABLE "agent_keys" ADD COLUMN IF NOT EXISTS "workspace_ids" jsonb;
+ALTER TABLE "webhooks" ADD COLUMN IF NOT EXISTS "workspace_ids" jsonb;
+DO $$ BEGIN
+  ALTER TABLE "agent_keys" ADD CONSTRAINT "agent_keys_workspace_ids_nonempty" CHECK ("agent_keys"."workspace_ids" IS NULL OR (jsonb_typeof("agent_keys"."workspace_ids") = 'array' AND jsonb_array_length("agent_keys"."workspace_ids") > 0));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+  ALTER TABLE "webhooks" ADD CONSTRAINT "webhooks_workspace_ids_nonempty" CHECK ("webhooks"."workspace_ids" IS NULL OR (jsonb_typeof("webhooks"."workspace_ids") = 'array' AND jsonb_array_length("webhooks"."workspace_ids") > 0));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+CREATE TABLE IF NOT EXISTS "canvas_invites" (
+  "id" text PRIMARY KEY NOT NULL,
+  "canvas_id" text NOT NULL,
+  "email" text NOT NULL,
+  "invited_by" text NOT NULL,
+  "created_at" bigint NOT NULL,
+  "token_hash" text NOT NULL,
+  "expires_at" bigint NOT NULL
+);
+ALTER TABLE "workspace_invites" ADD COLUMN IF NOT EXISTS "token_hash" text;
+ALTER TABLE "workspace_invites" ADD COLUMN IF NOT EXISTS "expires_at" bigint;
+CREATE UNIQUE INDEX IF NOT EXISTS "canvas_invites_canvas_email_idx" ON "canvas_invites" USING btree ("canvas_id","email");
+CREATE INDEX IF NOT EXISTS "canvas_invites_email_idx" ON "canvas_invites" USING btree ("email");
+CREATE INDEX IF NOT EXISTS "canvas_invites_token_idx" ON "canvas_invites" USING btree ("token_hash");
+CREATE INDEX IF NOT EXISTS "workspace_invites_token_idx" ON "workspace_invites" USING btree ("token_hash");
+CREATE TABLE IF NOT EXISTS "comment_watches" (
+  "id" text PRIMARY KEY NOT NULL,
+  "canvas_id" text NOT NULL,
+  "agent_key" text NOT NULL,
+  "owner_id" text NOT NULL,
+  "created_at" bigint NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "comment_watches_canvas_agent_unique" ON "comment_watches" USING btree ("canvas_id","agent_key");
+CREATE INDEX IF NOT EXISTS "comment_watches_agent_idx" ON "comment_watches" USING btree ("agent_key");
+CREATE INDEX IF NOT EXISTS "comment_watches_owner_idx" ON "comment_watches" USING btree ("owner_id");
+ALTER TABLE "canvas_invites" ADD COLUMN IF NOT EXISTS "role" text DEFAULT 'view' NOT NULL;
+`
+
+it('upgrades a live fork v0.20.0 database through upstream 0090–0098 and idempotent 0099 with schema parity', async () => {
+  const client = new PGlite()
+  const fresh = new PGlite()
+  try {
+    await client.exec(
+      'CREATE SCHEMA drizzle; CREATE TABLE drizzle.__drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)',
+    )
+    /* 0000–0089 plus the shipped fork v0.20.0 DDL (0090–0094), recorded at the fork's last shipped
+       timestamp (0094_canvas_invite_role = 1798024500995, strictly before upstream 0090_content_safety) */
+    const FORK_V20_LAST = 1798024500995
+    await client.query("INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES ('fork-v0.20.0',$1)", [
+      FORK_V20_LAST,
+    ])
+    for (const [i, migration] of migrations.entries()) {
+      if (i <= 89) await client.exec(migration.sql.join('\n'))
+    }
+    await client.exec(FORK_V20_MIGRATIONS)
+    await client.exec(`
+      INSERT INTO "user"(id, name, email) VALUES ('ada', 'Ada', 'ada@test.dev');
+      INSERT INTO workspaces(id, name, owner_id, created_at, updated_at) VALUES ('ws', 'Studio', 'ada', 1, 1);
+      INSERT INTO workspace_members(workspace_id, user_id, role, added_at, added_by) VALUES ('ws', 'ada', 'owner', 1, 'ada');
+      INSERT INTO workspace_invites(id, workspace_id, email, role, invited_by, created_at, token_hash, expires_at)
+        VALUES ('wi', 'ws', 'bo@test.dev', 'member', 'ada', 1, 'workspace-token', 9);
+      INSERT INTO workspace_invites(id, workspace_id, email, role, invited_by, created_at, token_hash, expires_at)
+        VALUES ('wi-orphan', 'gone-ws', 'old@test.dev', 'member', 'ada', 1, 'orphan-token', 9);
+      INSERT INTO folders(id, workspace_id, name, created_by, created_at, updated_at) VALUES ('fo', 'ws', 'Launch', 'ada', 1, 1);
+      INSERT INTO canvases(id, name, owner_id, workspace_id, folder_id, created_at, updated_at)
+        VALUES ('ca', 'Home page', 'ada', 'ws', 'fo', 1, 1);
+      INSERT INTO canvases(id, name, owner_id, workspace_id, folder_id, created_at, updated_at)
+        VALUES ('ca-orphan', 'Moved board', 'ada', 'gone-ws', 'gone-fo', 1, 1);
+      INSERT INTO canvas_invites(id, canvas_id, email, role, invited_by, created_at, token_hash, expires_at)
+        VALUES ('ci', 'ca', 'cy@test.dev', 'comment', 'ada', 1, 'canvas-token', 9);
+      INSERT INTO frames(id, canvas_id, name, x, y, width, height, html, created_at, updated_at, updated_by)
+        VALUES ('fr', 'ca', 'Hero', 0, 0, 100, 50, '<h1>Hi</h1>', 1, 1, 'ada');
+      INSERT INTO comments(id, canvas_id, frame_id, snippet, from_name, text, at) VALUES ('cm', 'ca', 'fr', '', 'Ada', 'Bigger', 1);
+      INSERT INTO comment_watches(id, canvas_id, agent_key, owner_id, created_at) VALUES ('cw', 'ca', 'ak', 'ada', 1);
+      INSERT INTO agent_keys(id, secret_hash, user_id, name, start, created_at, scope, workspace_ids)
+        VALUES ('ak', 'hash-a', 'ada', 'Reviewer', 'doop_a', 1, 'comment', '["ws"]');
+      INSERT INTO webhooks(id, user_id, url, secret, events, created_at, workspace_ids)
+        VALUES ('wh', 'ada', 'https://hooks.test.dev', 'whsec', '["comment.created"]', 1, '["ws"]');
+    `)
+
+    const db = drizzle(client)
+    await upgradeLegacyJournal(db as unknown as Db, migrationsFolder)
+    await migrate(db, { migrationsFolder })
+
+    expect((await client.query('SELECT id FROM workspace_invites ORDER BY id')).rows).toEqual([{ id: 'wi' }])
+    expect((await client.query("SELECT workspace_id, folder_id FROM canvases WHERE id = 'ca-orphan'")).rows).toEqual([
+      { workspace_id: null, folder_id: null },
+    ])
+    expect((await client.query('SELECT id, role FROM canvas_invites')).rows).toEqual([{ id: 'ci', role: 'comment' }])
+    expect((await client.query('SELECT id, scope, workspace_ids FROM agent_keys')).rows).toEqual([
+      { id: 'ak', scope: 'comment', workspace_ids: ['ws'] },
+    ])
+    expect((await client.query('SELECT id, workspace_ids FROM webhooks')).rows).toEqual([
+      { id: 'wh', workspace_ids: ['ws'] },
+    ])
+    expect((await client.query('SELECT id, agent_key FROM comment_watches')).rows).toEqual([
+      { id: 'cw', agent_key: 'ak' },
+    ])
+
+    await migrate(drizzle(fresh), { migrationsFolder })
+    expect(await schemaOf(client)).toEqual(await schemaOf(fresh))
+
+    /* second boot is a clean no-op */
+    const applied = (await client.query('SELECT * FROM drizzle.__drizzle_migrations ORDER BY id')).rows
+    await upgradeLegacyJournal(db as unknown as Db, migrationsFolder)
+    await migrate(db, { migrationsFolder })
+    expect((await client.query('SELECT * FROM drizzle.__drizzle_migrations ORDER BY id')).rows).toEqual(applied)
   } finally {
     await client.close()
     await fresh.close()

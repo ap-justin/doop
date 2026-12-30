@@ -1,40 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Actor } from '../shared/types'
 import { DOOP_ATTR } from '../shared/doopAttrs'
+import { streamChunk } from './support/streamChunk.ts'
 
 /* Frame writes mirror into Postgres and broadcast; only the saved and sent
    HTML matter here. The stream idle sweep is a module-level interval, so the
    clock is faked before actions.ts loads. */
-vi.mock('../server/db/persist.ts', () => ({
-  saveToken: () => {},
-  deleteToken: () => {},
-  saveTask: () => {},
-  saveFeedback: () => {},
-  saveComment: () => {},
-  readComments: async () => [],
-  hasOpenAgentComments: async () => false,
-  saveActivity: () => {},
-  saveDecision: () => {},
-  saveProposal: () => {},
-  saveCanvas: () => {},
-  saveFrame: () => {},
-  saveFrameVersion: () => {},
-  saveComponent: () => {},
-  deleteComponent: () => {},
-}))
-vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
+vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
+vi.mock('../server/assets/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 /* the bucket, in memory: nothing is ever stored, so every warm reaches Iconify */
-vi.mock('../server/storage.ts', () => ({
+vi.mock('../server/assets/storage.ts', () => ({
   getObject: async () => null,
   putObject: async () => {},
 }))
 
 vi.useFakeTimers({ now: 1_000_000 })
 const { env } = await import('../server/env.ts')
-const actions = await import('../server/actions.ts')
-const { store } = await import('../server/store.ts')
-const propagation = await import('../server/propagation.ts')
-const { blankComponent } = await import('../server/components.ts')
+const actions = await import('../server/canvas/actions.ts')
+const { store } = await import('../server/canvas/store.ts')
+const propagation = await import('../server/canvas/frames/propagation.ts')
+const { blankComponent } = await import('../server/canvas/components/components.ts')
 
 /**
  * Frame HTML that hotlinks Iconify is saved, and streamed to viewers, pointed
@@ -100,13 +85,13 @@ describe('icons on frame writes', () => {
     expect(store.getFrame(frame.id)!.html).toBe(`<img src="${HOSTED}">`)
   })
 
-  it('sends viewers rewritten partials before the stream’s top settles, and stores the rewrite at the end', () => {
+  it('sends viewers rewritten partials before the stream’s top settles, and stores the rewrite at the end', async () => {
     const canvasId = store.createCanvas('icons', 'kevin').id
     const frame = actions.createFrame(canvasId, { name: 'Hero' }, agent)!
-    actions.appendFrameHtml(frame.id, `<img src="${HOTLINK}">`, agent, { start: true })
+    await streamChunk(frame.id, `<img src="${HOTLINK}">`, agent, { start: true })
     const partial = sent.filter((m) => m.frameId === frame.id).at(-1)!
     expect(partial.html).toBe(`<img src="${HOSTED}">`)
-    actions.appendFrameHtml(frame.id, '<p>done</p>', agent, { done: true })
+    await streamChunk(frame.id, '<p>done</p>', agent, { done: true })
     expect(store.getFrame(frame.id)!.html).toBe(`<img src="${HOSTED}"><p>done</p>`)
   })
 

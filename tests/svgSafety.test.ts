@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { svgPayloadProblem } from '../server/svgSafety.ts'
+import { svgPayloadProblem } from '../server/assets/svgSafety.ts'
 
 /**
- * server/svgSafety.ts: an uploaded SVG has to be a plain image. Anything
+ * server/assets/svgSafety.ts: an uploaded SVG has to be a plain image. Anything
  * that only does something when the file is opened as a document, or that
  * carries a stylesheet or script for a frame to fetch, is refused.
  */

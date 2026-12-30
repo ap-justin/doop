@@ -2,8 +2,11 @@
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { AgentKeyInfo, WebhookListing, WorkspacesResponse } from '../src/lib/api'
+import type { AgentKeyInfo } from '../shared/api/agentSettings'
+import type { WebhookListing } from '../shared/api/webhooks'
 import type { WorkspaceSummary } from '../shared/types'
+
+type WorkspacesResponse = { workspaces: WorkspaceSummary[]; billing: { enabled: boolean } }
 import { webhooks } from '../src/lib/i18n/en/webhooks'
 
 /* Agent keys and webhooks reach every canvas by default; Settings can limit a

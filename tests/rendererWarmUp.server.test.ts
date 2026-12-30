@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { findBrowserPath } from '../server/screenshot.ts'
+import { findBrowserPath } from '../server/render/screenshot.ts'
 import { startServer, type Server } from './harness.ts'
 
 /* a local browser, whatever the developer's shell says */

@@ -4,9 +4,7 @@ import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 const mocks = vi.hoisted(() => {
-  class WebhookInputError extends Error {}
   return {
-    WebhookInputError,
     list: vi.fn(() => [{ id: 'w1', url: 'https://hooks.example.com/' }]),
     create: vi.fn(async () => ({ info: { id: 'w1', url: 'https://hooks.example.com/' }, secret: 'whsec_x' })),
     update: vi.fn(async () => ({ id: 'w1', enabled: false })),
@@ -15,8 +13,7 @@ const mocks = vi.hoisted(() => {
     test: vi.fn(async () => ({ ok: true, status: 200 })),
   }
 })
-vi.mock('../server/webhooks.ts', () => ({
-  WebhookInputError: mocks.WebhookInputError,
+vi.mock('../server/integrations/webhooks.ts', () => ({
   listWebhooks: mocks.list,
   createWebhook: mocks.create,
   updateWebhook: mocks.update,
@@ -24,7 +21,8 @@ vi.mock('../server/webhooks.ts', () => ({
   rotateWebhookSecret: mocks.rotate,
   testWebhook: mocks.test,
 }))
-import { webhooksRouter } from '../server/webhookRoutes.ts'
+import { InputError } from '../server/http/inputError.ts'
+import { webhooksRouter } from '../server/integrations/routes/webhooks.ts'
 
 let server: Server
 let origin: string
@@ -67,15 +65,19 @@ it('creates a hook and returns the secret once', async () => {
 })
 
 it('rejects unknown events and empty bodies before the registry sees them', async () => {
-  expect((await json('POST', '/', { url: 'https://x.example.com/', events: ['nope'] })).status).toBe(400)
+  const badEvent = await json('POST', '/', { url: 'https://x.example.com/', events: ['nope'] })
+  expect(badEvent.status).toBe(400)
+  expect(await badEvent.json()).toEqual({ error: 'a URL and at least one event are required' })
   expect((await json('POST', '/', { url: 'https://x.example.com/', events: [] })).status).toBe(400)
-  expect((await json('PATCH', '/w1', {})).status).toBe(400)
+  const emptyPatch = await json('PATCH', '/w1', {})
+  expect(emptyPatch.status).toBe(400)
+  expect(await emptyPatch.json()).toEqual({ error: 'invalid webhook change' })
   expect(mocks.create).not.toHaveBeenCalled()
   expect(mocks.update).not.toHaveBeenCalled()
 })
 
 it('turns a registry input error into a 400 with its message', async () => {
-  mocks.create.mockRejectedValueOnce(new mocks.WebhookInputError('that address is private'))
+  mocks.create.mockRejectedValueOnce(new InputError('that address is private'))
   const res = await json('POST', '/', { url: 'http://localhost/', events: ['comment.created'] })
   expect(res.status).toBe(400)
   expect(await res.json()).toEqual({ error: 'that address is private' })
@@ -107,7 +109,7 @@ it('hands a workspace limit to the registry, and a null one lifts it', async () 
 
 it('answers 400 with the registry’s message when it rejects a limit, on create and on patch', async () => {
   const message = 'that workspace does not exist, or you are not a member of it'
-  mocks.create.mockRejectedValueOnce(new mocks.WebhookInputError(message))
+  mocks.create.mockRejectedValueOnce(new InputError(message))
   const created = await json('POST', '/', {
     url: 'https://hooks.example.com/',
     events: ['comment.created'],
@@ -116,7 +118,7 @@ it('answers 400 with the registry’s message when it rejects a limit, on create
   expect(created.status).toBe(400)
   expect(await created.json()).toEqual({ error: message })
 
-  mocks.update.mockRejectedValueOnce(new mocks.WebhookInputError(message))
+  mocks.update.mockRejectedValueOnce(new InputError(message))
   const patched = await json('PATCH', '/w1', { workspaceIds: ['ws-x'] })
   expect(patched.status).toBe(400)
   expect(await patched.json()).toEqual({ error: message })

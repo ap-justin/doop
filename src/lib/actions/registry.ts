@@ -75,9 +75,6 @@ export interface ActionHost {
   /** a person looking at the canvas, not an editor's account */
   guest: boolean
   presenting: boolean
-  /** ⌘. has something to hide here (the canvas, not the board) */
-  hideUiActive: boolean
-  agentsOpen: boolean
   openPalette(): void
   openAgent(): void
   openShortcuts(): void
@@ -96,7 +93,6 @@ export interface ActionHost {
   duplicateCanvas(): void
   present(): void
   toggleHideUi(): void
-  toggleAgents(): void
 }
 
 let host: ActionHost | null = null
@@ -552,7 +548,8 @@ export const ACTIONS: readonly CanvasAction[] = [
     menu: 'view',
     section: 1,
     keys: [mod('.'), mod('\\', { code: 'Backslash' })],
-    enabled: () => !!h()?.hideUiActive,
+    /* PresentMode covers the canvas with controls of its own, which stay */
+    enabled: () => h()?.presenting === false,
     checked: () => !store().uiHidden,
     run: () => h()?.toggleHideUi(),
   },
@@ -579,8 +576,8 @@ export const ACTIONS: readonly CanvasAction[] = [
     menu: 'view',
     section: 1,
     enabled: () => !h()?.guest,
-    checked: () => !!h()?.agentsOpen,
-    run: () => h()?.toggleAgents(),
+    checked: () => store().agentsOpen,
+    run: () => store().setAgentsOpen(!store().agentsOpen),
   },
   {
     id: 'zoom-in',

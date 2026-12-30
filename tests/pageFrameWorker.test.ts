@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import prepare from '../server/pageFrameWorker.ts'
+import prepare from '../server/canvas/frames/pageFrameWorker.ts'
 import type { ComponentDef } from '../shared/components.ts'
 import { PARSE_LIMITS } from '../shared/parseBudget.ts'
 

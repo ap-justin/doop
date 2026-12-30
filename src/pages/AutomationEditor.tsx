@@ -31,7 +31,8 @@ import {
   POSTHOG_WATCH_DAYS,
   type PostHogWatchTrigger,
 } from '../../shared/posthogAutomation'
-import { api, ApiError, type IntegrationsStatus } from '../lib/api'
+import type { IntegrationsStatus } from '../../shared/api/integrations'
+import { api, ApiError } from '../lib/api'
 import { RUN_SHORTCUT_HINT, SAVE_SHORTCUT_HINT, isRunShortcut, pressedKey } from '../lib/keys'
 import { navigate } from '../lib/navigate'
 import { posthog } from '../lib/posthog'
@@ -1330,7 +1331,7 @@ function AgentNode({
             variant="bare"
             inputSize="auto"
             placeholder={t('automations.untitledTask')}
-            className="w-full text-copy font-semibold md:text-copy"
+            className="w-full text-copy font-semibold desktop:text-copy"
             onChange={(e) => onChange({ title: e.target.value })}
           />
         </div>
@@ -1340,7 +1341,7 @@ function AgentNode({
         {skillMenu.menu}
         <Textarea
           ref={promptRef}
-          className="min-h-[74px] w-full rounded-control px-[11px] py-2.5 text-copy md:text-copy"
+          className="min-h-[74px] w-full rounded-control px-[11px] py-2.5 text-copy desktop:text-copy"
           value={step.prompt}
           maxLength={MAX_PROMPT}
           placeholder={t('automations.agentPromptPlaceholder')}

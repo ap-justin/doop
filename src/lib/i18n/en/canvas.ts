@@ -82,8 +82,6 @@ export const canvas = {
   resizeAgents: 'Resize Agents panel',
   canvasActionsDescription: 'Layers, import, export, share, Prototype mode, or your account settings.',
   layers: 'Layers',
-  importWebsite: 'Import website',
-  shareCanvas: 'Share canvas',
   prototypeMode: 'Prototype mode',
   leavePrototypeMode: 'Leave Prototype mode',
   frameInspector: 'Frame inspector',
@@ -174,7 +172,7 @@ export const canvas = {
   repoTitle: 'Import the design system',
   repoFramework: 'A {framework} app.',
   repoLede:
-    "Doop distills the repo's design system into a style guide pinned to this canvas — every agent follows it from then on. Each component or page you pick becomes a card on the board: Doop sketches it from the source and lands it as a frame. Whole pages are optional.",
+    "Doop distills the repo's design system into a style guide pinned to this canvas — every agent follows it from then on. Doop then sketches each component or page you pick from its source and lands it as a frame. Whole pages are optional.",
   extractTitle: 'Extract the design system into a style guide',
   extractDescription:
     "Palette, type and spacing from the repo's theme — pinned to the canvas, followed by every agent.",
@@ -192,7 +190,7 @@ export const canvas = {
   repoPieceComponents: { one: '{count} component', other: '{count} components' },
   repoPieceScreens: { one: '{count} screen', other: '{count} screens' },
   errScreensGone: 'Those screens are no longer in the repository — re-run the scan',
-  errAlreadyOnBoard: 'Everything you picked is already on the board',
+  errAlreadyQueued: 'Everything you picked is already queued',
   errRepoImportFailed: 'repository import failed',
   repoGuideConnectTitle: 'Who should build this?',
   repoGuideConnectLede:

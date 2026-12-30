@@ -4,15 +4,15 @@ import { DOOP_ATTR } from './doopAttrs.ts'
 
 /**
  * Stamping `data-doop-id` into a frame's source. The browser hands us the
- * positional CSS path of the element someone commented on or linked to (the
- * runtime's cssPath: `body:nth-of-type(1) > main:nth-of-type(1) > …`, or
+ * positional CSS path of the element someone commented on or linked to
+ * (shared/elementPath.ts: `body:nth-of-type(1) > main:nth-of-type(1) > …`, or
  * `#id > …` from the nearest id); we resolve it against the stored HTML the
  * way a browser would and write the attribute into the start tag by source
  * offset, so nothing else in the document is re-serialized.
  *
- * Shared by every host that keeps a canvas's frames: the server's actions
- * (`ensureElementId`, `stampElementIds`) and a canvas actor's commands
- * (shared/frameMetaCommands.ts) stamp by the same rules. Pure, but for the
+ * Shared by every host that keeps a canvas's frames: each gives the stamp
+ * commands (shared/frameMetaCommands.ts) its own reading and parsing of a
+ * frame, and stamps by these rules. Pure, but for the
  * ids it mints (`newElementId`) where none is handed in. A stamp parses with
  * parse5 itself unless it is handed parsers (`StampOptions.parsers`): a canvas
  * actor's commands hand it the engine's, so a stamp is charged to the
@@ -27,10 +27,12 @@ export interface StampParsers {
   parseFragment: typeof parseFragment
 }
 
-const PARSE5: StampParsers = { parse, parseFragment }
+/** parse5's own, outside any host's work budget. */
+export const PARSE5: StampParsers = { parse, parseFragment }
 
-/** The longest positional selector a stamp reads: anything past it is cut off. */
-export const MAX_ELEMENT_SELECTOR_CHARS = 1_000
+/** The longest positional selector there can be: browsers nest elements at most 512 deep. A longer one names nothing,
+ *  as one cut off would name an element above. */
+export const MAX_ELEMENT_SELECTOR_CHARS = 20_000
 
 /** The most selectors one write stamps (`stampAll`): the boot backfill sends a frame's
  *  comments in writes of at most this many. */
@@ -44,7 +46,7 @@ interface Step {
   nth: number
 }
 
-const STEP = /^([a-zA-Z][\w-]*)(?::nth-of-type\((\d+)\))?$/
+const STEP = /^([a-zA-Z](?:[\w\u0080-\uffff-]|\\.)*)(?::nth-of-type\((\d+)\))?$/
 
 /** CSS.escape's output back to the identifier: `\31 abc` → `1abc`, `\.` → `.`. */
 function unescapeIdent(escaped: string): string {
@@ -92,6 +94,11 @@ function findByElementId(doc: Tree.Document, id: string): Element | undefined {
   return undefined
 }
 
+/** Every element below `node` that carries an id: several once one was copied with its id inside a frame. */
+export function elementsWithId(node: ParentNode, id: string): Element[] {
+  return [...walk(node)].filter((el) => attr(el, DOOP_ATTR.id) === id)
+}
+
 function nthOfType(parent: ParentNode, step: Step): Element | undefined {
   const sameTag = elementChildren(parent).filter((el) => el.tagName.toLowerCase() === step.tag)
   return sameTag[step.nth - 1]
@@ -121,7 +128,7 @@ function walkPath(from: ParentNode | undefined, steps: string[]): Element | unde
     if (!node) return undefined
     const match = STEP.exec(raw)
     if (!match) return undefined
-    node = nthOfType(node, { tag: match[1]!.toLowerCase(), nth: match[2] ? Number(match[2]) : 1 })
+    node = nthOfType(node, { tag: unescapeIdent(match[1]!).toLowerCase(), nth: match[2] ? Number(match[2]) : 1 })
   }
   return node && 'tagName' in node ? node : undefined
 }
@@ -129,6 +136,7 @@ function walkPath(from: ParentNode | undefined, steps: string[]): Element | unde
 /** The element a runtime/Layers selector names in this document, or
  *  undefined when the path does not resolve or uses a shape we do not know. */
 function resolve(doc: Tree.Document, selector: string): Element | undefined {
+  if (selector.length > MAX_ELEMENT_SELECTOR_CHARS) return undefined
   const trimmed = selector.trim()
   const byId = elementIdOf(trimmed)
   if (byId) return findByElementId(doc, byId)
@@ -136,7 +144,7 @@ function resolve(doc: Tree.Document, selector: string): Element | undefined {
   const first = steps[0]
   if (!first) return undefined
   if (first.startsWith('#')) return walkPath(findById(doc, unescapeIdent(first.slice(1))), steps.slice(1))
-  /* cssPath stops below <html>, so a path starts at body (or head); a
+  /* elementPath stops below <html>, so a path starts at body (or head); a
      client that sends a path from inside the body still resolves */
   const html = documentElement(doc)
   const fromRoot = walkPath(html, first.toLowerCase() === 'html' ? steps.slice(1) : steps)
@@ -147,6 +155,15 @@ function resolve(doc: Tree.Document, selector: string): Element | undefined {
 
 /** The element a selector names in a parsed document, for callers that hold the tree. */
 export const resolveElement = resolve
+
+/** Does this selector say which element it means by the element's place in the document (`body > p:nth-of-type(2)`,
+ *  and `p`, which is the first one)? Another one may be there once the document has changed, where an id goes on naming
+ *  the one it is on. */
+export function namesByPlace(selector: string): boolean {
+  const trimmed = selector.trim()
+  const steps = splitPath(trimmed)
+  return !elementIdOf(trimmed) && !(steps.length === 1 && trimmed.startsWith('#'))
+}
 
 function parseDocument(html: string, parsers: StampParsers = PARSE5): Tree.Document {
   return parsers.parse(html, { sourceCodeLocationInfo: true })
@@ -234,6 +251,8 @@ export function stampElementId(html: string, selector: string, opts: StampOption
   const tag = el.sourceCodeLocation?.startTag
   if (!tag) return undefined
   const id = opts.id ?? newElementId()
+  /* on two elements it would name neither */
+  if (findByElementId(doc, id)) return undefined
   /* The attribute goes right after the last attribute the parser saw, or
      after the tag name: an unquoted value may end in `/` (`src=/a/b/`),
      which a `/>` check would mistake for self-closing and cut into. A stale
@@ -252,6 +271,19 @@ export function stampElementId(html: string, selector: string, opts: StampOption
   return hasElementId(next, id, parsers) ? { html: next, id } : undefined
 }
 
+/** One element to make addressable: a selector that names it, and the options of its stamp. */
+export type StampRequest = Pick<StampOptions, 'id' | 'like'> & { selector: string }
+
+/** `stampElementId`, with the document only where the id was written into it. */
+export function stampOne(
+  html: string,
+  { selector, ...options }: StampRequest,
+  parsers?: StampParsers,
+): { id: string; html?: string } | undefined {
+  const stamped = stampElementId(html, selector, { ...options, parsers })
+  return stamped && { id: stamped.id, html: stamped.html === html ? undefined : stamped.html }
+}
+
 /** Whether a stamped element is still in the HTML. */
 export function hasElementId(html: string, id: string, parsers: StampParsers = PARSE5): boolean {
   /* by the parsed attribute, whatever its quoting or case in the source */
@@ -263,14 +295,15 @@ export function hasElementId(html: string, id: string, parsers: StampParsers = P
 export type StampOutcome = { id: string } | { lost: true } | { error: unknown }
 
 /** Every selector stamped into one document in order, each stamp made into the HTML the one
- *  before it left: the HTML at the end, and each selector's outcome. `ids`: the id to write
- *  for each selector whose element has none (the writer mints them), fresh ones without. */
+ *  before it left: the HTML at the end, where any was written into it, and each selector's
+ *  outcome. `ids`: the id to write for each selector whose element has none (the writer mints
+ *  them), fresh ones without. */
 export function stampAll(
   html: string,
   selectors: readonly string[],
   ids?: readonly string[],
   parsers?: StampParsers,
-): { html: string; stamps: StampOutcome[] } {
+): { html?: string; stamps: StampOutcome[] } {
   let current = html
   const stamps = selectors.map((selector, at): StampOutcome => {
     try {
@@ -282,5 +315,5 @@ export function stampAll(
       return { error }
     }
   })
-  return { html: current, stamps }
+  return { html: current === html ? undefined : current, stamps }
 }

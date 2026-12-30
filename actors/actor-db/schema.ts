@@ -81,7 +81,7 @@ export const writeRequests = sqliteTable('write_requests', {
   answer: text().notNull(),
 })
 
-/** The browser edits the actor ran as commands while it writes the canvas (step 5b), by the
+/** The browser edits the actor ran as commands while it writes the canvas, by the
  *  browser's request id: a retry of one whose answer was lost, on the socket or through the app
  *  API, is answered as committed and not run again. Apart from `write_requests`, so a busy
  *  browser never pushes the server's own ids out. A bounded few, pruned on every insert. */
@@ -97,8 +97,8 @@ export const browserEdits = sqliteTable('browser_edits', {
   event: text().notNull(),
 })
 
-/** The stored HTML each browser edit replaced, by the revision it committed at and the frame
- *  (step 5b): what the server files the edit's version from when the frame's HTML is not in its
+/** The stored HTML each browser edit replaced, by the revision it committed at and the
+ *  frame: what the server files the edit's version from when the frame's HTML is not in its
  *  memory, since the committed-write event carries no document. A bounded few, the newest kept
  *  by count and characters, pruned on every insert. */
 export const replacedHtml = sqliteTable(
@@ -166,4 +166,18 @@ export const propertyHistory = sqliteTable('property_history', {
   updatedAt: integer().notNull(),
   updatedBy: text().notNull(),
   event: text().notNull(),
+})
+
+/** What a frame's source renders to, as a hash, and what that was worked out from (actors/actorViews.ts): a browser
+ *  checks its own rendering against it. Only ever a saving, and never the word on a frame: a row whose source or
+ *  components are not the ones held is worked out again. */
+export const frameDigests = sqliteTable('frame_digests', {
+  frameId: text().primaryKey(),
+  /** a hash of the frame's stored HTML */
+  source: text().notNull(),
+  /** the components it was rendered from, each with its version, as JSON */
+  components: text().notNull(),
+  digest: text().notNull(),
+  /** the length of the rendered HTML */
+  chars: integer().notNull(),
 })

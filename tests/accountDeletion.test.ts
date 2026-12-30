@@ -8,30 +8,14 @@ const rig = vi.hoisted(() => ({
   deleteCanvas: vi.fn(),
   deleteRow: vi.fn(async () => ({ onActor: false })),
 }))
-vi.mock('../server/db/persist.ts', () => {
-  const noop = () => undefined
-  return {
+vi.mock('../server/db/persist.ts', async () =>
+  (await import('./support/persistStandIn.ts')).persistStandIn({
     deleteCanvas: rig.deleteCanvas,
-    dropFrameSaves: () => {},
-    deleteCanvasRow: async () => {},
-    deleteFrame: noop,
-    deleteGuideline: noop,
-    deleteToken: noop,
-    deleteMember: noop,
     readCanvasesOnlyFor: async () => rig.onlyTheirs,
     deleteCanvasRowOnlyFor: rig.deleteRow,
     deleteMemberships: async () => rig.invitedTo,
-    deleteReference: noop,
-    saveCanvas: noop,
-    saveCanvasCopy: noop,
-    refreshAssetRefs: () => {},
-    saveFrame: noop,
-    saveGuideline: noop,
-    saveToken: noop,
-    saveMember: noop,
-    saveReference: noop,
-  }
-})
+  }),
+)
 vi.mock('../server/db/index.ts', () => ({
   db: {
     delete: () => ({
@@ -41,16 +25,18 @@ vi.mock('../server/db/index.ts', () => ({
     }),
   },
 }))
-vi.mock('../server/workspaces.ts', () => ({
-  workspaceIdsFor: (userId: string) => [...rig.workspaces].filter(([, m]) => m.has(userId)).map(([id]) => id),
-  removeMember: (workspaceId: string, userId: string) => rig.workspaces.get(workspaceId)?.delete(userId) ?? false,
+vi.mock('../server/workspaces/workspaceMembers.ts', () => ({
+  workspaceRolesOf: async (userId: string) =>
+    new Map([...rig.workspaces].filter(([, m]) => m.has(userId)).map(([id]) => [id, 'member'])),
+  removeMember: async (workspaceId: string, userId: string) => rig.workspaces.get(workspaceId)?.delete(userId) ?? false,
 }))
-vi.mock('../server/slack/jobs.ts', () => ({ disconnectAgent: vi.fn() }))
-vi.mock('../server/linear/jobs.ts', () => ({ disconnectAgent: vi.fn() }))
-import { store } from '../server/store.ts'
-import { purgeUserData } from '../server/accountDeletion.ts'
-import { disconnectAgent as disconnectSlack } from '../server/slack/jobs.ts'
-import { disconnectAgent as disconnectLinear } from '../server/linear/jobs.ts'
+vi.mock('../server/integrations/slack/jobs.ts', () => ({ disconnectAgent: vi.fn() }))
+vi.mock('../server/integrations/linear/jobs.ts', () => ({ disconnectAgent: vi.fn() }))
+vi.mock('../server/integrations/automations.ts', () => ({ deleteAutomationsOf: vi.fn() }))
+import { store } from '../server/canvas/store.ts'
+import { purgeUserData } from '../server/accounts/accountDeletion.ts'
+import { disconnectAgent as disconnectSlack } from '../server/integrations/slack/jobs.ts'
+import { disconnectAgent as disconnectLinear } from '../server/integrations/linear/jobs.ts'
 
 beforeEach(() => {
   for (const canvas of [...store.canvases.values()]) store.deleteCanvas(canvas.id)
@@ -82,10 +68,9 @@ it('deletes the canvases nobody else can reach, and takes the user off the rest'
   expect(store.getCanvas(theirs.id)?.memberIds ?? []).not.toContain('alice')
   expect(rig.workspaces.get('ws1')?.has('alice')).toBe(false)
   expect(rig.workspaces.get('ws1')?.has('bob')).toBe(true)
-  // Slack and Linear OAuth handoffs, comment watches, live activity update tokens, push-to-start tokens, onboarding
-  // answers,
+  // comment watches,
   // the person's own custom agents and their changes to the built-in ones, their own skills
-  expect(rig.dbDeletes).toBe(9)
+  expect(rig.dbDeletes).toBe(4)
 })
 
 it('disconnects the Slack and Linear agents, so no installation outlives its installer', async () => {

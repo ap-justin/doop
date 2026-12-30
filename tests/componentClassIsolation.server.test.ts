@@ -2,29 +2,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { Window } from 'happy-dom'
 import { Client, startServer, type Server } from './harness'
 
-vi.mock('../server/db/persist.ts', () => ({
-  saveCanvas: () => {},
-  saveFrame: () => {},
-  saveActivity: () => {},
-  saveFrameVersion: () => {},
-  saveTask: () => {},
-  saveComponent: () => {},
-  deleteComponent: () => {},
-}))
+vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
+vi.mock('../server/assets/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 
-import { store } from '../server/store.ts'
-import { unloadHtml } from '../server/frameHtml.ts'
+import { store } from '../server/canvas/store.ts'
+import { unloadHtml } from '../server/canvas/frames/frameHtml.ts'
 import { renderedHtml } from './rendered.ts'
-import * as actions from '../server/actions.ts'
-import { blankComponent, contextFor } from '../server/components.ts'
-import { compactDocument } from '../server/componentEngine.ts'
-import {
-  changeInstances,
-  deleteComponent,
-  restoreComponent,
-  restoreComponentVersion,
-  updateComponent,
-} from '../server/componentActions.ts'
+import * as actions from '../server/canvas/actions.ts'
+import { blankComponent, contextFor } from '../server/canvas/components/components.ts'
+import { compactDocument } from '../server/canvas/components/componentEngine.ts'
+import { deleteComponent } from '../server/canvas/components/componentActions.ts'
+import { restoreComponent, restoreComponentVersion, updateComponent } from '../server/canvas/frames/frameComponents.ts'
+import { changeInstances } from '../server/canvas/frames/frameInstances.ts'
 import { isolateClasses, withMainCssBlock, withNaturalFrameStyles } from '../shared/componentClasses.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 
@@ -594,14 +583,14 @@ describe('a placed component and the classes of its frame', () => {
     expect(store.getFrame(planFrame.id)!.html).toBe(html)
   })
 
-  it('writes a new main on restore when the frame carries the deleted component’s block and no main', () => {
+  it('writes a new main on restore when the frame carries the deleted component’s block and no main', async () => {
     const { plan, planFrame } = planWithButton()
     deleteComponent(canvasId, plan.id, actor)
     const frame = store.getFrame(planFrame.id)!
     /* as a write that kept a leftover block could have stored it */
     frame.html = frame.html.replace(new RegExp(`\\s${COMPONENT_ATTR}="${plan.id}"`), '')
     expect(mainCssBlock(frame.html, plan.id)).not.toBeNull()
-    expect(restoreComponent(canvasId, plan.id, actor).main).toBe('written')
+    expect((await restoreComponent(canvasId, plan.id, actor)).main).toBe('written')
   })
 
   it('leaves the block out of the frame agents read, and writes it again when that is saved', () => {
@@ -877,7 +866,7 @@ describe('a placed component and the classes of its frame', () => {
     })
   })
 
-  it('leaves a detached instance looking as it did', () => {
+  it('leaves a detached instance looking as it did', async () => {
     const def = makeSelect()
     const page = place(def.id)
     const html = store.getFrame(page.id)!.html
@@ -885,7 +874,7 @@ describe('a placed component and the classes of its frame', () => {
       .exec(html)![0]
       .match(/data-doop-id="([^"]+)"/)![1]!
     const renamed = labelClass(html)
-    changeInstances(canvasId, page.id, [{ instanceId, detach: true }], actor)
+    await changeInstances(canvasId, { frameId: page.id, changes: [{ instanceId, detach: true }], actor })
     const detached = store.getFrame(page.id)!.html
     expect(detached).not.toContain(` ${INSTANCE_ATTR}=`)
     expect(labelClass(detached)).toBe(renamed)
@@ -912,47 +901,47 @@ describe('a placed component and the classes of its frame', () => {
       expect(mainHtml(before.id).includes(`__in-${before.id}`)).toBe(false)
     }
 
-    it('keeps the styling through a props-only update', () => {
+    it('keeps the styling through a props-only update', async () => {
       const def = makeSelect()
       expect(labelRule(def)).toContain('{ color: #333; font-size: 12px }')
       /* the props it already has: `[]` would remove the `label` prop the markup binds, a new revision */
-      updateComponent(canvasId, def.id, { props: def.props }, actor)
+      await updateComponent(canvasId, def.id, { props: def.props }, actor)
       expectStyledAndNatural(def)
       expect(current(def.id).css).toBe(def.css)
       expect(current(def.id).template).toBe(def.template)
       expect(current(def.id).rev).toBe(def.rev)
     })
 
-    it('keeps the styling through find and replace with find copied from the stored template', () => {
+    it('keeps the styling through find and replace with find copied from the stored template', async () => {
       const def = makeSelect()
       const find = `class="sl__in-${def.id}"`
-      updateComponent(canvasId, def.id, { find, replace: `class="sl__in-${def.id} wide"` }, actor)
+      await updateComponent(canvasId, def.id, { find, replace: `class="sl__in-${def.id} wide"` }, actor)
       expectStyledAndNatural(def)
       expect(labelClass(current(def.id).template)).toBe(`sl__in-${def.id} wide`)
       expect(labelClass(mainHtml(def.id))).toBe('sl wide')
       expect(current(def.id).css).toBe(def.css)
     })
 
-    it('keeps the styling when html and css are taken from get_component', () => {
+    it('keeps the styling when html and css are taken from get_component', async () => {
       const def = makeSelect()
-      updateComponent(canvasId, def.id, { html: def.template, css: def.rawCss }, actor)
+      await updateComponent(canvasId, def.id, { html: def.template, css: def.rawCss }, actor)
       expectStyledAndNatural(def)
     })
 
-    it('keeps the styling when a version is restored', () => {
+    it('keeps the styling when a version is restored', async () => {
       const def = makeSelect()
-      updateComponent(canvasId, def.id, { find: '>Size<', replace: '>Width<' }, actor)
+      await updateComponent(canvasId, def.id, { find: '>Size<', replace: '>Width<' }, actor)
       expect(current(def.id).rev).toBe(def.rev + 1)
-      restoreComponentVersion(canvasId, def.id, def.rev, actor)
+      await restoreComponentVersion(canvasId, def.id, def.rev, actor)
       expectStyledAndNatural(def)
       expect(current(def.id).template).toBe(def.template)
     })
 
-    it('keeps the styling when a deleted component whose main is gone is restored', () => {
+    it('keeps the styling when a deleted component whose main is gone is restored', async () => {
       const def = makeSelect()
       deleteComponent(canvasId, def.id, actor)
       actions.deleteFrame(def.mainFrameId!, actor)
-      expect(restoreComponent(canvasId, def.id, actor).main).toBe('written')
+      expect((await restoreComponent(canvasId, def.id, actor)).main).toBe('written')
       expectStyledAndNatural(def)
       expect(current(def.id).css).toBe(def.css)
     })

@@ -31,7 +31,7 @@ function Toolbar({
 
 /** Forwards its ref so it can anchor a Radix popper (`DropdownMenuTrigger
  *  asChild`, `Tooltip`): without the ref the menu never gets positioned.
- *  Below md an `::after` widens what a finger can hit to 30 x 36px, up to the
+ *  On a phone an `::after` widens what a finger can hit to 30 x 36px, up to the
  *  next button, without changing how the button is drawn. */
 const ToolbarButton = React.forwardRef<HTMLButtonElement, React.ComponentProps<'button'>>(function ToolbarButton(
   { className, ...props },
@@ -43,7 +43,7 @@ const ToolbarButton = React.forwardRef<HTMLButtonElement, React.ComponentProps<'
       type="button"
       data-slot="toolbar-button"
       className={cn(
-        'relative grid size-7 place-items-center rounded-[7px] border-0 bg-transparent p-0 text-[12px] text-ink-soft transition-[color,background-color,scale] duration-150 ease-out-quint hover:bg-paper-deep hover:text-ink active:scale-95 motion-reduce:transition-none max-md:after:absolute max-md:after:-inset-x-px max-md:after:-inset-y-1 [&_svg]:size-3.5',
+        'relative grid size-7 place-items-center rounded-[7px] border-0 bg-transparent p-0 text-[12px] text-ink-soft transition-[color,background-color,scale] duration-150 ease-out-quint hover:bg-paper-deep hover:text-ink active:scale-95 motion-reduce:transition-none phone:after:absolute phone:after:-inset-x-px phone:after:-inset-y-1 [&_svg]:size-3.5',
         className,
       )}
       {...props}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page, ResponseForRequest } from 'puppeteer-core'
-import { findBrowserPath } from '../server/screenshot'
+import { findBrowserPath } from '../server/render/screenshot'
 import { editingFrame, frameBarrier, pagePerTest } from './browser'
 import { canvasFrame, FRAME_IMAGE, prepareCanvasPage, showCanvasPage } from './canvasPageFixture'
 
@@ -119,7 +119,7 @@ describe.skipIf(!findBrowserPath())('a page of full-size frames on an iPhone', (
       const beside = await pointIn(id, 1540, 600)
       await page.mouse.click(beside.x, beside.y)
       await page.mouse.click(beside.x, beside.y)
-      await expect.poll(() => asked).toContain(`/api/frames/${id}`)
+      await expect.poll(() => asked).toContain(`/api/frames/${id}/elements/aaaaaa`)
     }
   }
 
@@ -161,7 +161,7 @@ describe.skipIf(!findBrowserPath())('a page of full-size frames on an iPhone', (
   it('paints the frame being edited, until an image of the saved edit is here', async () => {
     await open()
     await expect.poll(async () => (await stills()).length).toBe(14)
-    const answerSave = hold('/api/frames/f6')
+    const answerSave = hold('/api/frames/f6/elements/aaaaaa')
     const answerImage = hold('/i/f6.jpg')
 
     const endEdit = await typeIn('f6')
@@ -182,7 +182,7 @@ describe.skipIf(!findBrowserPath())('a page of full-size frames on an iPhone', (
   it('paints the frame edited here before a nearer one that an agent writes', async () => {
     await open()
     await expect.poll(async () => (await stills()).length).toBe(14)
-    hold('/api/frames/f8')
+    hold('/api/frames/f8/elements/aaaaaa')
     /* no image catches up with a frame that keeps changing */
     hold('/i/f6.jpg')
     await page.evaluate(() => {

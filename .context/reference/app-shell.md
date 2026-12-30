@@ -26,6 +26,28 @@ page: [INDEX.md](INDEX.md).
   `timers.ts`. The dev server rebuilds the script when one of its sources changes. Tests:
   `frameRuntimeBuild.fast.test.ts`, `frameRuntimeCss.fast.test.ts` and the `*.browser.test.ts` files that drive
   frames.
+- Frame sessions (`src/lib/frameSession.ts`): each mounted frame has one, made by `frame/useFrameSession.ts` and kept
+  outside React. Everything the editor says to the frame's runtime goes through it. It holds the private port and posts
+  the canvas's document: a stream's chunks at most every 150 ms, each once the last one shows. The session numbers the
+  documents it posts, the runtime counts the edits it sends back, and every reply and every edit carries both numbers
+  (`DocumentStamp` in `src/frame-runtime/protocol.ts`). So the session knows which document the frame shows and which
+  are on their way there, whatever order messages arrive in, and an answer about an older document can be told by
+  itself. During a text edit, or when it comes from the frame's own last edit, a document is posted with the number of
+  the last edit it holds (`basis`): the runtime refuses one that lacks a later edit (`outdated`), and gets it again with
+  that edit in it. A frame read back after a save as the server has written it is no other document, and is not posted.
+  A document nobody can type in (one with a script, or one an agent is writing) ends the text edit. `ask` first posts a
+  change that is still waiting, in a stream once the last chunk shows. The answer is about the document the canvas has,
+  or null: when that has changed meanwhile, or the frame was behind, it asks again. A stream is ahead of every answer,
+  so there it is about the document the canvas had when it was asked. A request that changes the document is sent only
+  once. A question that a newer one of its kind replaces takes a turn (`session.turn('click')`), so no caller counts its
+  requests. `watch` keeps where elements are in `boxes` through every change of the document: the picked ones, those
+  with a comment pin, the one whose Layers row is hovered. Only the canvas's own document can say that one of them is
+  gone or has moved, so nothing does before the frame shows that one. The runtime tells once of images, fonts and
+  stylesheets that load close together, and twice a second while they keep loading (`notifyLoaded` in
+  `src/frame-runtime/commands.ts`), since all of these are asked about again each time. Code that only has a frame's id
+  asks through `requestFrame` in `src/lib/frameBridge.ts`, which goes to the same session, and a panel that shows what a
+  frame says reads it with `useFrameReads` (`src/hooks/use-frame-reads.ts`). Tests: `frameSession.test.ts`, where the
+  test plays the runtime.
 - Chromium shell (the macOS and Linux apps): `desktop/src-tauri-chromium` builds the same sources (its
   `[[bin]]` and build script point into `desktop/src-tauri`) on Tauri 3.0.0-alpha.7 with
   `tauri-runtime-cef` 3.0.0-alpha.8 (CEF 156, Chromium 156), so frame iframes render out of the
@@ -68,17 +90,17 @@ page: [INDEX.md](INDEX.md).
   explore, resources, agents, an Ask Doop pill bound to ⌘/), Import + New canvas in the top bar, and
   a hero over the brand's gradient wave: the hopping Disc-D, a greeting, a strip of suggestion chips
   (the "on" chip wears the drifting color beam from `src/styles.css`) and a composer. A prompt makes
-  a canvas named after it (`src/lib/homePrompt.ts`), queues it as the first board card asking for N
+  a canvas named after it (`src/lib/homePrompt.ts`), queues it as the first card asking for N
   drafts, and opens the canvas; a card that cannot queue rides along as the canvas composer's draft.
   The hero's top-right close button asks to "Hide Prompt Box" before hiding the whole prompt area.
   `src/lib/homePreferences.ts` remembers the choice in this browser under `doop.home.prompt-box-hidden`;
   Settings → General → Show Prompt Box restores it. The preference also updates other open tabs.
   Import makes a canvas and opens it with `?import=1`, which `CanvasPage` turns into the import
   picker. `GET /api/canvases` lists the canvases a person has for good, newest change first, from Postgres
-  (`listedCanvasesFor`; how in accounts-and-billing.md, "Where access is read"), its name, last change, frame
+  (`listedCanvasesFor`; how in [access.md](access.md#where-access-is-read)), its name, last change, frame
   count and preview from the server's copy, and adds `people` (owner, then members) for the tiles' avatar stacks
   and the agents and open tasks of each (`agentWorkOf`, agents.md). The other counts and lists of canvases read
-  the rows too (`server/canvasRows.ts`): the Community gallery (`GET /api/community`; its columns, `published_at`,
+  the rows too (`server/canvas/canvasRows.ts`): the Community gallery (`GET /api/community`; its columns, `published_at`,
   `description` and `category`, are written only by a listing change, `PUT`/`DELETE /api/canvases/:id/publish`
   through `persist.writeCanvasListing`, and by closing a workspace's sharing, never by a content save: stored before
   memory changes, refused with a 503 `access_not_saved` when Postgres does not take it, like an access change), Admin's canvas index, stats and per-account counts, a

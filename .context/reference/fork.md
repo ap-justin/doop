@@ -8,16 +8,16 @@ Where an entry here and another page disagree, this page is right.
 
 ## Access
 
-- Invite links (`server/inviteToken.ts`, `server/inviteLinks.ts`, `shared/inviteLinks.ts`): inviting an
+- Invite links (`server/lib/inviteToken.ts`, `server/workspaces/routes/inviteLinks.ts`, `shared/inviteLinks.ts`): inviting an
   email with no account (`POST /api/workspaces/:id/members`, `POST /api/canvases/:id/members`) makes a
   pending invite with a single-use token, 7 days to live, stored as its sha256 only (workspace invites in
-  `workspace_invites`, canvas invites in `canvas_invites`, migration 0092) and returns
+  `workspace_invites`, canvas invites in `canvas_invites`, migration 0099) and returns
   `${BETTER_AUTH_URL}/invite/<token>`. With a mailer the link goes by email alone (the inviter's response has no
   `link`), so opening it proves the address; a failed send answers 502 and withdraws only that request's change (a re-invite keeps the earlier invite). Without one the inviter
   gets the link once and holds it too, so it proves nothing: an account made that way stays unverified. An expired invite
   is not pending: listing, resolving or honouring invites deletes the expired rows first, so none is hidden
   from the people who manage them yet still honoured (workspace invites from before links have no expiry and stay). A canvas invite
-  carries the role it gives (`canvas_invites.role`, migration 0094); one made before that column, or by an older
+  carries the role it gives (`canvas_invites.role`, migration 0099); one made before that column, or by an older
   version running on the newer database, gives view when this version accepts it, because its role was never saved
   (an invite an older version issues again keeps the role it had). Whoever may invite to a canvas (`canManageCanvas`:
   its owner, its workspace's admins) sees and cancels its pending invites. Adding an address that has an account by now
@@ -27,7 +27,7 @@ Where an entry here and another page disagree, this page is right.
   `invalid` (404) for an unknown, expired, used or revoked token; the other codes are `InviteLinkError` in
   `shared/inviteLinks.ts`. Accepting runs better-auth's own `signUpEmail`
   inside `withInviteSignup`, a per-request async-local bypass for that one address of the
-  `SIGNUP_EMAIL_DOMAINS` check and the verification email in `server/auth.ts`; unless the user id it returns
+  `SIGNUP_EMAIL_DOMAINS` check and the verification email in `server/accounts/auth.ts`; unless the user id it returns
   names a row it just made for the address (when verification is required, better-auth answers an existing
   address with a made-up one), the answer is 409 `account-exists` and nothing is honoured. With a mailer it then
   marks the address verified (the only place an invite makes an account verified); either way it signs the
@@ -41,27 +41,27 @@ Where an entry here and another page disagree, this page is right.
   `src/pages/InviteAccept.tsx`, the link and its Copy button `InviteLinkNotice.tsx`. Tests:
   `inviteLinks.server.test.ts` (the mailer case reads the emailed link from `tests/smtpSink.ts`), `inviteLinksLifecycle.server.test.ts` (expiry and the attempt window on a shifted
   clock), `inviteToken.test.ts`, `inviteAccept.test.tsx`, `shareModalInvites.test.tsx`, `inviteRedaction.test.ts`.
-- Workspace limits (`server/workspaceLimit.ts`): an agent key (fixed at creation) and an account
-  webhook (changeable, `null` lifts it) may carry `workspace_ids` (migration 0091; null is no
+- Workspace limits (`server/workspaces/workspaceLimit.ts`): an agent key (fixed at creation) and an account
+  webhook (changeable, `null` lifts it) may carry `workspace_ids` (migration 0099; null is no
   limit, `[]` is refused by a CHECK). A canvas is inside a limit only when it lives in a listed
   workspace the owner still belongs to, so personal, invited and share-link canvases are outside
-  every limit. Over /mcp the gate is `roleOn` in `createToolContext` (`server/mcp/context.ts`; a `comment` key's tool
-  allowlist, `COMMENT_SCOPE_TOOLS`, is in `server/mcp/scope.ts`): an out-of-limit canvas has no
+  every limit. Over /mcp the gate is `roleOn` in `createToolContext` (`server/agents/mcp/context.ts`; a `comment` key's tool
+  allowlist, `COMMENT_SCOPE_TOOLS`, is in `server/agents/mcp/scope.ts`): an out-of-limit canvas has no
   role, so every tool answers it exactly as a made-up id. For a canvas id the role and the limit
-  are read together from Postgres (`canvasRoleWithin`, `limitFilter` in `server/access.ts`), so a
+  are read together from Postgres (`canvasRoleWithin`, `limitFilter` in `server/workspaces/access.ts`), so a
   canvas that was just moved is judged by where it is now; workspace ids named directly
-  (`create_canvas`, `create_folder`, `list_folders`) are checked against the in-memory membership,
+  (`create_canvas`, `create_folder`, `list_folders`) are checked against Postgres workspace membership,
   and so is a webhook's limit at delivery.
-  The folder tools (`server/mcp/tools/folders.ts`, and `list_folders` in `server/mcp/tools/canvases.ts`) and
+  The folder tools (`server/agents/mcp/tools/folders.ts`, and `list_folders` in `server/agents/mcp/tools/canvases.ts`) and
   `create_canvas`'s `folder_id` take the limit too: a workspace or folder outside it answers as an
   unknown id. A `move_canvas` to personal space, or a `duplicate_canvas` whose copy would land outside
-  the limit, is refused with the reason. Over /api/v1 (`allowed` in `server/agentApi.ts`, the same database read) a canvas outside the
+  the limit, is refused with the reason. Over /api/v1 (`allowed` in `server/agents/routes/agentApi.ts`, the same database read) a canvas outside the
   limit, or its frame, is a 404 `not_found`, and a read-and-comment key
   gets 403 `forbidden` on anything but a read; `list_canvases` lists only in-limit
   canvases and `create_canvas` defaults to the one workspace a key can still reach. A limited key
   gets no tools of an extension that reaches an account outside Doop (`reachesOutsideDoop`: Linear,
   Slack and PostHog read the whole account, which a workspace cannot bound): `registerExtensionTools`
-  (`server/mcp/tools/extensions.ts`) does not register them, so they are absent from `tools/list`
+  (`server/agents/mcp/tools/extensions.ts`) does not register them, so they are absent from `tools/list`
   and a call fails like any unknown tool. A limited hook
   hears only its workspaces' canvases, retries included. The API lists the limit as
   `workspaces` (id and name of each workspace the owner can still reach, `[]` when none is left,
@@ -70,11 +70,11 @@ Where an entry here and another page disagree, this page is right.
 
 ## Lean mode
 
-- Lean mode (`server/lean.ts`, `DOOP_LEAN=1` or `true`, any case, surrounding whitespace ignored; any other value is off, and one that is neither an on nor an off spelling is named in a boot warning):
+- Lean mode (`server/lib/lean.ts`, `DOOP_LEAN=1` or `true`, any case, surrounding whitespace ignored; any other value is off, and one that is neither an on nor an off spelling is named in a boot warning):
   Doop as a canvas for MCP agents. `leanGate`, mounted right after `/healthz`, sends the routes of
   the in-app Doop Agent and model accounts (custom agents `/api/agents` and custom providers
   included), the image-model pick (`/api/image-model`), billing (the Stripe webhook,
-  `/api/billing`, workspace checkout / portal / sync), Slack and Linear, automations, GitHub and
+  `/api/billing`, workspace checkout / portal / sync / seats), Slack and Linear, automations, GitHub and
   Meta import, Community, the desktop connect relay, live activities, the local-agent and Gemini
   cloud MCP endpoints and the PostHog relay out of the router, so they answer Express's own 404.
   The code stays. `resident.onFeedback` returns early, so no resident run starts, and
@@ -110,18 +110,18 @@ Where an entry here and another page disagree, this page is right.
 
 ## Fonts and assets
 
-- Font weight and style on upload (`server/fontFile.ts`): a weight class that is not a multiple of 100 falls back to a
+- Font weight and style on upload (`server/assets/fontFile.ts`): a weight class that is not a multiple of 100 falls back to a
   weight word in the subfamily name (Regular, Normal and Book name none); Italic or Oblique as a word of the subfamily
   or file name marks italic when the flags say normal. `upload_font` takes `weight` / `style` overrides on every input,
   and its result reports `weight_from` / `style_from` (file, name or override). The same file (byte for byte) uploaded
   again under another weight or style replaces its face.
-- Font replacement (`shared/fonts.ts`, `server/actions/fonts.ts`): on the server `withFontFaces` rebuilds a frame's
+- Font replacement (`shared/fonts.ts`, `server/canvas/actions/fonts.ts`): on the server `withFontFaces` rebuilds a frame's
   `<style data-doop-fonts>` block from the library (`rebuild`): the library is the source of truth for a family it still
   has, so a rule loading one of this server's uploads that the library no longer lists is dropped (replaced by name,
   covered by a library face of the same family, weight and style, or simply gone while the library holds another face of
   that family) and the library's own faces are written instead; a rule for a family the library no longer has at all, a
   font from another host and rules outside the block are never touched; the browser's pass only adds, so a stale library
-  there cannot undo a swap. A replacing upload announces it (`server/fontReplaced.ts`, a listener's failure is logged
+  there cannot undo a swap. A replacing upload announces it (`server/assets/fontReplaced.ts`, a listener's failure is logged
   and never fails the upload) and `actions` rewrites the block in the frames that load the old file on the canvases
   using that library (loaded canvases at once; idle ones after the response, read only when a stored frame or
   component names the file), plus the component and published-library copies that carry the face, as annotation writes (no version, no undo
@@ -141,12 +141,12 @@ Where an entry here and another page disagree, this page is right.
   more has no record of its library and is treated as this one's. A component or published rule is pointed at the new
   file in place, keeping its family and descriptors. A main's stylesheet is read with each rule loading an upload the
   library no longer lists pointed at the library's file for that face (`withLibraryFaceRules`, which `prepareMains`
-  reaches through `faceRules` of the server's store in `server/components.ts`; hosted fonts and files on another host
+  reaches through `faceRules` of the server's store in `server/canvas/components/components.ts`; hosted fonts and files on another host
   are left alone), so its next write files no revision. A canvas actor's store has no `faceRules`, so there the rules
   are derived as written. Tests:
   `fontRepair.server.test.ts`, `fontSwapFailures.test.ts`, `fontSwapIdle.server.test.ts`,
   `fontSwapScopes.server.test.ts`.
-- Cross-origin assets: the asset route (`/a/`, `server/routes/assets.ts`) sends `Access-Control-Allow-Origin: *` for
+- Cross-origin assets: the asset route (`/a/`, `server/assets/routes/assets.ts`) sends `Access-Control-Allow-Origin: *` for
   fonts only, so sandboxed frames can load them while a frame cannot `fetch()` any other upload. In a frame an upload
   therefore displays as a plain `<img>` or `background` url() and fails in cors-mode uses such as an image loaded with
   `crossOrigin` or a CSS `mask`, `clip-path` or `shape-outside` url(); a plain `<img>` drawn onto a canvas taints it, so
@@ -236,7 +236,7 @@ Where an entry here and another page disagree, this page is right.
 
 ## Agent guidance
 
-- Design base (`DESIGN_BASE`, `DESIGN_BASE_BRIEF` in `server/guide.ts`): a style guide named `design-base` sets its
+- Design base (`DESIGN_BASE`, `DESIGN_BASE_BRIEF` in `server/agents/guide.ts`): a style guide named `design-base` sets its
   canvas's look and replaces the agent guide's mood, exemplar and typeface advice there. The name is the whole mark, so
   `set_guidelines` or the Memory panel sets it, and a duplicated canvas keeps it. `get_guide` takes no canvas id and
   serves every canvas the same text, so the note goes out where the canvas is known: the `get_canvas` notes (full
@@ -245,10 +245,10 @@ Where an entry here and another page disagree, this page is right.
   strategy. A canvas without a design base gets none of them. Tests: `sharedToolHandlers.test.ts`,
   `residentChecks.test.ts`.
 - Handing over a design: what the MCP server and the `doop` CLI tell an agent (the guide, the server instructions, tool
-  descriptions, `reviewNudge` in `server/mcp/responses.ts`, `cli/doop/primer.ts`) is to check its HTML against the
+  descriptions, `reviewNudge` in `server/agents/mcp/responses.ts`, `cli/doop/primer.ts`) is to check its HTML against the
   review checkpoints and give whoever asked for the design its link. Screenshots, `inspect_frame` and exports render on
   the server, so a text here never makes one a routine step; upstream asks for a screenshot after every write, so a sync
-  can bring that back. The Doop Agent still looks at what it changed (`server/changeChecks.ts`): notes it shares with
+  can bring that back. The Doop Agent still looks at what it changed (`server/agents/changeChecks.ts`): notes it shares with
   MCP name no picture tool for that. Tests, for the links only: `lazyFrameHtml.server.test.ts`,
   `sharedToolHandlers.test.ts`, `doopCli.server.test.ts`.
 
@@ -261,7 +261,7 @@ Where an entry here and another page disagree, this page is right.
 
 ## Rendering
 
-- Browser warm-up (`warmUpRenderer` in `server/screenshot.ts`, called by `startBackgroundJobs`): a server with a local
+- Browser warm-up (`warmUpRenderer` in `server/render/screenshot.ts`, called by `startBackgroundJobs`): a server with a local
   browser renders one small page as soon as it listens, so Chromium's files are in memory before the first real render.
   Without it, the first screenshot, inspection or fitted `update_frame` after each machine start, autostop wakes
   included, waits about 20 s while 200 to 350 MB come off a disk that smaller Fly machines limit to 16 MiB/s. A render
@@ -270,16 +270,16 @@ Where an entry here and another page disagree, this page is right.
   production and off elsewhere, and a remote browser is skipped. A failed warm-up is only logged. Tests:
   `rendererWarmUp.server.test.ts`, `screenshotIdle.test.ts`.
 - In the server, the shared browser is launched without puppeteer's signal handlers (`leaveSignalsToShutdown` in
-  `server/screenshot.ts`, called by `installShutdown`), so SIGINT, SIGTERM and SIGHUP reach only `server/shutdown.ts`,
+  `server/render/screenshot.ts`, called by `installShutdown`), so SIGINT, SIGTERM and SIGHUP reach only `server/shutdown.ts`,
   which ignores a repeat while it is finishing. Puppeteer's own SIGINT handler exits at once, which would lose the
   writes still waiting. A process without `installShutdown` (a test worker, a script) keeps puppeteer's handlers, so a
   signal still closes its Chromium. Tests: `screenshotIdle.test.ts`, `rendererWarmUp.server.test.ts`,
   `shutdownSignals.server.test.ts`.
 - A local Chromium shares the machine's CPU, so on a throttled machine it is slow, not stuck, and replacing it costs
-  more CPU than the render that was waiting. `LOCAL_PATIENCE` in `server/screenshot.ts` gives it 60 s for each step of
+  more CPU than the render that was waiting. `LOCAL_PATIENCE` in `server/render/screenshot.ts` gives it 60 s for each step of
   opening a page (15 s for a remote browser; puppeteer itself gives up on a new page's target after 30 s), 60 s for the
   health probe and 10 s to close a page before it is killed; a launch gets 90 s. A caller waiting for a frame image gets
-  `RendererBusyError` after 25 s (`IMAGE_WAIT_MS` in `server/previews.ts`) while a render that has its page goes on into
+  `RendererBusyError` after 25 s (`IMAGE_WAIT_MS` in `server/render/previews.ts`) while a render that has its page goes on into
   the image cache, so asking again joins it or finds it done; the web app's image exports and copies and `doop export`
   ask up to three times (`shared/fetchImage.ts`). A capture with `delay_ms` or `finish_animations: false` is
   kept only until a caller has it, and each `GET /api/frames/:id/screenshot.png` starts a render of its own.
@@ -289,13 +289,15 @@ Where an entry here and another page disagree, this page is right.
 
 ## Migrations and CI
 
-- Agent key scope, workspace limits, invite links, comment watches and canvas invite roles are migrations 0090 to 0094, after upstream's 0089.
-  Databases from before that numbering ran the first three as 0049 to 0051 and upstream's later ones under shifted
+- Agent key scope, workspace limits, invite links, comment watches and canvas invite roles are consolidated into
+  idempotent migration `0099_fork_schema.sql`, after upstream's `0098_frame_imported_from.sql`.
+  Databases from before that numbering ran them as 0049 to 0051 or 0090 to 0094, and upstream's later ones under shifted
   numbers. `server/db/upgradeLegacyJournal.ts` runs what such a database lacks before drizzle's migrator starts, and
-  0090 to 0094 are written to change nothing where their tables and columns already exist. The next upstream migration
-  numbered 0090 or above needs these five moved behind it again, with a later `when`: drizzle skips a journal entry dated
-  at or before the newest one a database has run. For the same reason a new migration of ours takes a `when` one second
-  after the last entry's, not the time it was generated, or an upstream migration made in between would never run.
+  `0099_fork_schema.sql` is written to change nothing where its tables, columns, indexes and constraints already exist.
+  The next upstream migration numbered 0099 or above needs the fork schema moved behind it again, with a later `when`:
+  drizzle skips a journal entry dated at or before the newest one a database has run. For the same reason a new
+  migration of ours takes a `when` one second after the last entry's, not the time it was generated, or an upstream
+  migration made in between would never run.
   Tests: `syncMigrations.test.ts`.
 - Workflow runners are GitHub-hosted: `ubuntu-24.04` for CI and the Linux desktop build, `macos-latest` for the macOS
   desktop build, GitHub's Xcode 27 macOS image for iOS, `macos-15` for Android and `windows-latest` for Windows.

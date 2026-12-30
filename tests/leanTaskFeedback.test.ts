@@ -3,24 +3,16 @@ import { stubEnv, unstubAllEnvs } from './envStub.ts'
 
 /* Who a human reply to a task is addressed to. Lean runs no resident agent, so
    a reply addressed to a resident role would wait for a claim that never comes. */
-vi.mock('../server/db/persist.ts', () => ({
-  readTasks: async () => ({ tasks: [], feedback: [] }),
-  saveTask: () => {},
-  saveFeedback: () => {},
-  saveComment: () => {},
-  saveActivity: () => {},
-  saveDecision: () => {},
-  saveProposal: () => {},
-  saveCanvas: () => {},
-  saveFrame: () => {},
-}))
+vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
+vi.mock('../server/workspaces/customAgents.ts', () => import('./support/shippedAgents.ts'))
 
 /* addTaskFeedback wakes the resident through an unawaited import, which can
    outlive the env stub and start a real sweep */
-vi.mock('../server/resident.ts', () => ({ onFeedback: vi.fn() }))
+vi.mock('../server/agents/resident.ts', () => ({ onFeedback: vi.fn() }))
 
-const actions = await import('../server/actions.ts')
-const { store } = await import('../server/store.ts')
+const actions = await import('../server/canvas/actions.ts')
+const persist = await import('../server/db/persist.ts')
+const { store } = await import('../server/canvas/store.ts')
 
 let canvasId: string
 
@@ -29,12 +21,6 @@ beforeEach(() => {
     () => {},
     () => {},
   )
-  actions.hydrateLogs({
-    tasks: new Map(),
-    feedback: new Map(),
-    decisions: new Map(),
-    proposals: new Map(),
-  })
   canvasId = store.createCanvas('lean feedback', 'alice').id
 })
 
@@ -45,7 +31,7 @@ afterEach(() => {
 /** A reply to a task run by an agent that called itself after a resident role. */
 async function replyToCopywriterTask() {
   await actions.setAgentStatus(canvasId, { name: 'copywriter', kind: 'agent', color: '#000000' }, 'Writing the hero')
-  const task = (await actions.tasks(canvasId))[0]!
+  const task = (await persist.readTasks(canvasId))[0]!
   return (await actions.addTaskFeedback(canvasId, task.id, 'alice', 'warmer headline', 'alice'))!
 }
 

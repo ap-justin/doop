@@ -6,33 +6,21 @@ import { ActorDefinitions, RENDERED_FRAMES_CHARS } from '../actors/actorDefiniti
 import { ActorWriteStore, UnrenderableFrameError } from '../actors/actorWriteStore.ts'
 import { actorDatabase, sqliteUnavailable, watched } from './actorSqlite.ts'
 
-vi.mock('../server/db/persist.ts', () => ({
-  saveCanvas: () => {},
-  refreshAssetRefs: () => {},
-  saveFrame: () => {},
-  saveFrameNow: async () => {},
-  saveFrameVersion: () => {},
-  frameWritePending: () => false,
-  componentWritePending: () => false,
-  saveComponent: () => {},
-  deleteComponent: () => {},
-  saveActivity: () => {},
-  saveTask: () => {},
-}))
-vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
+vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
+vi.mock('../server/assets/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 /* the real module, with the one function a store reads a frame through counted */
 vi.mock('../shared/frameWake.ts', async (original) => {
   const real = await original<typeof import('../shared/frameWake.ts')>()
   return { ...real, readStored: vi.fn(real.readStored) }
 })
 
-const actions = await import('../server/actions.ts')
-const { store } = await import('../server/store.ts')
-const propagation = await import('../server/propagation.ts')
-const { blankComponent, prepareFrameHtml } = await import('../server/components.ts')
-const { storedHtml } = await import('../server/frameCompose.ts')
-const { restingHtml, wakingHtml } = await import('../server/frameRest.ts')
-const { prepareStoredWrite, rederiveFromMains } = await import('../shared/framePipeline.ts')
+const actions = await import('../server/canvas/actions.ts')
+const { store } = await import('../server/canvas/store.ts')
+const propagation = await import('../server/canvas/frames/propagation.ts')
+const { blankComponent, prepareFrameHtml } = await import('../server/canvas/components/components.ts')
+const { storedHtml } = await import('../server/canvas/frames/frameCompose.ts')
+const { restingHtml, wakingHtml } = await import('../server/canvas/frames/frameRest.ts')
+const { prepareFrameDocument, rederiveFromMains } = await import('../shared/framePipeline.ts')
 const { readStored } = await import('../shared/frameWake.ts')
 /** How many frames a store rendered while `work` ran. */
 const renders = (work: () => void): number => {
@@ -120,7 +108,8 @@ function write(frameId: string, incoming: string) {
   expect(actorStore.readHtml(frameId)).toBe(prior)
   expect(actorStore.frameHtml(frameId)).toBe(prior)
   sameRandomBytes()
-  const inActor = prepareStoredWrite(actorStore, frameId, incoming, 'Ada', prior)
+  const inActor = prepareFrameDocument(actorStore, frameId, incoming, 'Ada', prior)
+  const stored = restingHtml(inActor.html, actorStore.components())
 
   sameRandomBytes()
   const onServer = prepareFrameHtml(canvas, frameId, incoming, 'Ada', prior)
@@ -128,7 +117,7 @@ function write(frameId: string, incoming: string) {
      its write applies it) and the form its row is stored in */
   const kept = storedHtml(canvas.id, onServer.html)
   expect(inActor.html).toBe(kept)
-  expect(inActor.stored).toBe(restingHtml(kept, defs()))
+  expect(stored).toBe(restingHtml(kept, defs()))
   expect(inActor.issues).toEqual(onServer.issues)
   const ids = (list: readonly ComponentDef[]) => list.map((def) => def.id)
   expect(ids(inActor.changed)).toEqual(ids(onServer.changed))
@@ -138,7 +127,7 @@ function write(frameId: string, incoming: string) {
   expect(byId(actorStore.components())).toEqual(byId(defs()))
   expect(byId(new ActorWriteStore(db, canvas.id, SETTINGS).components())).toEqual(byId(defs()))
   /* and what it would store wakes to the document */
-  expect(wakingHtml(inActor.stored, defs(), 'test')).toBe(kept)
+  expect(wakingHtml(stored, defs(), 'test')).toBe(kept)
 
   vi.restoreAllMocks()
   /* the prepared document, so landing it mints nothing again and opens no second revision */

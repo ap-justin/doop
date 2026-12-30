@@ -1,22 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 /* Tasks mirror into Postgres and broadcast; these tests read the log itself. */
-vi.mock('../server/db/persist.ts', () => ({
-  readTasks: async () => ({ tasks: [], feedback: [] }),
-  saveTask: () => {},
-  saveFeedback: () => {},
-  saveComment: () => {},
-  readComments: async () => [],
-  hasOpenAgentComments: async () => false,
-  saveActivity: () => {},
-  saveDecision: () => {},
-  saveProposal: () => {},
-  saveCanvas: () => {},
-  saveFrame: () => {},
-}))
+vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
 
-const actions = await import('../server/actions.ts')
-const { store } = await import('../server/store.ts')
+const actions = await import('../server/canvas/actions.ts')
+const persist = await import('../server/db/persist.ts')
+const { store } = await import('../server/canvas/store.ts')
 
 /* A run that stops says why in its status ("Hit a snag — waiting for a
    retry"), then clears its status when it ends. The clear closes whatever
@@ -30,17 +19,11 @@ beforeEach(() => {
     () => {},
     () => {},
   )
-  actions.hydrateLogs({
-    tasks: new Map(),
-    feedback: new Map(),
-    decisions: new Map(),
-    proposals: new Map(),
-  })
   canvasId = store.createCanvas('status', 'kevin').id
 })
 
 const doop = () => actions.resolveActor({ name: 'Doop', kind: 'agent' })
-const rows = async (status: string) => (await actions.tasks(canvasId)).filter((t) => t.status === status)
+const rows = async (status: string) => (await persist.readTasks(canvasId)).filter((t) => t.status === status)
 
 it('keeps the reason a run stopped a failure after the run clears its status', async () => {
   await actions.setAgentStatus(canvasId, doop(), 'Picking up a card…')
@@ -68,6 +51,6 @@ it('marks an open status a failure when the run stops with the same words', asyn
 
 it('does not leave a failure open as work in progress', async () => {
   await actions.setAgentStatus(canvasId, doop(), 'Hit its limit — waiting for a retry', { failed: true })
-  const working = (await actions.tasks(canvasId)).filter((t) => t.agentName && !t.endedAt && !t.failedAt)
+  const working = (await persist.readTasks(canvasId)).filter((t) => t.agentName && !t.endedAt && !t.failedAt)
   expect(working).toEqual([])
 })

@@ -4,7 +4,7 @@ import { drizzle } from 'drizzle-orm/pglite'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import type { SQL } from 'drizzle-orm'
-import * as authSchema from '../server/db/auth-schema.ts'
+import * as authSchema from '../server/db/authSchema.ts'
 
 const rig = vi.hoisted(() => ({ db: undefined as unknown as NodePgDatabase<typeof authSchema> }))
 vi.mock('../server/db/index.ts', () => ({
@@ -12,7 +12,7 @@ vi.mock('../server/db/index.ts', () => ({
     return rig.db
   },
 }))
-import { pruneExpiredMcpTokens } from '../server/mcpTokens.ts'
+import { pruneExpiredMcpTokens } from '../server/accounts/mcpTokens.ts'
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = new Date('2026-11-01T12:00:00Z')

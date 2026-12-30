@@ -53,7 +53,7 @@ const stubWithout = {
    rewritten to a file beside the bundle and collected here, output name to source file */
 const beside = new Map()
 /* the modules that find a file from their own path instead; what they open is copied by hand below */
-const COPIED_FOR = ['server/db/index.ts', 'server/backgrounds.ts'].map((file) => path.join(root, file))
+const COPIED_FOR = ['server/db/index.ts', 'server/assets/backgrounds.ts'].map((file) => path.join(root, file))
 const besideBundle = {
   name: 'beside-bundle',
   setup(build) {
@@ -126,7 +126,7 @@ for (const [name, from] of beside) {
 }
 
 fs.cpSync(path.join(root, 'server/db/migrations'), path.join(out, 'migrations'), { recursive: true })
-fs.copyFileSync(path.join(root, 'server/backgrounds.json'), path.join(out, 'backgrounds.json'))
+fs.copyFileSync(path.join(root, 'server/assets/backgrounds.json'), path.join(out, 'backgrounds.json'))
 
 /* what the bundles still import at run time, by package name */
 const imported = new Set()

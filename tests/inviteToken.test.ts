@@ -5,7 +5,7 @@ import {
   newInviteToken,
   withInviteSignup,
   INVITE_TTL_MS,
-} from '../server/inviteToken.ts'
+} from '../server/lib/inviteToken.ts'
 
 describe('invite token', () => {
   it('hashes with sha256 (known vector) and expires seven days after issue', () => {

@@ -3,14 +3,28 @@ import { USE_TAG, type ComponentIssue } from './components.ts'
 
 /**
  * An agent's write refused before anything of it was saved, carrying what to tell the agent.
- * Thrown inside the write, so the operation's write boundary (server/journal.ts) undoes what it
- * had begun; the MCP tool boundary (server/toolLoads.ts), the component tools (`runComponentTool`)
+ * Thrown inside the write, so the operation's write boundary (server/db/writes/journal.ts) undoes what it
+ * had begun; the MCP tool boundary (server/agents/toolLoads.ts), the component tools (`runComponentTool`)
  * and the resident's tool call answer with the message. A canvas actor running the same command
  * answers it as a `refused` refusal, which the server throws again as this
- * (server/actorHostCommands.ts `refusedAnswer`).
+ * (server/canvas/actor/actorHostCommands.ts `throwRefusal`).
  */
 export class WriteRefusedError extends Error {
   override name = 'WriteRefusedError'
+  /** the stream it is refused for, where that one is abandoned: with it settled, the write goes in */
+  readonly abandoned?: AbandonedStream
+
+  constructor(message: string, abandoned?: AbandonedStream) {
+    super(message)
+    this.abandoned = abandoned
+  }
+}
+
+/** A stream nobody sends to any more (shared/frameCommands.ts `isAbandoned`), as it stood when it was found so. */
+export interface AbandonedStream {
+  frameId: string
+  /** when it last received a chunk: it is settled only while that is still so */
+  lastActivity: number
 }
 
 /** What a `<doop-use>` left open does once saved, by where it is written: `subject` is "it" or

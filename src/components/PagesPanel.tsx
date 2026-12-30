@@ -270,7 +270,7 @@ export function PagesPanel({ canvasId, onFind }: { canvasId: string; onFind: () 
                     maxLength={100}
                     disabled={busy}
                     onFocus={(e) => e.target.select()}
-                    className="rounded-row bg-surface px-2 py-1 text-label shadow-elevation-1-focus md:text-label"
+                    className="rounded-row bg-surface px-2 py-1 text-label shadow-elevation-1-focus desktop:text-label"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     onBlur={() => void commitRename(page)}

@@ -18,6 +18,7 @@ const db = drizzle(new PGlite(), { schema })
 
 beforeAll(async () => {
   await migrate(db, { migrationsFolder: 'server/db/migrations' })
+  await db.execute(`INSERT INTO "user" (id, name, email) VALUES ('user-1', 'User 1', 'user-1@test.dev')`)
 }, 30_000)
 
 const key = (id: string, workspaceIds?: string[] | null) => ({
@@ -114,17 +115,17 @@ describe('webhooks.workspace_ids', () => {
   })
 })
 
-describe('migration 0091 over a database that already holds rows', () => {
+describe('migration 0099 over a database that already holds rows', () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'doop-migrations-'))
   afterAll(() => rmSync(folder, { recursive: true, force: true }))
 
   it('leaves existing keys and webhooks without a limit', async () => {
-    /* the journal up to the migration before 0091, then the full one */
+    /* the journal up to the migration before 0099, then the full one */
     cpSync('server/db/migrations', folder, { recursive: true })
     const journalPath = path.join(folder, 'meta', '_journal.json')
     const full = readFileSync(journalPath, 'utf8')
     const journal = JSON.parse(full) as { entries: { tag: string }[] }
-    const before = { ...journal, entries: journal.entries.filter((e) => e.tag < '0091') }
+    const before = { ...journal, entries: journal.entries.filter((e) => e.tag < '0099') }
     writeFileSync(journalPath, JSON.stringify(before))
     const old = drizzle(new PGlite(), { schema })
     await migrate(old, { migrationsFolder: folder })
@@ -133,6 +134,7 @@ describe('migration 0091 over a database that already holds rows', () => {
     )
     expect(columns.rows).toEqual([])
 
+    await old.execute(`INSERT INTO "user" (id, name, email) VALUES ('user-1', 'User 1', 'user-1@test.dev')`)
     await old.execute(
       `INSERT INTO agent_keys (id, secret_hash, user_id, name, start, created_at)
        VALUES ('k-old', 'hash-k-old', 'user-1', 'old key', 'doop_', 1)`,

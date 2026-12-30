@@ -4,7 +4,7 @@
  *
  * Runs against the database this process is configured for: DATABASE_URL,
  * or the local PGlite under ./data when unset. Per image it does what an
- * admin upload does (server/backgrounds.ts createBackground): skip locked
+ * admin upload does (server/assets/backgrounds.ts createBackground): skip locked
  * preview tiles, re-encode a display WebP and a thumbnail, describe with
  * Claude vision, upload, insert. Images already in the table (by content
  * hash) are skipped, so a crashed run resumes where it stopped.
@@ -21,8 +21,8 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { initDb } from '../server/db/index.ts'
-import * as backgrounds from '../server/backgrounds.ts'
-import type { BackgroundTags } from '../server/backgrounds.ts'
+import * as backgrounds from '../server/assets/backgrounds.ts'
+import type { BackgroundTags } from '../server/assets/backgrounds.ts'
 
 const CONCURRENCY = 4
 
@@ -72,8 +72,8 @@ async function importOne(file: string, opts: Options): Promise<void> {
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
   await initDb()
-  await backgrounds.initBackgrounds()
-  const known = new Set(backgrounds.listBackgrounds().map((e) => e.source))
+  await backgrounds.seedBackgrounds()
+  const known = await backgrounds.knownSources()
 
   const files = readdirSync(opts.folder)
     .filter((f) => /\.(png|jpe?g|webp)$/i.test(f))
@@ -98,7 +98,7 @@ async function main() {
     }
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker))
-  console.log(`done: ${backgrounds.listBackgrounds().length} in the library, ${failed} failed`)
+  console.log(`done: ${(await backgrounds.knownSources()).size} in the library, ${failed} failed`)
   process.exit(0)
 }
 

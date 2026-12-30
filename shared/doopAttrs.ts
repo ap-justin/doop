@@ -34,7 +34,7 @@ export const DOOP_ATTR = {
   /** the hidden `<svg>` that holds an imported file's gradients, clips and masks: no layer of its own */
   defs: 'data-doop-defs',
 
-  /* --- components (.context/specs/components.md) --- */
+  /* --- components (.context/reference/component-model.md) --- */
   /** a component's main */
   component: 'data-doop-component',
   /** an instance's root, naming its component */
@@ -120,7 +120,7 @@ export const DOOP_ATTR = {
   carried: 'data-doop-carried',
   /** the scope a carried layer's rules are cut to */
   carriedScope: 'data-doop-carried-scope',
-  /** the height release a render installs to measure a frame's content (`server/screenshot.ts`) */
+  /** the height release a render installs to measure a frame's content (`server/render/screenshot.ts`) */
   fit: 'data-doop-fit',
   /** the `<style>` a website import's collected CSS rides in */
   import: 'data-doop-import',

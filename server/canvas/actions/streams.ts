@@ -1,0 +1,189 @@
+import { healPartialHtml } from '../../../shared/partialHtml.ts'
+import type { JobOutput } from '../frames/frameChange/jobs.ts'
+import type { StreamStep } from '../frames/frameChange/streamFrame.ts'
+import { RetryLaterError } from '../../lib/retryLater.ts'
+import { env } from '../../env.ts'
+import * as propagation from '../frames/propagation.ts'
+import { afterCommit, atomic } from '../../db/writes/journal.ts'
+import { store } from '../store.ts'
+import { warmHostedIcons } from '../../assets/iconProxy.ts'
+import { WriteRefusedError } from '../../lib/writeRefusal.ts'
+import { canvasSupplies } from '../frames/canvasFaces.ts'
+import { htmlLoaded } from '../frames/frameHtml.ts'
+import { isActorCanvas } from '../actor/actorFrames.ts'
+import { authorOf, contentBy } from '../frames/contentVersion.ts'
+import { type CarriedStream, isIdleStream, streamClosing } from '../../../shared/streamCommands.ts'
+import type { Actor, Frame } from '../../../shared/types.ts'
+import { keepWrite, type FrameWrite } from './annotate.ts'
+import { broadcast, logActivity } from './effects.ts'
+import { priorStateWithout, priorState, noteHtmlChange } from './versions.ts'
+import { endAutoTask, recordFrameWork } from './tasks.ts'
+import { memoryStreams, finishReveal } from './playback.ts'
+import { announceAdopted, recordPrepared } from './components.ts'
+import { propagateFromFrameWrite } from './propagation.ts'
+
+/** One step of a stream worked out elsewhere, by a worker (`commitStreamStep`) or, on an actor canvas, by its actor
+ *  (canvas-actors: whose `streams` row is the stream's state, and which committed it), put in the store: design
+ *  history by burst (the opening chunk files what it replaced), the room shown each chunk healed, the "designing"
+ *  badge, task and activity lines, and the server's copy of the stream (`streams`, what the idle clock and
+ *  `isFrameStreaming` read) kept as the step left it. */
+export function adoptStreamWrite(
+  frameId: string,
+  step: {
+    kind: 'chunk' | 'settle' | 'close'
+    actor: Actor
+    /** what it left of the frame, where it wrote it */
+    write?: FrameWrite
+    /** its document as the room is sent it, where that is known */
+    shown?: string
+    started: boolean
+    done: boolean
+    /** the stream as the step left it; null once closed */
+    stream: (CarriedStream & { actor: Actor }) | null
+  },
+): Frame | undefined {
+  const frame = store.getFrame(frameId)
+  if (!frame) {
+    memoryStreams.dropStream(frameId)
+    return undefined
+  }
+  const prior = htmlLoaded(frame) ? priorState(frame) : priorStateWithout(frame)
+  const written = step.write?.html !== undefined
+  if (step.write) keepWrite(frame, step.write, contentBy(step.actor))
+  /* the server's copy of the stream: a closing step finds it to close (`finishStream`) */
+  const open = memoryStreams.stream(frameId)
+  if (step.stream) memoryStreams.keepStream(frameId, { ...step.stream, base: step.stream.base ?? '' })
+  else if (!open && (step.done || step.kind !== 'chunk'))
+    memoryStreams.keepStream(frameId, {
+      actor: step.actor,
+      escaped: false,
+      lastActivity: Date.now(),
+      base: '',
+      tail: '',
+      issues: [],
+      renames: [],
+    })
+  if (step.kind === 'chunk') {
+    if (written) noteHtmlChange(prior, step.actor, step.started ? 'replace' : 'continue')
+    if (step.started) {
+      finishReveal(frameId)
+      broadcast(frame.canvasId, { type: 'frame:streaming', frameId, active: true, actor: step.actor })
+      logActivity(frame.canvasId, step.actor, `is designing “${frame.name}” live…`, frameId)
+    }
+    recordFrameWork(frame, step.actor, step.started ? 'Designing' : undefined)
+    broadcast(frame.canvasId, {
+      type: 'frame:updated',
+      frame: step.done || !htmlLoaded(frame) ? frame : { ...frame, html: step.shown ?? healPartialHtml(frame.html) },
+      actor: step.actor,
+    })
+    if (step.done) finishStream(frameId, true, { closed: true })
+    return frame
+  }
+  const holder = memoryStreams.stream(frameId)?.actor ?? step.actor
+  if (written) {
+    /* the settling pass joins the stream's burst; a close files nothing */
+    if (step.kind === 'settle') noteHtmlChange(prior, holder, 'continue')
+    broadcast(frame.canvasId, {
+      type: 'frame:updated',
+      frame: htmlLoaded(frame) ? { ...frame, html: step.shown ?? healPartialHtml(frame.html) } : frame,
+      actor: holder,
+    })
+  }
+  finishStream(frameId, false, { closed: true })
+  return frame
+}
+
+/** A step of a stream into a frame as a worker took it (server/canvas/frames/frameChange/streamFrame.ts), put in the store. */
+export const commitStreamStep = atomic(function commitStreamStep(
+  frameId: string,
+  step: StreamStep,
+  { html, shown, started, adopted, stream, whole, icons, saved }: TakenStep,
+): Frame | undefined {
+  const before = store.getFrame(frameId)
+  if (!before) return undefined
+  const { canvasId } = before
+  const { kind, actor } = step
+  const base = started ? before.html : memoryStreams.stream(frameId)?.base
+  for (const def of saved) store.saveComponent(canvasId, def)
+  if (icons) warmHostedIcons(icons)
+  if (whole) recordPrepared(canvasId, frameId, actor.name, whole)
+  announceAdopted(canvasId, adopted, actor, true)
+  const done = kind === 'chunk' && step.done === true
+  /* idle from when the chunk landed, by the clock the sweep goes by */
+  const left = stream ? { ...stream, base, lastActivity: Date.now() } : null
+  const frame = adoptStreamWrite(frameId, {
+    kind,
+    actor,
+    write: html === undefined ? undefined : { fields: store.fieldsAfter(before, { html }, actor.name)!, html },
+    /* the worker leaves it out where it is the document itself */
+    shown: shown ?? html,
+    started,
+    done,
+    stream: left,
+  })
+  if (whole?.changed.length) propagateFromFrameWrite(canvasId, whole.changed, actor, frameId)
+  return frame
+})
+
+type TakenStep = Extract<NonNullable<JobOutput<'streamFrame'>['taken']>, { ok: true }>
+
+/** `closed`: the write before it closed the stream too (its renames, its fonts), as an actor canvas's actor does in
+ *  its own write, so only the server's copy of the stream is left to go. */
+export function finishStream(frameId: string, logDone: boolean, { closed = false } = {}) {
+  const s = memoryStreams.stream(frameId)
+  if (!s) return
+  /* background work that waited for this stream (a detach-all) takes its turn now */
+  afterCommit(() => propagation.resumeFrame(frameId))
+  const current = store.getFrame(frameId)
+  if (!current) return memoryStreams.dropStream(frameId)
+  if (closed || isActorCanvas(current.canvasId)) {
+    memoryStreams.dropStream(frameId)
+    broadcast(current.canvasId, { type: 'frame:streaming', frameId, active: false, actor: s.actor })
+    if (logDone) logActivity(current.canvasId, s.actor, `finished designing “${current.name}”`, frameId)
+    endAutoTask(current.canvasId, s.actor)
+    return
+  }
+  /* a stream that ends without its done chunk (the agent went idle, or a
+     replace cut it off) still gets the renames it waited for and the faces of
+     the library fonts it uses; a finished one already has them, and this is
+     then a no-op */
+  const canvas = store.getCanvas(current.canvasId)!
+  const host = {
+    ...memoryStreams,
+    leanFrames: env.DOOP_LEAN_FRAME_STORAGE,
+    components: () => canvas.components ?? [],
+    supplies: () => canvasSupplies(canvas),
+  }
+  const html = streamClosing(host, frameId, current.html)?.html
+  const author = authorOf(s.actor)
+  const frame = html !== undefined ? store.updateFrame(frameId, { html }, s.actor.name, { author })! : current
+  /* the store keeps what arrived; viewers get it healed, like every chunk,
+     so a script cut off mid-way never runs in their frames */
+  if (html !== undefined)
+    broadcast(frame.canvasId, {
+      type: 'frame:updated',
+      frame: { ...frame, html: healPartialHtml(frame.html) },
+      actor: s.actor,
+    })
+  broadcast(frame.canvasId, { type: 'frame:streaming', frameId, active: false, actor: s.actor })
+  if (logDone) logActivity(frame.canvasId, s.actor, `finished designing “${frame.name}”`, frameId)
+  endAutoTask(frame.canvasId, s.actor)
+}
+
+/** Close a stream without settling it: what a stream whose settling was refused gets, so it
+ *  does not stay open. The frame's next write settles it. Only the stream that was found idle,
+ *  as `settleStream`. */
+export function closeStream(frameId: string, lastActivity: number): boolean {
+  if (!isIdleStream(memoryStreams.stream(frameId), lastActivity)) return false
+  finishStream(frameId, false)
+  return true
+}
+
+/** A chunk refused for a <doop-use> it leaves open, or for a canvas too busy to take it: the stream stays open for it
+ *  to come again, and that counts as the agent at work, so the idle sweep does not settle the stream meanwhile. Set
+ *  past the chunk's undo, and not journaled, so the refusal's undo keeps it. */
+export function chunkComesAgain(frameId: string, error: unknown) {
+  if (!(error instanceof WriteRefusedError || error instanceof RetryLaterError)) return
+  const stream = memoryStreams.stream(frameId)
+  if (stream) stream.lastActivity = Date.now()
+}

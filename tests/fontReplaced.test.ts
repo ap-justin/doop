@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { FacesReplaced } from '../server/fontReplaced.ts'
+import type { FacesReplaced } from '../server/assets/fontReplaced.ts'
 
 /* The announcement follows an upload that is already stored: a listener that throws
    is logged, the others still hear it, and the caller is never told it failed.
@@ -7,11 +7,11 @@ import type { FacesReplaced } from '../server/fontReplaced.ts'
 
 const event: FacesReplaced = { scope: { personal: true }, userId: 'u1', replaced: [] }
 
-let replaced: typeof import('../server/fontReplaced.ts')
+let replaced: typeof import('../server/assets/fontReplaced.ts')
 
 beforeEach(async () => {
   vi.resetModules()
-  replaced = await import('../server/fontReplaced.ts')
+  replaced = await import('../server/assets/fontReplaced.ts')
 })
 
 afterEach(() => vi.restoreAllMocks())

@@ -1,19 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('../server/db/persist.ts', () => ({
-  saveCanvas: () => {},
-  saveFrame: () => {},
-  saveActivity: () => {},
-  saveFrameVersion: () => {},
-  saveTask: () => {},
-  saveComponent: () => {},
-  deleteComponent: () => {},
-}))
+vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
+vi.mock('../server/assets/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 
-import { store } from '../server/store.ts'
-import * as actions from '../server/actions.ts'
-import { blankComponent } from '../server/components.ts'
-import { changeInstances } from '../server/componentActions.ts'
+import { store } from '../server/canvas/store.ts'
+import * as actions from '../server/canvas/actions.ts'
+import { blankComponent } from '../server/canvas/components/components.ts'
+import { changeInstances } from '../server/canvas/frames/frameInstances.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import type { Actor } from '../shared/types.ts'
 
@@ -279,29 +272,29 @@ describe('a boolean whose data-<name> the root binds itself', () => {
 })
 
 describe('update_instances on a boolean prop', () => {
-  it('reads "" as true, as a bare attribute on <doop-use> is', () => {
+  it('reads "" as true, as a bare attribute on <doop-use> is', async () => {
     const { canvas, page } = setup()
     actions.updateFrame(page.id, { html: doc(`<doop-use component="Tabs"></doop-use>`) }, actor)
     const instanceId = instanceIdOf(instances(framed(page.id))[0]!)
     expect(instanceId).not.toBe('')
 
-    changeInstances(canvas.id, page.id, [{ instanceId, props: { stretch: '' } }], actor)
+    await changeInstances(canvas.id, { frameId: page.id, changes: [{ instanceId, props: { stretch: '' } }], actor })
     const [stretched] = instances(framed(page.id))
     expect(stretched).toMatch(/ data-stretch(?=[\s>=])/)
     expect(markerProps(stretched!).stretch).toBe('true')
   })
 
-  it('reads null as back to the default, which a default-true boolean shows again', () => {
+  it('reads null as back to the default, which a default-true boolean shows again', async () => {
     const { canvas, page } = setup()
     actions.updateFrame(page.id, { html: doc(`<doop-use component="Tabs"></doop-use>`) }, actor)
     const instanceId = instanceIdOf(instances(framed(page.id))[0]!)
 
-    changeInstances(canvas.id, page.id, [{ instanceId, props: { scroll: 'false' } }], actor)
+    await changeInstances(canvas.id, { frameId: page.id, changes: [{ instanceId, props: { scroll: 'false' } }], actor })
     const [off] = instances(framed(page.id))
     expect(off).not.toContain('data-scroll')
     expect(markerProps(off!).scroll).toBe('false')
 
-    changeInstances(canvas.id, page.id, [{ instanceId, props: { scroll: null } }], actor)
+    await changeInstances(canvas.id, { frameId: page.id, changes: [{ instanceId, props: { scroll: null } }], actor })
     const [back] = instances(framed(page.id))
     expect(back).toMatch(/ data-scroll(?=[\s>=])/)
     expect(back).not.toContain(PROPS_ATTR)

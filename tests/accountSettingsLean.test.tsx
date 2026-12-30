@@ -11,6 +11,7 @@ const notificationSettings = vi.hoisted(() =>
 
 vi.mock('../src/lib/api', () => ({
   api: { notificationSettings },
+  call: vi.fn(async () => ({ user: { id: 'alice', email: 'a@example.com' }, admin: false })),
   ApiError: class ApiError extends Error {},
 }))
 vi.mock('../src/lib/posthog', () => ({ posthog: { capture: vi.fn() } }))

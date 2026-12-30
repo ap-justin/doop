@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findBrowserPath } from '../server/screenshot'
+import { findBrowserPath } from '../server/render/screenshot'
 import { MAX_ZOOM } from '../src/lib/layoutZoom'
 import {
   commentMoves,
@@ -190,13 +190,16 @@ describe.skipIf(!findBrowserPath())('drawing on the canvas', { timeout: 30_000 }
     expect(await density()).toBe(1)
 
     await holdReplies('doop:zoom-ready-result')
-    await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 2 }))
-    await page.waitForFunction(() => window.heldReplies?.events.length)
-    expect(await density()).toBe(1)
-    await page.evaluate(() => {
+    /* all inside the page: after 150 ms without the reply the app sharpens the frame anyway */
+    const whileHeld = await page.evaluate(async () => {
+      window.drawingHarness.viewport({ x: 40, y: 20, zoom: 2 })
+      while (!window.heldReplies?.events.length) await new Promise((r) => setTimeout(r))
+      const { zoom } = document.querySelector<HTMLIFrameElement>('iframe[title="Frame"]')!.style
       window.drawingHarness.viewport({ x: 40, y: 20, zoom: 1 })
       window.releaseReplies()
+      return Number(zoom || 1)
     })
+    expect(whileHeld).toBe(1)
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     expect(await density()).toBe(1)
     await page.evaluate(() => window.drawingHarness.viewport({ x: 40, y: 20, zoom: 2 }))

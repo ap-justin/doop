@@ -8,7 +8,7 @@ import {
   leanMode,
   unlessLean,
   unrecognisedLeanValue,
-} from '../server/lean.ts'
+} from '../server/lib/lean.ts'
 import { extensions } from '../server/extensions.ts'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
 

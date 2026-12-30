@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { FALLBACK_LOCALE, isLocale, type Locale, type LocaleConfig } from '../../../shared/locales'
 import { setLean } from '../lean'
+import { urlOf } from '../apiUrl'
 
 export { LOCALES, LOCALE_NAMES, isLocale, type Locale } from '../../../shared/locales'
 
@@ -80,7 +81,7 @@ type ServerConfig = { defaultLocale: Locale | null; lean: boolean }
  *  Never rejects. */
 async function fetchConfig(signal?: AbortSignal): Promise<ServerConfig | null> {
   try {
-    const res = await fetch('/api/locale-config', { signal })
+    const res = await fetch(urlOf('GET /api/locale-config', {}), signal ? { signal } : {})
     if (!res.ok) return null
     const config = (await res.json()) as Partial<LocaleConfig>
     return { defaultLocale: isLocale(config.defaultLocale) ? config.defaultLocale : null, lean: config.lean === true }

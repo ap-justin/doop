@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { db } from '../server/db/index.ts'
 import { modelAccounts as accounts } from '../server/db/schema.ts'
+import { addPeople } from './support/people.ts'
 
 vi.mock('../server/db/index.ts', async () => {
   const { migratedPglite } = await import('./support/pgliteSnapshot.ts')
@@ -8,12 +9,14 @@ vi.mock('../server/db/index.ts', async () => {
   const schema = await import('../server/db/schema.ts')
   return { db: drizzle(await migratedPglite(), { schema }) }
 })
-vi.mock('../server/localAgentPreferences.ts', () => ({ getLocalAgentPreference: async () => ({ enabled: false }) }))
-const { pickModel } = await import('../server/agentModel.ts')
+vi.mock('../server/models/localAgentPreferences.ts', () => ({
+  getLocalAgentPreference: async () => ({ enabled: false }),
+}))
+const { pickModel } = await import('../server/models/agentModel.ts')
 const { getAccount, setAccountModel, setAccountEffort, withFreshToken, disconnect } =
-  await import('../server/modelAccounts.ts')
-const { accountsView, listRunners } = await import('../server/agentRunners.ts')
-const { ModelConfigurationError, ModelUnavailableError } = await import('../server/openaiAgent.ts')
+  await import('../server/models/modelAccounts.ts')
+const { accountsView, listRunners } = await import('../server/models/agentRunners.ts')
+const { ModelConfigurationError, ModelUnavailableError } = await import('../server/models/openaiAgent.ts')
 
 const catalog = [
   {
@@ -43,6 +46,7 @@ const stored = async () => (await getAccount('alice', 'mistral-sub'))!
 
 beforeEach(async () => {
   generation++
+  await addPeople('alice')
   await db.insert(accounts).values({
     userId: 'alice',
     kind: 'mistral-sub',
@@ -252,7 +256,7 @@ it.each(
 
 it.each([false, true])('loads vision metadata before choosing an image describer (retry=%s)', async (retry) => {
   await db.update(accounts).set({ model: 'plain-model' })
-  const { describerFor } = await import('../server/imageDescriptions.ts')
+  const { describerFor } = await import('../server/assets/imageDescriptions.ts')
   const describer = await describerFor(
     'alice',
     undefined,

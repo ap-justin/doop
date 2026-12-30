@@ -12,6 +12,7 @@
       import { CanvasPage } from '/src/pages/CanvasPage.tsx'
       import { TooltipProvider } from '/src/components/ui/tooltip.tsx'
       import { useStore } from '/src/lib/store.ts'
+      import { useCamera } from '/src/lib/camera.ts'
       import '/src/styles.css'
 
       const query = new URLSearchParams(location.search)
@@ -42,6 +43,10 @@
         stream: (id) => useStore.getState().setStream(id, { name: 'Agent', color: '#07f' }),
         frameHtml: (id) => useStore.getState().canvas.frames.find((frame) => frame.id === id).html,
         tool: () => useStore.getState().tool,
+        pan: (x) => {
+          const { viewport } = useCamera.getState()
+          useStore.getState().setViewport({ ...viewport, x: viewport.x - x })
+        },
       }
       createRoot(document.getElementById('root')).render(
         React.createElement(

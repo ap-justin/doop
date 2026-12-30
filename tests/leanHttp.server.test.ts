@@ -123,6 +123,7 @@ function disabledRoutes({ canvasId, workspaceId, commentId }: Booted): DisabledR
     ['POST', `/api/workspaces/${workspaceId}/billing/checkout`],
     ['POST', `/api/workspaces/${workspaceId}/billing/portal`],
     ['POST', `/api/workspaces/${workspaceId}/billing/sync`],
+    ['PUT', `/api/workspaces/${workspaceId}/billing/seats`],
   ]
   return routes.map(([method, path]) => ({ method, path }))
 }

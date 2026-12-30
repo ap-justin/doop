@@ -1,33 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Frame } from '../shared/types.ts'
 
 /* what the database holds for each frame: set by hand here, to stand for rows a
    propagation never reached */
 const rows = vi.hoisted(() => ({ frames: new Map<string, string>(), saved: [] as string[] }))
 
-vi.mock('../server/db/persist.ts', () => ({
-  saveCanvas: () => {},
-  refreshAssetRefs: () => {},
-  saveFrame: (f: Frame) => void rows.saved.push(f.id),
-  saveFrameNow: async () => {},
-  saveActivity: () => {},
-  saveFrameVersion: () => {},
-  saveTask: () => {},
-  saveComponent: () => {},
-  deleteComponent: () => {},
-  frameWritePending: () => false,
-  componentWritePending: () => false,
-  readComponentRevisions: async () => new Map(),
+vi.mock('../server/db/persist.ts', async () =>
+  (await import('./support/persistStandIn.ts')).persistStandIn({ saveFrame: (f) => void rows.saved.push(f.id) }),
+)
+vi.mock('../server/db/frameHtmlRows.ts', () => ({
   loadFrameHtml: async (ids: readonly string[]) =>
     new Map(ids.flatMap((id) => (rows.frames.has(id) ? [[id, rows.frames.get(id)!] as const] : []))),
 }))
 
-import * as actions from '../server/actions.ts'
-import * as propagation from '../server/propagation.ts'
-import { createComponentFromHtml } from '../server/componentActions.ts'
-import { store } from '../server/store.ts'
+import * as actions from '../server/canvas/actions.ts'
+import * as propagation from '../server/canvas/frames/propagation.ts'
+import { store } from '../server/canvas/store.ts'
 import type { Actor } from '../shared/types.ts'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
+import { createComponentFromHtml } from '../server/canvas/frames/frameComponents.ts'
 
 /* the canvases stay in memory, as with someone in their room (their rows are not in this stand-in
    database): only their pages leave when idle */
@@ -38,7 +28,7 @@ store.setRoomOpen(() => true)
  * mid-drain dropped it) used to be found by a query over every stored frame at boot
  * and rewritten, a canvas at a time (`catchUpComponentsBehind`). Nothing is left for
  * that to do: a frame is brought up to its components when it is read
- * (server/frameRest.ts), whichever form it was stored in, and no frame is written
+ * (server/canvas/frames/frameRest.ts), whichever form it was stored in, and no frame is written
  * for it. What these cases keep from the old ones: such a frame ends up current, and
  * its sign-off stands. What went with the catch-up itself: its count of what it
  * queued, and its taking one canvas at a time (it loads no canvas now).
@@ -49,7 +39,8 @@ const doc = (body: string) => `<!doctype html><html><head></head><body>${body}</
 /** A page using a Badge, stored with the Badge's first markup, and a Badge that has moved on. */
 async function leftBehind() {
   const canvas = store.createCanvas('catch-up', 'owner-catch-up')
-  const def = createComponentFromHtml(canvas.id, { name: 'Badge', html: '<span class="b">New</span>' }, actor).component
+  const def = (await createComponentFromHtml(canvas.id, { name: 'Badge', html: '<span class="b">New</span>' }, actor))
+    .component
   const page = actions.createFrame(
     canvas.id,
     { name: 'Page', html: doc('<doop-use component="Badge"></doop-use>') },

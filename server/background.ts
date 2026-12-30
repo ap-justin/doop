@@ -1,17 +1,17 @@
 import { env } from './env.ts'
-import * as actions from './actions.ts'
-import { startLocalAgentExpiry } from './localAgentRuns.ts'
-import { startScheduler } from './automations.ts'
-import { startMcpTokenPrune } from './mcpTokens.ts'
+import * as actions from './canvas/actions.ts'
+import { startLocalAgentExpiry } from './models/localAgentRuns.ts'
+import { startScheduler } from './integrations/automations.ts'
+import { startMcpTokenPrune } from './accounts/mcpTokens.ts'
 import { extensions } from './extensions.ts'
-import { activeExtensions, unlessLean } from './lean.ts'
-import { startStallWatchdog } from './stallWatchdog.ts'
-import { startMemoryLog } from './memoryLog.ts'
-import { warmUpRenderer } from './screenshot.ts'
-import { outsideOperation } from './journal.ts'
+import { activeExtensions, unlessLean } from './lib/lean.ts'
+import { startStallWatchdog } from './ops/stallWatchdog.ts'
+import { startMemoryLog } from './ops/memoryLog.ts'
+import { warmUpRenderer } from './render/screenshot.ts'
+import { outsideOperation } from './db/writes/journal.ts'
 import { db, dbPool } from './db/index.ts'
-import { resealSecrets } from './secretBackfill.ts'
-import { encryptionConfigured } from './secretBox.ts'
+import { resealSecrets } from './db/secretBackfill.ts'
+import { encryptionConfigured } from './ops/secretBox.ts'
 import type * as persist from './db/persist.ts'
 
 export function startBackfills(data: persist.Hydrated): void {
@@ -28,9 +28,9 @@ export function startBackfills(data: persist.Hydrated): void {
     .catch((err) => console.error('[fonts] stale font rule repair failed:', err))
   /* comments anchored before element ids: stamped now, while serving, so a
      slow or failing row can never keep the server from coming up */
-  if (data.legacyCommentSelectors.size > 0) {
+  if (data.legacyComments.length > 0) {
     outsideOperation('boot backfill: each frame is stamped and stored before its comments name the ids', () =>
-      actions.backfillElementIds(data.legacyCommentSelectors),
+      actions.backfillElementIds(data.legacyComments),
     )
       .then(({ stamped, lost, failed }) =>
         console.log(
@@ -54,7 +54,7 @@ export function startBackfills(data: persist.Hydrated): void {
 }
 
 export function startBackgroundJobs(sockets: () => number): void {
-  /* from here on a blocked event loop is noticed from outside it (server/stallWatchdog.ts) */
+  /* from here on a blocked event loop is noticed from outside it (server/ops/stallWatchdog.ts) */
   startStallWatchdog()
   /* and what it holds against what it has loaded, and how busy it was, every few minutes (production) */
   startMemoryLog(env.MEMORY_LOG_MS, { pool: dbPool(), sockets })

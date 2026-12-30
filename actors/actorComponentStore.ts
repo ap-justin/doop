@@ -10,7 +10,14 @@ import {
 } from '../shared/componentCommands.ts'
 import { isDeleted, type ComponentDef, type ComponentIssue } from '../shared/components.ts'
 import { FRAME_ID_ALPHABET, randomId } from '../shared/elementId.ts'
-import { applyWrite, runFrameCommand, type FrameCommandOutcome, type NewFrameFields } from '../shared/frameCommands.ts'
+import {
+  applyWrite,
+  refusesUnclosed,
+  runFrameCommand,
+  type FrameCommandOutcome,
+  type NewFrameFields,
+  type WrittenHtml,
+} from '../shared/frameCommands.ts'
 import type { FrameFields } from '../shared/frameFields.ts'
 import { restingHtml } from '../shared/frameRest.ts'
 import { ParseBudgetError } from '../shared/parseBudget.ts'
@@ -47,8 +54,8 @@ import type { WriteMark, WriteStoreOptions } from './actorWriteStore.ts'
  * A name the canvas does not have is one its workspace library may publish, which only the
  * server can resolve: unless the command says it has resolved those (`libraryChecked`) or
  * attaches what they resolve to (`library`), each such name is kept (`needs`) and whoever runs
- * the command refuses it, as nothing it wrote can stand (.context/plans/actor-owns-writes.md,
- * section 4; actors/actorCommandStore.ts `missingComponent`). What a command takes up is linked
+ * the command refuses it, as nothing it wrote can stand (.context/reference/actor-writes.md;
+ * actors/actorCommandStore.ts `missingComponent`). What a command takes up is linked
  * as the server links it, and the library tokens it names are created in the same transaction
  * (`announceAdopted`, `carryLibraryTokens`): the ones its frame writes took up once the command
  * has run (`carryPending`), as the server carries them once such a write lands.
@@ -213,28 +220,27 @@ export class ActorComponentStore extends ActorCommandStore implements ComponentC
     super.saveComponent(def)
   }
 
-  override insertFrame(frame: FrameFields, html: { html: string; stored: string }): void {
+  override insertFrame(frame: FrameFields, html: WrittenHtml): void {
     this.before('frame', frame.id)
     super.insertFrame(frame, html)
   }
 
-  override updateFrame(frame: FrameFields, html?: { html: string; stored: string }): void {
+  override updateFrame(frame: FrameFields, html?: WrittenHtml): void {
     this.before('frame', frame.id)
     super.updateFrame(frame, html)
   }
 
   writeFrame(frameId: string, patch: { html?: string; name?: string }): Frame | undefined {
+    const { by, agent } = this
     const before = this.frame(frameId)
     if (!before) return undefined
-    return this.wrote(frameId, applyWrite(this, before, patch, this.by, this.now))
+    const refuseUnclosed = patch.html !== undefined && refusesUnclosed(this, { frameId, by, agent }, this.now())
+    return this.wrote(frameId, applyWrite(this, before, patch, by, this.now, { refuseUnclosed }))
   }
 
   createFrame(frameId: string, input: NewFrameFields): Frame | undefined {
-    return this.wrote(frameId, runFrameCommand(this, { type: 'create-frame', frameId, input, by: this.by }, this.now))
-  }
-
-  frameIdTaken(frameId: string): boolean {
-    return this.frame(frameId) !== undefined
+    const { by, agent } = this
+    return this.wrote(frameId, runFrameCommand(this, { type: 'create-frame', frameId, input, by, agent }, this.now))
   }
 
   /** The frame's row as stored: references and all, nothing rendered. */
@@ -303,7 +309,7 @@ export class ActorComponentStore extends ActorCommandStore implements ComponentC
   }
 
   /** Nothing to keep apart: the command is one transaction, committed whole or not at all. */
-  checkpoint(): void {}
+  checkpoint(): undefined {}
 
   optional<T>(work: () => T): T | undefined {
     try {
@@ -350,13 +356,13 @@ export class ActorComponentStore extends ActorCommandStore implements ComponentC
    *  components it changed queued as the server's write queues them. */
   private wrote(frameId: string, outcome: FrameCommandOutcome): Frame | undefined {
     if (!outcome.ok) return undefined
-    const { html, ...fields } = outcome.frame
+    const { html = this.readHtml(frameId) ?? '', ...fields } = outcome.frame
     if (outcome.stored !== null) {
       this.setIssues(frameId, [...outcome.issues])
       this.keep({ frame: fields, html, stored: outcome.stored })
     } else this.keep({ ...this.wroteFrames.get(frameId), frame: fields })
     if (outcome.changed.length) this.queuePropagation(outcome.changed, frameId)
-    return outcome.frame
+    return { ...fields, html }
   }
 
   private keep(entry: WrittenFrame) {

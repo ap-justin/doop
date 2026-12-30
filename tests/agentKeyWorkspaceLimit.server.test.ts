@@ -1,7 +1,7 @@
 import { createServer, type Server as HttpServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { COMMENT_SCOPE_TOOLS } from '../server/mcp/scope.ts'
+import { COMMENT_SCOPE_TOOLS } from '../server/agents/mcp/scope.ts'
 import { Client, startServer, type Server } from './harness.ts'
 
 /**
@@ -159,6 +159,7 @@ async function seedCanvas(who: Client, name: string, workspaceId?: string) {
 type Target = {
   canvasId: string
   frameId: string
+  frameVersion: string
   commentId: string
   /** an earlier version of the frame, for restore_frame_version */
   versionId: string
@@ -184,8 +185,10 @@ async function withToolInputs(who: Client, secret: string, seeded: Awaited<Retur
     versions: { id: string }[]
   }
   const canvas = await (await who.get(`/api/canvases/${seeded.canvasId}`)).json()
+  const frame = (canvas.frames as { id: string; updatedAt: number }[]).find((f) => f.id === seeded.frameId)
   const target: Target = {
     ...seeded,
+    frameVersion: String(frame?.updatedAt ?? 0),
     versionId: versions.versions[0]!.id,
     pages: canvas.pages.map((p: { id: string; name: string }) => ({ id: p.id, name: p.name })),
   }
@@ -348,8 +351,11 @@ describe('a key limited to one workspace over /mcp', () => {
     ['generate_image', (t) => ({ canvas_id: t.canvasId, prompt: 'a cat', ...bot })],
     ['import_webpage', (t) => ({ canvas_id: t.canvasId, url: 'example.com', ...bot })],
     ['get_frame', (t) => ({ frame_id: t.frameId, ...bot })],
-    ['set_frame_html', (t) => ({ frame_id: t.frameId, html: '<p>x</p>', ...bot })],
-    ['append_frame_html', (t) => ({ frame_id: t.frameId, html_chunk: '<p>x</p>', start: true, ...bot })],
+    ['set_frame_html', (t) => ({ frame_id: t.frameId, html: '<p>x</p>', version: t.frameVersion, ...bot })],
+    [
+      'append_frame_html',
+      (t) => ({ frame_id: t.frameId, html_chunk: '<p>x</p>', start: true, version: t.frameVersion, ...bot }),
+    ],
     ['edit_frame_html', (t) => ({ frame_id: t.frameId, old_str: 'second', new_str: 'edited', ...bot })],
     ['update_frame', (t) => ({ frame_id: t.frameId, name: 'Renamed', ...bot })],
     ['export_frame', (t) => ({ frame_id: t.frameId })],
@@ -405,6 +411,7 @@ describe('a key limited to one workspace over /mcp', () => {
   const madeUp: Target = {
     canvasId: 'zz-no-canvas',
     frameId: 'zz-no-frame',
+    frameVersion: '0',
     commentId: 'zz-no-comment',
     versionId: 'zz-no-version',
     pages: [{ id: 'zz-no-page', name: 'No page' }],

@@ -39,6 +39,19 @@ export type Entry =
   /* `version`: the frame's `updatedAt` as this history last saved it, what a
      guarded transfer checks before writing over the frame again */
   | { type: 'update'; frameId: string; before: Patch; after: Patch; at: number; discrete?: boolean; version?: number }
+  /* one element's markup, found by its `data-doop-id` alone. `named` is where a text got that id as it was opened: the
+     selector, and the frame's HTML it was read in. Redo gives it again in that same HTML, which undoing an earlier
+     step brings back without the id */
+  | {
+      type: 'element'
+      frameId: string
+      elementId: string
+      before: string
+      after: string
+      named?: { selector: string; html: string }
+      at: number
+      discrete?: boolean
+    }
   /* a layer's caption: `elementId` is the `data-doop-id` the rename stamped,
      what undo and redo find the element by once a sibling moves it */
   | {
@@ -49,7 +62,15 @@ export type Entry =
       before: string | null
       after: string | null
     }
-  | { type: 'create'; frameId: string; snapshot: Snapshot; version?: number; cameBack?: Recreation[] }
+  /* `unread`: the snapshot has no HTML yet, which undo reads before it deletes the frame */
+  | {
+      type: 'create'
+      frameId: string
+      snapshot: Snapshot
+      version?: number
+      cameBack?: Recreation[]
+      unread?: boolean
+    }
   /* frames restacked together (the Layers panel renumbering a page): saved
      as one request, so undo and redo change the order whole or not at all */
   | { type: 'stack'; canvasId: string; before: StackWrite[]; after: StackWrite[] }
