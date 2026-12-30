@@ -7,6 +7,7 @@ const KEPT = {
   'assets.owner_id': 'designs of other people may show the upload',
   'canvas_members.user_id': 'purgeUserData takes them out, and tells the rooms',
   'canvases.owner_id': 'a shared canvas stays with the others',
+  'comment_watches.owner_id': 'purgeUserData takes them out',
   'fonts.owner_id': 'designs of other people may use the font',
   'user_group_members.user_id': 'leaving the workspace takes them out',
   'workspace_members.user_id': 'purgeUserData takes them out, and changes the seats',

@@ -89,8 +89,10 @@ describe('routePattern', () => {
    writes out must be on the list instead: a new one that is not fails here, rather than reporting
    its name as `:id`. */
 it('has every path the browser writes out', () => {
-  const written = sourceFiles('src').flatMap(
-    (file) => readFileSync(file, 'utf8').match(/(?<=['"`])\/api\/[^'"`?]*/g) ?? [],
+  const written = sourceFiles('src').flatMap((file) =>
+    (readFileSync(file, 'utf8').match(/(?<=['"`])\/api\/[^'"`?]*/g) ?? []).map((path) =>
+      path.replace(/\$\{[^}]+\}/g, ':id'),
+    ),
   )
   expect(written).toContain('/api/auth/admin/ban-user')
   expect(written.filter((path) => !OTHER_ROUTES.includes(path))).toEqual([])

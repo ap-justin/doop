@@ -4,7 +4,7 @@ import type { UpdateInput } from '../shared/componentCommands.ts'
 import type { Actor, Frame, ServerMessage } from '../shared/types.ts'
 
 vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
-vi.mock('../server/assets/fonts.ts', () => ({ fontsForCanvas: () => [] }))
+vi.mock('../server/assets/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 
 const actions = await import('../server/canvas/actions.ts')
 const { store } = await import('../server/canvas/store.ts')
@@ -91,7 +91,7 @@ it('makes, changes, deletes and brings one back, and tells the room', async () =
   expect(actions.peekComponentIssues(frame.id)).toMatchObject([{ code: 'css_not_kept' }])
   expect(redrawn).toMatchObject({ component: { name: 'Wide card' }, propagation: { status: 'queued' } })
   await propagation.whenIdle()
-  expect(use.html).toContain('class="card wide"')
+  expect(use.html).toContain('class="card__in-ccard00001 wide"')
   const write = { component: 'Wide card', actor: user, ids }
   const back = await runCanvasWrite(canvasId, { type: 'restore-component-version', rev: 1, ...write })
   expect(back.component.template).toContain('Title')

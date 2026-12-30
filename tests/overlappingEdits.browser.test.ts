@@ -64,6 +64,8 @@ describe.skipIf(!findBrowserPath())('a person and an agent in one frame', { time
     await page.browserContext().setCookie(...cookies)
     await page.goto(`${web.origin}/c/${canvasId}`)
     await shown('Price 10')
+    /* an editor's canvas opens on Comment; this suite exercises Select and text editing */
+    await page.keyboard.press('v')
   }
   beforeEach(() => {
     line.clear()
