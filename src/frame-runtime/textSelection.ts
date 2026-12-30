@@ -1,7 +1,7 @@
 import { TEXT_FORMAT_COMMANDS, type TextFormatCommand } from '../lib/richText'
 import { postToEditor } from './channel'
 import { isLocked, LOCKED } from './dom'
-import { cssPath } from './geometry'
+import { elementPath } from '../../shared/elementPath'
 
 /* The edit session owns the active element and the selection the toolbar
    must remember while it has focus. */
@@ -12,8 +12,25 @@ export function setEditing(on: boolean): void {
   editing = on
 }
 
+/** A word is being put together in the open text with an input method, which needs the text to stay as it is. */
+export let composing = false
+
+export function setComposing(on: boolean): void {
+  composing = on
+}
+
+/* every text opened so far */
+const opened = new WeakSet<Node>()
+
 export function setActiveElement(el: HTMLElement | null): void {
   activeEl = el
+  composing = false
+  if (el) opened.add(el)
+}
+
+/** Whether the browser's undo can hold what was typed in here. */
+export function wasOpened(node: Node): boolean {
+  return opened.has(node)
 }
 
 export let textRange: Range | null = null
@@ -53,11 +70,11 @@ export function postTextState(): void {
   // The Design panel shows the selected run's styles: tell it when the run changes.
   const key = range.collapsed
     ? ''
-    : cssPath(range.startContainer.parentElement || activeEl) +
+    : elementPath(range.startContainer.parentElement || activeEl) +
       ':' +
       range.startOffset +
       '-' +
-      cssPath(range.endContainer.parentElement || activeEl) +
+      elementPath(range.endContainer.parentElement || activeEl) +
       ':' +
       range.endOffset
   if (key !== lastTextSelection) {

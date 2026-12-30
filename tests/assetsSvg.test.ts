@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAsset } from '../server/assets.ts'
+import { createAsset } from '../server/assets/assets.ts'
 
 /**
  * createAsset and SVG uploads: the payload check runs on the whole file for
@@ -13,7 +13,7 @@ const written = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
 }))
 
-vi.mock('../server/storage.ts', () => ({
+vi.mock('../server/assets/storage.ts', () => ({
   putObject: async (key: string, body: Buffer, mime: string) => {
     written.objects.push({ key, body, mime })
   },

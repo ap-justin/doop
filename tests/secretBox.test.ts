@@ -4,8 +4,8 @@ import { drizzle } from 'drizzle-orm/pglite'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { Db } from '../server/db/index.ts'
 import * as schema from '../server/db/schema.ts'
-import { resealSecrets } from '../server/secretBackfill.ts'
-import { isSealed, needsReseal, open, seal, sealedKeyId } from '../server/secretBox.ts'
+import { resealSecrets } from '../server/db/secretBackfill.ts'
+import { isSealed, needsReseal, open, seal, sealedKeyId } from '../server/ops/secretBox.ts'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
 import { migratedPglite } from './support/pgliteSnapshot.ts'
 
@@ -75,6 +75,9 @@ describe('sealed columns', () => {
   beforeAll(async () => {
     client = await migratedPglite()
     db = drizzle(client, { schema }) as unknown as Db
+    await client.query(
+      `insert into "user" (id, name, email) select id, id, id || '@doop.test' from unnest(array['u1', 'legacy', 'owner']) as id`,
+    )
   }, 60_000)
   afterAll(() => client.close())
 

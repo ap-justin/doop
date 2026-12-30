@@ -4,13 +4,27 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { desc, eq } from 'drizzle-orm'
 import { db } from '../server/db/index.ts'
 import { automationRuns, automations, tasks } from '../server/db/schema.ts'
-import { isBanned } from '../server/auth.ts'
-import { advanceRun, createAutomation, listRuns, updateAutomation, runAutomation, tick } from '../server/automations.ts'
-import { connect, disconnect } from '../server/posthog/connection.ts'
-import { evaluatePostHogWatch, insightsBrief, insightsSummary, watchReading } from '../server/posthog/automation.ts'
-import { pageInsights } from '../server/posthog/insights.ts'
-import { createImportedWebpageFrame } from '../server/webpageImport.ts'
-import { store } from '../server/store.ts'
+import { isBanned } from '../server/accounts/auth.ts'
+import {
+  advanceRun,
+  createAutomation,
+  listRuns,
+  updateAutomation,
+  runAutomation,
+  tick,
+} from '../server/integrations/automations.ts'
+import { automationRoutes, type AutomationFields } from '../shared/api/automations.ts'
+import { connect, disconnect } from '../server/integrations/posthog/connection.ts'
+import {
+  evaluatePostHogWatch,
+  insightsBrief,
+  insightsSummary,
+  watchReading,
+} from '../server/integrations/posthog/automation.ts'
+import { pageInsights } from '../server/integrations/posthog/insights.ts'
+import { createImportedWebpageFrame } from '../server/imports/webpageImport.ts'
+import { transaction } from '../server/db/writes/journal.ts'
+import { store } from '../server/canvas/store.ts'
 import * as persist from '../server/db/persist.ts'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
 import { exampleTrigger, incompleteReason, normalizeSteps, normalizeTrigger } from '../shared/automations.ts'
@@ -20,6 +34,7 @@ import {
   type PostHogWatchTrigger,
 } from '../shared/posthogAutomation.ts'
 import type { Canvas } from '../shared/types.ts'
+import { addPeople } from './support/people.ts'
 
 vi.mock('../server/db/index.ts', async () => {
   const { migratedPglite } = await import('./support/pgliteSnapshot.ts')
@@ -27,19 +42,19 @@ vi.mock('../server/db/index.ts', async () => {
   const schema = await import('../server/db/schema.ts')
   return { db: drizzle(await migratedPglite(), { schema }) }
 })
-vi.mock('../server/resident.ts', () => ({ onFeedback: vi.fn() }))
-vi.mock('../server/auth.ts', () => ({
+vi.mock('../server/agents/resident.ts', () => ({ onFeedback: vi.fn() }))
+vi.mock('../server/accounts/auth.ts', () => ({
   getUserName: vi.fn().mockResolvedValue('Owner'),
   isBanned: vi.fn().mockResolvedValue(false),
 }))
-vi.mock('../server/allowance.ts', () => ({
+vi.mock('../server/workspaces/allowance.ts', () => ({
   consumeResidentTask: vi.fn().mockResolvedValue({ ok: true, byoModel: true }),
   refundResidentTask: vi.fn(),
 }))
 /* the importer launches a browser; here the capture is simply unavailable,
    which the pull step must survive */
-vi.mock('../server/webpageImport.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../server/webpageImport.ts')>()
+vi.mock('../server/imports/webpageImport.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../server/imports/webpageImport.ts')>()
   return { ...actual, createImportedWebpageFrame: vi.fn().mockRejectedValue(new Error('no browser here')) }
 })
 
@@ -100,6 +115,7 @@ beforeAll(async () => {
 }, 30_000)
 
 beforeEach(async () => {
+  await addPeople(owner.id)
   stubEnv('POSTHOG_ALLOW_PRIVATE_HOSTS', 'true')
   stubEnv('BETTER_AUTH_URL', 'https://doop.example')
   await db.delete(tasks)
@@ -142,19 +158,22 @@ async function latestRun() {
   return run
 }
 
+/** Made from what a browser sends, read as the route reads it. */
+const create = (sent: object) =>
+  createAutomation(owner.id, automationRoutes['POST /api/automations'].body.parse(sent as AutomationFields))
+
 const agentStep = { type: 'agent', title: 'Redesign', prompt: 'Fix what the data says.', roles: ['doop'] }
 
 describe('the PostHog pull step', () => {
   it('reads the page, links its imported frame and hands the reading to the agent', async () => {
     const frame = importedFrame()
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Weekly',
       steps: [
         { type: 'pull', provider: 'posthog', url: PAGE, canvasId: canvas.id },
         { ...agentStep, canvasId: canvas.id },
       ],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     const run = await runAutomation(automation.id)
     expect(run?.status).toBe('running')
     expect(run?.summary).toContain('1.2k visits · bounce 50% · 40% read past half · 9 rage clicks')
@@ -172,11 +191,10 @@ describe('the PostHog pull step', () => {
   })
 
   it('strips query and fragment before importing a missing page, and goes on if capture fails', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Weekly',
       steps: [{ type: 'pull', provider: 'posthog', url: `${PAGE}?token=private#secret`, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     const run = await runAutomation(automation.id)
     expect(run?.status).toBe('ok')
     expect(run?.summary).toContain('page could not be imported')
@@ -186,11 +204,10 @@ describe('the PostHog pull step', () => {
   })
 
   it.each([401, 403, 404])('asks for a fresh connection after the provider returns %i', async (status) => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Revoked',
       steps: [{ type: 'pull', provider: 'posthog', url: PAGE, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     denied = status
     try {
       expect(await runAutomation(automation.id)).toMatchObject({ status: 'failed', failure: 'reconnect' })
@@ -201,26 +218,37 @@ describe('the PostHog pull step', () => {
 
   it('stops with a reconnect when PostHog is gone', async () => {
     await disconnect(owner.id)
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Weekly',
       steps: [{ type: 'pull', provider: 'posthog', url: PAGE, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     const run = await runAutomation(automation.id)
     expect(run).toMatchObject({ status: 'failed', failure: 'reconnect', error: 'PostHog is not connected' })
   })
 })
 
+it('goes on with its card when the request that started the run is undone', async () => {
+  const automation = await create({ name: 'Weekly', steps: [{ ...agentStep, canvasId: canvas.id }] })
+  expect(await persist.readTasks(canvas.id)).toEqual([])
+  const request = transaction(async () => {
+    await runAutomation(automation.id)
+    throw new Error('its commit was refused')
+  })
+  await expect(request).rejects.toThrow('its commit was refused')
+  expect((await latestRun())?.status).toBe('running')
+  const [card] = await db.select().from(tasks)
+  expect(await persist.readTasks(canvas.id)).toMatchObject([{ id: card!.id }])
+})
+
 describe('the PostHog watch trigger', () => {
-  const watch = (threshold: number) => ({ type: 'posthog', url: PAGE, metric: 'bounce', threshold, days: 7 })
+  const watch = (threshold: number) => ({ type: 'posthog', url: PAGE, metric: 'bounce', threshold, days: 7 }) as const
 
   it('is read on the interval and starts a run, with the reading in the brief, at most once per window', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Bounce watch',
       trigger: watch(40),
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     const created = Date.now()
     expect(automation.nextRunAt).toBeGreaterThanOrEqual(created + POSTHOG_WATCH_INTERVAL_MS - 1000)
     expect(automation.nextRunAt).toBeLessThanOrEqual(created + POSTHOG_WATCH_INTERVAL_MS + 1000)
@@ -258,12 +286,11 @@ describe('the PostHog watch trigger', () => {
   })
 
   it.each([401, 403, 404])('shows the owner a reconnect after %i and retries next interval', async (status) => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Revoked',
       trigger: watch(40),
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     const first = automation.nextRunAt!
     denied = status
     try {
@@ -288,12 +315,11 @@ describe('the PostHog watch trigger', () => {
   })
 
   it('keeps only one warning and clears it even when the recovered reading stays below the line', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Quiet',
       trigger: watch(60),
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     await disconnect(owner.id)
     const first = automation.nextRunAt!
     for (const due of [first, first + POSTHOG_WATCH_INTERVAL_MS]) {
@@ -306,7 +332,7 @@ describe('the PostHog watch trigger', () => {
     }
     const renamed = await updateAutomation(owner.id, automation.id, { name: 'Same watch' })
     expect(renamed).toMatchObject({ lastRun: { status: 'failed', failure: 'reconnect' } })
-    if (!renamed || typeof renamed === 'string') throw new Error('rename failed')
+    if (!renamed) throw new Error('rename failed')
     await connect(owner.id, { host: base, key: KEY, projectId: '9' })
     expect(await tick(renamed.nextRunAt!)).toBe(1)
     await vi.waitFor(async () => expect(await listRuns(owner.id, automation.id)).toEqual([]))
@@ -315,12 +341,11 @@ describe('the PostHog watch trigger', () => {
   })
 
   it('reads and stays quiet while the line is not crossed', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Bounce watch',
       trigger: watch(60),
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     expect(await tick(automation.nextRunAt! + 1)).toBe(1)
     await vi.waitFor(() => expect(readings).toBe(1))
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -328,12 +353,11 @@ describe('the PostHog watch trigger', () => {
   })
 
   it('stays quiet when PostHog measured nothing the reading needs', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Unread watch',
       trigger: { ...watch(10), metric: 'unread', url: 'https://shop.example/empty' },
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     expect(await tick(automation.nextRunAt! + 1)).toBe(1)
     await vi.waitFor(() => expect(readings).toBe(1))
     await new Promise((resolve) => setTimeout(resolve, 50))
@@ -346,12 +370,11 @@ describe('the PostHog watch trigger', () => {
   })
 
   it('discards an old reading when its watch changes during the request', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Editing',
       trigger: watch(40),
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     const reading = { fired: true, summary: 'old page', updatedAt: automation.updatedAt }
     let finish!: (value: typeof reading) => void
     const pending = new Promise<typeof reading>((resolve) => {
@@ -359,7 +382,7 @@ describe('the PostHog watch trigger', () => {
     })
     const attempt = pending.then((watched) => runAutomation(automation.id, { watched, windowMs: 86400000 }))
     const changed = await updateAutomation(owner.id, automation.id, { trigger: watch(95) })
-    if (!changed || typeof changed === 'string') throw new Error('edit failed')
+    if (!changed) throw new Error('edit failed')
     finish(reading)
     expect(await attempt).toBeUndefined()
     expect(await runAutomation(automation.id, { watched: reading })).toBeUndefined()
@@ -368,12 +391,11 @@ describe('the PostHog watch trigger', () => {
   })
 
   it('does not request a scheduled reading for a suspended account', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Suspended',
       trigger: watch(95),
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     const banned = vi.mocked(isBanned)
     banned.mockClear().mockResolvedValueOnce(true)
     try {
@@ -386,12 +408,11 @@ describe('the PostHog watch trigger', () => {
   })
 
   it('refuses a second run in the window even when the first began while its reading was in flight', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Bounce watch',
       trigger: watch(40),
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     /* a run by hand, already finished */
     const byHand = await runAutomation(automation.id)
     expect(byHand?.id).toBeTruthy()
@@ -403,12 +424,11 @@ describe('the PostHog watch trigger', () => {
   })
 
   it('is not scheduled while incomplete, and a schedule run never starts it', async () => {
-    const automation = await createAutomation(owner.id, {
+    const automation = await create({
       name: 'Bounce watch',
       trigger: { ...watch(40), url: '' },
       steps: [{ ...agentStep, canvasId: canvas.id }],
     })
-    if (typeof automation === 'string') throw new Error(automation)
     expect(automation.nextRunAt).toBeNull()
     expect(incompleteReason(automation.steps, automation.trigger)).toBe('Enter the page to watch')
     expect(await runAutomation(automation.id, { scheduled: true })).toBeUndefined()
@@ -479,7 +499,7 @@ describe('shapes', () => {
     expect(describePostHogWatch({ type: 'posthog', url: 'shop.example', metric: 'exit', threshold: 55, days: 7 })).toBe(
       'exit rate on shop.example passes 55%',
     )
-    const connection = (await import('../server/posthog/connection.ts')).getConnection(owner.id)
+    const connection = (await import('../server/integrations/posthog/connection.ts')).getConnection(owner.id)
     const insights = await pageInsights((await connection)!, { url: PAGE, days: 7 })
     expect(watchReading('bounce', insights)).toBe(50)
     expect(watchReading('exit', insights)).toBe(25)

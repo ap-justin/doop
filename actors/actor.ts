@@ -13,7 +13,12 @@ import { withIdStream } from '../shared/elementId.ts'
 import type { ComponentDef } from '../shared/components.ts'
 import { RENDERED_ANSWER_CHARS, logWake, readStored, type WakeNotify } from '../shared/frameWake.ts'
 import { runFrameCommand, type FrameCommandOutcome } from '../shared/frameCommands.ts'
-import { isFrameMetaCommand, runFrameMetaCommand, type FrameMetaOutcome } from '../shared/frameMetaCommands.ts'
+import {
+  isFrameMetaCommand,
+  refusalOf,
+  runFrameMetaCommand,
+  type FrameMetaOutcome,
+} from '../shared/frameMetaCommands.ts'
 import { approvalAfterDesignChange, nextVersion, normalizeFrameFields } from '../shared/frameFields.ts'
 import { restingHtml } from '../shared/frameRest.ts'
 import { ACTOR_EDIT_FIELDS, onlyFields } from '../shared/actorEdits.ts'
@@ -28,13 +33,16 @@ import {
   insertFrameRow,
   writeCanvasSetting,
   writeComponent,
+  writeFrameDigest,
   writeRevisions,
   writeTokenRow,
+  type FrameDigestRow,
   type SqlDatabase,
 } from './actor-db/rows.ts'
 import { ActorDefinitions } from './actorDefinitions.ts'
 import { ActorCommandStore, checkCommandSettings, checkDryRun } from './actorCommandStore.ts'
 import { ActorUsage } from './actorUsage.ts'
+import { VIEWS_ANSWER_CHARS, viewReader } from './actorViews.ts'
 import type { WriteStoreOptions } from './actorWriteStore.ts'
 import {
   asLibraryFields,
@@ -45,6 +53,7 @@ import {
   isDryTokenCommand,
   needsAnswer,
 } from './actorDryRuns.ts'
+import { frameViewLimit } from '../shared/frameViews.ts'
 import { baseDigest, isStreamCommand, runStreamCommand, type StreamCommandOutcome } from '../shared/streamCommands.ts'
 import { ActorStreamStore } from './actorStreamStore.ts'
 import type { LibraryFields } from './actorCommandStore.ts'
@@ -53,7 +62,7 @@ import { slimRun, withRunEffects, type Versioning } from './actorRuns.ts'
 
 /**
  * The frames of one canvas whose owner has the canvas-actors feature flag
- * (server/actorFrames.ts), and their only writer: every write of the canvas's frames,
+ * (server/canvas/actor/actorFrames.ts), and their only writer: every write of the canvas's frames,
  * components and tokens is a command the actor runs and commits here (`run`; a browser's
  * edit, `editAsCommand`). The Doop server stays the hub: it keeps the canvas in memory as
  * the actor commits it, and owns pages, history and activity. Browsers on the canvas send
@@ -74,7 +83,7 @@ import { slimRun, withRunEffects, type Versioning } from './actorRuns.ts'
 export class CanvasActor extends Actor<
   SocketMetadata,
   FrameCommand,
-  FramesIndex | FramesRead | EditError | EditAnswer
+  FramesIndex | FramesRead | ViewsRead | EditError | EditAnswer
 > {
   @Persisted private revision = 0
   @Persisted private accessRevision = 0
@@ -108,9 +117,10 @@ export class CanvasActor extends Actor<
   override async onMessage(socket: ActorSocketOf<CanvasActor>, command: FrameCommand) {
     if (socket.metadata.accessVersion !== this.accessRevision) return socket.close(4003, 'Access changed')
     if (command.type === 'index') return socket.send(await this.index())
-    /* a browser reading frames (step 7a): any socket may, a read-only one included */
+    /* a browser reading frames: any socket may, a read-only one included */
     if (command.type === 'read') return socket.send(await this.readForSocket(command))
-    /* a browser's edit is run as a command (.context/plans/actor-owns-writes.md, step 5b) */
+    if (command.type === 'views') return this.answerViews(socket, command)
+    /* a browser's edit is run as a command (.context/reference/actor-writes.md) */
     return socket.send(await this.runBrowserEdit(socket.metadata, command))
   }
 
@@ -266,7 +276,7 @@ export class CanvasActor extends Actor<
   }
 
   /**
-   * A dry run of one of the canvas write entry's commands (server/canvasWrites.ts): what it
+   * A dry run of one of the canvas write entry's commands (server/canvas/canvasWrites.ts): what it
    * would commit here, worked out over this actor's own SQLite and then undone. The command
    * runs in a transaction that is rolled back, so nothing is written, and the definitions
    * held here are as they were (the write replaced them in a list of its own). No part of the
@@ -295,12 +305,12 @@ export class CanvasActor extends Actor<
    * holds it (`stream`), which is kept in place of the row first (`DryRunStreamAnswer`).
    * The library commands (`DryRunLibraryCommand`) run as shared/libraryCommands.ts runs
    * them, over actors/actorComponentStore.ts, with what they read of other canvases attached by
-   * the server (server/libraryAttachment.ts).
+   * the server (server/canvas/components/libraryAttachment.ts).
    *
    * A command whose writes name a component the canvas does not have is refused (`needs`),
    * unless it says its sender resolved what the workspace libraries publish (`libraryChecked`:
    * the name is unknown) or attaches what they resolve to (`library`): the server resolves, the
-   * actor applies (.context/plans/actor-owns-writes.md, section 4). Applied, the publication and
+   * actor applies (.context/reference/actor-writes.md). Applied, the publication and
    * what it is built from are taken up in this transaction as the server takes them up, and
    * the library tokens they name created (`library` in the answer). The whole command is one
    * piece of work on one parse budget, and the frames it looks into for a component's main
@@ -333,8 +343,8 @@ export class CanvasActor extends Actor<
   }
 
   /**
-   * One of the canvas write entry's commands run for real (.context/plans/actor-owns-writes.md,
-   * step 5): the very code `dryRun` runs, committed.
+   * One of the canvas write entry's commands run for real (.context/reference/actor-writes.md):
+   * the very code `dryRun` runs, committed.
    *
    * One command, one transaction. An answer that is not `ok` (a refusal of the command's own,
    * or `needs`: names a workspace library may publish, which the server resolves and sends the
@@ -358,8 +368,8 @@ export class CanvasActor extends Actor<
    * where a version is filed (a write of the HTML; for a stream only its close), the stored HTML
    * it replaced while one answer has room for it with everything else (by length only past
    * that); the frames whose design changed, whose sign-off the server withdraws in Postgres; and
-   * the activity lines the command's own code said. The server files them best effort
-   * (Decisions): nothing of them is kept here.
+   * the activity lines the command's own code said. The server files them best effort:
+   * nothing of them is kept here.
    */
   async run(command: DryRunCommand, settings: DryRunSettings, options: RunOptions): Promise<RunResult> {
     const requestId = validRequestId(options?.requestId)
@@ -432,8 +442,19 @@ export class CanvasActor extends Actor<
     return stored
   }
 
+  /** The first of these frames as stored, about `VIEWS_ANSWER_CHARS` of them or one larger frame; `later` where one
+   *  is held and left for the next read. */
+  private async firstFrames(ids: string[]): Promise<Map<string, ActorFrame | 'later'>> {
+    const sizes = await this.frameSizes(ids)
+    let bytes = 0
+    const held = ids.filter((id) => sizes.has(id))
+    const first = held.filter((id, at) => (bytes += sizes.get(id)!.length) <= VIEWS_ANSWER_CHARS || at === 0)
+    const stored = await this.storedFrames(first)
+    return new Map(held.map((id) => [id, stored.get(id) ?? 'later']))
+  }
+
   /**
-   * A browser's read of frames on its socket (.context/plans/actor-owns-writes.md, step 7a): the
+   * A browser's read of frames on its socket (.context/reference/actor-writes.md): the
    * frames as `renderedFrames` answers them (each one's source with its instances written out,
    * the form the room sends a browser that composes), at most one bounded answer, the rest named
    * in `remaining` to ask for again. `streaming` names the frames among them with a stream open,
@@ -473,6 +494,54 @@ export class CanvasActor extends Actor<
         error: error instanceof Error ? error.message : 'The frames could not be read',
       }
     }
+  }
+
+  /**
+   * A browser's read of frames to show, in the order it wants them (src/lib/actorViews.ts): each as actors/actorViews.ts
+   * has it, as many as one answer carries. One frame is rendered per turn of the event loop, and the read ends where
+   * the canvas moves on between turns, so every frame in it is of one revision. The digests it worked out are kept
+   * once it is answered.
+   */
+  private async answerViews(
+    socket: ActorSocketOf<CanvasActor>,
+    { readId, ids, whole }: Extract<FrameCommand, { type: 'views' }>,
+  ) {
+    const answer: ViewsRead = { type: 'views-read', readId: String(readId).slice(0, 200), views: [] }
+    const digests: FrameDigestRow[] = []
+    try {
+      if (!Array.isArray(ids) || ids.length > frameViewLimit || !ids.every((id) => typeof id === 'string'))
+        throw new Error('Invalid frame ids')
+      const { revision, streaming } = await this.frameStreams(ids)
+      const read = viewReader(this.db, ids, () => this.definitions.read(), { budget, notify: sayOnce, whole: !!whole })
+      const stored = await this.firstFrames(ids.filter((id) => !streaming.includes(id)))
+      let chars = 0
+      for (const id of ids) {
+        const frame = stored.get(id)
+        if (frame === 'later') break
+        const { view, digest, rendered, ...size } = frame
+          ? read(frame)
+          : {
+              view: { frameId: id, kind: streaming.includes(id) ? 'unavailable' : 'missing' } as const,
+              chars: 0,
+              rendered: false,
+            }
+        if (digest) digests.push(digest)
+        chars += size.chars
+        if (answer.views.length && chars > VIEWS_ANSWER_CHARS) break
+        answer.views.push(view)
+        if (!rendered) continue
+        await nextTurn()
+        if (this.revision !== revision) break
+      }
+      socket.send(answer)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The frames could not be read'
+      return socket.send({ ...answer, views: [], error: message })
+    }
+    if (digests.length)
+      await this.db.transaction(async () => {
+        for (const digest of digests) writeFrameDigest(this.db, digest)
+      })
   }
 
   async frame(id: string): Promise<ActorFrame | null> {
@@ -552,7 +621,7 @@ export class CanvasActor extends Actor<
   }
 
   /**
-   * Fill an empty actor (a new canvas, with nothing; a copied canvas, server/actorFrames.ts
+   * Fill an empty actor (a new canvas, with nothing; a copied canvas, server/canvas/actor/actorFrames.ts
    * `seedActorCanvas`): frames as stored, components with their earlier revisions, tokens and
    * canvas settings. A copy larger than one request comes in parts under one `seedId`, each part
    * one transaction; the last (`done`) commits the seed as revision 1. Until then the actor has
@@ -602,10 +671,10 @@ export class CanvasActor extends Actor<
   }
 
   /**
-   * The settings a browser's edit is run with (.context/plans/actor-owns-writes.md, step 5b):
+   * The settings a browser's edit is run with (.context/reference/actor-writes.md):
    * what `run` takes from the server with each command, which a browser's socket message cannot
    * carry. The server sends them when it opens the canvas and whenever they change (the font
-   * library, the page list, a move to another workspace; server/actorEditSettings.ts). Until
+   * library, the page list, a move to another workspace; server/canvas/actor/actorEditSettings.ts). Until
    * they come a browser's edit is answered `unconfigured` and saved through the app API. The
    * higher `version` wins, so settings arriving out of order never replace newer ones; the
    * server derives its next version from the one held (`kept`, `editSettingsHeld`). `streams`
@@ -693,6 +762,7 @@ export class CanvasActor extends Actor<
     this.definitions.forgetFrames()
     await this.db.transaction(async () => {
       await this.orm.delete(frames)
+      await this.orm.delete(frameDigests)
       this.definitions.forgetAll()
       await this.orm.delete(components)
       await this.orm.delete(componentRevisions)
@@ -818,7 +888,7 @@ export class CanvasActor extends Actor<
   }
 
   /**
-   * A browser's edit the server forwards (step 5b): one the browser could not see answered on
+   * A browser's edit the server forwards: one the browser could not see answered on
    * the socket (it timed out, or the socket closed) and sent through the app API under the same
    * request id. Run as the socket's edit is (`editAsCommand`), with the server's settings: an
    * edit already committed under that id is answered as committed (`repeated`) and not run
@@ -1144,7 +1214,7 @@ export type FrameApproval = {
 }
 
 /** Who made a change: shared/types.ts `Actor`. */
-export type Attribution = { name: string; kind: 'user' | 'agent'; color: string; clientId?: string }
+export type Attribution = { name: string; kind: 'user' | 'agent'; color: string; clientId?: string; tab?: string }
 
 /** Anything JSON: the actor keeps it as given and reads nothing in it. */
 export type Json = { [key: string]: unknown }
@@ -1210,6 +1280,7 @@ export type DryRunCommand =
       frameId: string
       input: DryRunNewFrame
       by: string
+      agent?: boolean
       inline?: InlineSurface
       keepInline?: boolean
     } & DryRunLibraryFields)
@@ -1218,6 +1289,7 @@ export type DryRunCommand =
       frameId: string
       patch: DryRunFramePatch
       by: string
+      agent?: boolean
       replace?: boolean
       ifUpdatedAt?: number
       inline?: InlineSurface
@@ -1229,7 +1301,17 @@ export type DryRunCommand =
       find: string
       replace: string
       by: string
+      agent?: boolean
       inline: InlineSurface
+    } & DryRunLibraryFields)
+  | ({
+      type: 'edit-element'
+      frameId: string
+      element: string
+      html: string
+      was?: string
+      by: string
+      agent?: boolean
     } & DryRunLibraryFields)
   | DryRunTokenCommand
   | DryRunFrameMetaCommand
@@ -1250,7 +1332,7 @@ export type DryRunSnapshotKey = { canvasId: string; id: string }
  * holds them as): the published snapshots, which never change, what each name the command needs
  * resolves to (or the issue it is), the publication each linked definition follows, which
  * snapshots their library has deleted since, the library tokens they name, and the definitions
- * of a canvas a copy comes from. Built by server/libraryAttachment.ts.
+ * of a canvas a copy comes from. Built by server/canvas/components/libraryAttachment.ts.
  */
 export type DryRunLibrary = {
   snapshots?: Json[]
@@ -1352,6 +1434,7 @@ export type DryRunFrameMetaCommand =
       like?: string
       streaming: boolean
       elementId?: string
+      ifUpdatedAt?: number
     } & DryRunLibraryFields)
   | ({
       type: 'stamp-element-ids'
@@ -1383,7 +1466,7 @@ export type ActorFont = {
 /** What a dry run needs that the actor does not keep: how the canvas stores its frames (the
  *  server's switches, actors/actorWriteStore.ts `WriteSettings`), the parse budget in place of
  *  the defaults (as `RenderOptions`), the fonts of the library the canvas designs with
- *  (server/fonts.ts `fontsForCanvas`) and its pages. server/actorDryRun.ts builds them. */
+ *  (server/assets/fonts.ts `fontsForCanvas`) and its pages. server/canvas/actor/actorDryRun.ts builds them. */
 export type DryRunSettings = {
   leanFrames: boolean
   compactFrames: boolean
@@ -1396,7 +1479,7 @@ export type DryRunSettings = {
   /** the canvas's Components page (one of `pages`), where a new main goes, when it has one;
    *  a component command that needs one without it adds one (`DryRunComponentsAnswer.pages`) */
   componentsPage?: string
-  /** the streams open into the canvas's frames as the server holds them (server/actions.ts
+  /** the streams open into the canvas's frames as the server holds them (server/canvas/actions.ts
    *  `openStreams`, without their bases): kept in place of this actor's before the command
    *  runs, every other one dropped, so a command whose outcome depends on them (a token
    *  restyle defers a frame being streamed into; an HTML write closes its stream) runs from
@@ -1411,10 +1494,10 @@ export type DryRunSettings = {
 /** Why a command would write nothing: no such frame or page (`missing`), a create of an id
  *  already held (`exists`), the frame moved past `ifUpdatedAt`
  *  (with the version it is at), the HTML adds inline data (what, for the server to word for
- *  the surface: server/inlineData.ts `describeInlineData`), or the edit's text is not there,
+ *  the surface: server/canvas/frames/inlineData.ts `describeInlineData`), or the edit's text is not there,
  *  is there more than once, or is only in what the canvas supplies. A metadata patch that
  *  changes nothing, names a page not in `DryRunSettings.pages` or turns by no finite angle
- *  (for the server to word with its page names: server/pageTools.ts `frameMetaError`); an
+ *  (for the server to word with its page names: server/canvas/pageTools.ts `frameMetaError`); an
  *  agent streaming into the frame; a selector that names no element there. */
 export type DryRunRefusal =
   | { kind: 'missing' }
@@ -1426,6 +1509,8 @@ export type DryRunRefusal =
   | { kind: 'not_found' }
   | { kind: 'ambiguous'; count: number }
   | { kind: 'supplied' }
+  /** an element edit (shared/elementEdit.ts `ElementLeft`) */
+  | { kind: 'element'; left: 'gone' | 'changed' | 'malformed' }
   /** a token theme list (or its renames) refused as asked, nothing written */
   | { kind: 'themes'; message: string }
   | { kind: 'nothing' }
@@ -1435,10 +1520,11 @@ export type DryRunRefusal =
   | { kind: 'unresolved' }
   /** a component command refused as asked (shared/componentCommands.ts `ComponentError`) */
   | { kind: 'component'; message: string }
-  /** an agent's write refused for what it would leave behind (shared/writeRefusal.ts) */
-  | { kind: 'refused'; message: string }
+  /** an agent's write refused for what it would leave behind, or for a stream open into the frame: `abandoned`,
+   *  where that is all that stands in its way (shared/writeRefusal.ts) */
+  | { kind: 'refused'; message: string; abandoned?: { frameId: string; lastActivity: number } }
   /** names the canvas does not have that a workspace library may publish: the server resolves
-   *  them (server/libraryAttachment.ts) and sends the command again with what they resolve to
+   *  them (server/canvas/components/libraryAttachment.ts) and sends the command again with what they resolve to
    *  attached (`library`), or with `libraryChecked` */
   | { kind: 'needs'; names: string[] }
 
@@ -1927,6 +2013,7 @@ export type DryRunStreamCommand =
       actor: DryRunStreamWriter
       start?: boolean
       done?: boolean
+      ifUpdatedAt?: number
       inline?: InlineSurface
       stream?: DryRunStream | null
     } & DryRunLibraryFields)
@@ -2012,6 +2099,8 @@ function streamAnswer(
 ): DryRunAnswer {
   if (!outcome.ok) {
     if ('missing' in outcome) return { ok: false, revision, refusal: { kind: 'missing' } }
+    if ('conflict' in outcome)
+      return { ok: false, revision, refusal: { kind: 'conflict', updatedAt: outcome.conflict.updatedAt } }
     const found = outcome.inline.map(({ mime, bytes }) => ({ mime, bytes }))
     return { ok: false, revision, refusal: { kind: 'inline', found, completes: outcome.completes } }
   }
@@ -2117,6 +2206,7 @@ export type WriteRefusal = { kind: 'request' }
 export type FrameCommand =
   | { type: 'index' }
   | { type: 'read'; readId: string; ids: string[] }
+  | { type: 'views'; readId: string; ids: string[]; whole?: true }
   | { type: 'edit'; frameId: string; patch: ActorEditPatch; requestId: string; ifUpdatedAt?: number }
 
 /** What a browser may change directly (shared/actorEdits.ts `ACTOR_EDIT_FIELDS`). Pages, sign-off
@@ -2225,10 +2315,27 @@ export type FramesRead = {
   error?: string
 }
 
+/** A frame as a browser is sent it, in the form of the server's own views (shared/frameViews.ts `FrameView`): its
+ *  source and the digest of what that renders, or its HTML. `unavailable`: only the server can show it (it has a
+ *  stream open, or could not be rendered in full). */
+export type ActorView =
+  | { frameId: string; kind: 'missing' | 'unavailable' | 'too-large' }
+  | { frameId: string; updatedAt: number; kind: 'source'; source: string; digest: string }
+  | { frameId: string; updatedAt: number; kind: 'expanded'; html: string }
+
+/** The answer to a browser's `views`: the first of the frames asked for, in that order. The rest are asked for again. */
+export type ViewsRead = {
+  type: 'views-read'
+  readId: string
+  views: ActorView[]
+  /** the read failed: nothing was answered */
+  error?: string
+}
+
 /**
  * A write the actor committed, pushed to every socket (`committed`), small at any size: the
  * revision, who wrote it (a command the server sent, by its request id, or a browser's edit the
- * actor ran as a command itself, step 5b), each frame it created, changed or deleted with its
+ * actor ran as a command itself), each frame it created, changed or deleted with its
  * version and whether its HTML changed, the frames whose design changed and the activity lines.
  * Never a document: for a command the server has `run`'s own answer; for a browser's edit, or a
  * command whose answer was lost, it reads the frames with `renderedFrames`. The server applies
@@ -2254,7 +2361,7 @@ export type CommittedFrame = {
   /** A fields-only update keeps the HTML of exactly this preceding version. */
   previousUpdatedAt?: number
   htmlChanged: boolean
-  /** a browser's edit (step 5b): the frame's fields after it, never its document, so the server
+  /** a browser's edit: the frame's fields after it, never its document, so the server
    *  reads the document only where the HTML changed */
   after?: Omit<ActorFrame, 'html'>
 }
@@ -2280,8 +2387,8 @@ export type RunFrameEffect = {
   replaced?: string
 }
 
-/** What the server files from a committed command (.context/plans/actor-owns-writes.md,
- *  Decisions: best effort, in Postgres). */
+/** What the server files from a committed command (.context/reference/actor-writes.md:
+ *  best effort, in Postgres). */
 export type RunEffects = {
   frames: RunFrameEffect[]
   /** frames whose HTML or size changed: the server withdraws their sign-off */
@@ -2330,6 +2437,7 @@ const {
   propertyEdits,
   propertyHistory,
   replacedHtml,
+  frameDigests,
 } = schema
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -2509,7 +2617,7 @@ function answerCommand(
           const outcome = runFrameCommand(store, checked)
           if (store.needs.size) return needsAnswer(revision, store.needs)
           const library = outcome.ok ? carryAfterWrites(db, store, settings, options, checked.by) : undefined
-          return boundedAnswer(revision, outcome, store.saved, library)
+          return boundedAnswer(revision, outcome, store, library)
         }),
       limits,
     ),
@@ -2524,7 +2632,8 @@ function refusedAs(revision: number, run: () => DryRunAnswer): DryRunAnswer {
     return run()
   } catch (error) {
     if (!(error instanceof WriteRefusedError)) throw error
-    return { ok: false, revision, refusal: { kind: 'refused', message: error.message } }
+    const { message, abandoned } = error
+    return { ok: false, revision, refusal: { kind: 'refused', message, ...(abandoned ? { abandoned } : {}) } }
   }
 }
 
@@ -2562,7 +2671,7 @@ function framesAnswer(
   saved: readonly ComponentDef[],
   library?: DryRunLibraryEffects,
 ): DryRunAnswer {
-  if (!outcome.ok) return { ok: false, revision, refusal: refusalOfMeta(outcome) }
+  if (!outcome.ok) return { ok: false, revision, refusal: refusalOf(outcome) }
   const definitions = saved.map((def) => ({ ...def }) as unknown as Json)
   const { replaced } = outcome
   /* the HTML it writes (a restore, a stamp), as the carry's restyle leaves it where it rewrote it */
@@ -2616,26 +2725,16 @@ function framesAnswer(
   }
 }
 
-function refusalOfMeta(outcome: Exclude<FrameMetaOutcome, { ok: true }>): DryRunRefusal {
-  if ('missing' in outcome) return { kind: 'missing' }
-  if ('conflict' in outcome) return { kind: 'conflict', updatedAt: outcome.conflict.updatedAt }
-  if ('streaming' in outcome) return { kind: 'streaming' }
-  if ('unresolved' in outcome) return { kind: 'unresolved' }
-  if ('exists' in outcome) return { kind: 'exists' }
-  const { refusal } = outcome
-  if ('unknownPage' in refusal) return { kind: 'unknown_page', pageId: refusal.unknownPage }
-  return 'nothing' in refusal ? { kind: 'nothing' } : { kind: 'bad_rotation' }
-}
-
 /** A command's outcome as the dry run answers it: whole while it fits an answer. */
 function boundedAnswer(
   revision: number,
   outcome: FrameCommandOutcome,
-  saved: readonly ComponentDef[],
+  store: ActorCommandStore,
   library?: DryRunLibraryEffects,
 ): DryRunAnswer {
-  if (!outcome.ok) return { ok: false, revision, refusal: refusalOfOutcome(outcome) }
-  const { html: written, ...fields } = outcome.frame
+  if (!outcome.ok) return { ok: false, revision, refusal: refusalOf(outcome) }
+  const { saved } = store
+  const { html: written = store.readHtml(outcome.frame.id) ?? '', ...fields } = outcome.frame
   /* the frame as the command leaves it: restyled by the carry where the carry rewrote it */
   const restyled = afterCarry(fields.id, library)
   const frame = restyled ? { ...fields, ...restyled.frame } : fields
@@ -2664,15 +2763,6 @@ function boundedAnswer(
     ...(effects ? { library: effects } : {}),
     tooLarge,
   }
-}
-
-function refusalOfOutcome(outcome: Exclude<FrameCommandOutcome, { ok: true }>): DryRunRefusal {
-  if ('missing' in outcome) return { kind: 'missing' }
-  if ('exists' in outcome) return { kind: 'exists' }
-  if ('conflict' in outcome) return { kind: 'conflict', updatedAt: outcome.conflict.updatedAt }
-  if ('inline' in outcome) return { kind: 'inline', found: outcome.inline.map(({ mime, bytes }) => ({ mime, bytes })) }
-  const { problem } = outcome
-  return problem.problem === 'ambiguous' ? { kind: 'ambiguous', count: problem.count } : { kind: problem.problem }
 }
 
 /** A browser's edit the command refused, as that browser is answered (`editAsCommand`). */

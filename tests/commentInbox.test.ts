@@ -5,20 +5,20 @@ import type { drizzle as pgliteDrizzle } from 'drizzle-orm/pglite'
 import { and, eq } from 'drizzle-orm'
 import { db } from '../server/db/index.ts'
 import * as t from '../server/db/schema.ts'
-import * as actions from '../server/actions.ts'
-import { store } from '../server/store.ts'
-import { buildMcpServer, mcpAgentKey } from '../server/mcp.ts'
-import type { AgentKeyScope } from '../server/agentKeys.ts'
+import * as actions from '../server/canvas/actions.ts'
+import { store } from '../server/canvas/store.ts'
+import { buildMcpServer, mcpAgentKey } from '../server/agents/mcp.ts'
+import type { AgentKeyScope } from '../server/accounts/agentKeys.ts'
 import * as persist from '../server/db/persist.ts'
-import { purgeUserData } from '../server/accountDeletion.ts'
+import { purgeUserData } from '../server/accounts/accountDeletion.ts'
 
-vi.mock('../server/accessReads.ts', () => import('./memoryAccess.ts'))
-vi.mock('../server/slack/jobs.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../server/slack/jobs.ts')>()),
+vi.mock('../server/workspaces/accessReads.ts', () => import('./memoryAccess.ts'))
+vi.mock('../server/integrations/slack/jobs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../server/integrations/slack/jobs.ts')>()),
   disconnectAgent: vi.fn(),
 }))
-vi.mock('../server/linear/jobs.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../server/linear/jobs.ts')>()),
+vi.mock('../server/integrations/linear/jobs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../server/integrations/linear/jobs.ts')>()),
   disconnectAgent: vi.fn(),
 }))
 vi.mock('../server/db/index.ts', async () => {

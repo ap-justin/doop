@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react'
-import { COMMUNITY_CATEGORIES, type ClientCanvas, type CommunityCategory } from '../../shared/types'
-import { toLinkAccess, type CanvasRole, type LinkAccess } from '../../shared/canvasRole'
+import {
+  COMMUNITY_CATEGORIES,
+  MAX_LISTING_DESCRIPTION,
+  type ClientCanvas,
+  type CommunityCategory,
+} from '../../shared/types'
+import { LINK_ACCESS_LEVELS, toLinkAccess, type CanvasRole, type LinkAccess } from '../../shared/canvasRole'
 import type { FolderSummary } from '../../shared/folders'
 import { navigate } from '../lib/navigate'
 import type { WorkspaceSummary } from '../../shared/types'
-import { api, ApiError, paywalledWorkspace, type CanvasMember } from '../lib/api'
+import type { CanvasMember } from '../../shared/api/members'
 import type { PendingCanvasInvite } from '../../shared/inviteLinks'
+import { api, ApiError, paywalledWorkspace } from '../lib/api'
 import { InviteLinkNotice } from './InviteLinkNotice'
 import { PERSONAL_WORKSPACE, UpgradeModal } from './WorkspaceModals'
 import { authClient } from '../lib/auth'
@@ -66,8 +72,6 @@ const CATEGORY_LABELS: Record<CommunityCategory, PlainMessageKey> = {
   marketing: 'panels.shareCategoryMarketing',
   other: 'panels.shareCategoryOther',
 }
-
-const LINK_ACCESS_ORDER: readonly LinkAccess[] = ['none', 'view', 'comment', 'edit']
 
 /* What one invited person may do, as their picker says it. */
 const INVITE_ROLE_LABELS: Record<CanvasRole, PlainMessageKey> = {
@@ -495,7 +499,7 @@ export function ShareModal({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {LINK_ACCESS_ORDER.map((level) => (
+                  {LINK_ACCESS_LEVELS.map((level) => (
                     <SelectItem key={level} value={level}>
                       {t(LINK_ACCESS_LABELS[level])}
                     </SelectItem>
@@ -592,7 +596,7 @@ function CommunityListing({
         <div className="mt-3 flex flex-col gap-2.5 pl-[26px]">
           <Textarea
             rows={2}
-            maxLength={280}
+            maxLength={MAX_LISTING_DESCRIPTION}
             variant="well"
             placeholder={t('panels.shareDescriptionPlaceholder')}
             value={description}

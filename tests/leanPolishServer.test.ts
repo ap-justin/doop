@@ -3,16 +3,16 @@ import { stubEnv, unstubAllEnvs } from './envStub.ts'
 
 /* What lean mode changes in image generation and billing. */
 
-vi.mock('../server/modelAccounts.ts', () => ({
+vi.mock('../server/models/modelAccounts.ts', () => ({
   getAccounts: vi.fn(),
   withFreshToken: vi.fn((account: unknown) => Promise.resolve(account)),
 }))
-vi.mock('../server/imagePrefs.ts', () => ({ getImagePref: vi.fn(() => Promise.resolve(undefined)) }))
+vi.mock('../server/agents/imagePrefs.ts', () => ({ getImagePref: vi.fn(() => Promise.resolve(undefined)) }))
 
-import { getAccounts } from '../server/modelAccounts.ts'
-import { getImagePref } from '../server/imagePrefs.ts'
-import { generatorFor, imageModelAvailability } from '../server/imageGen.ts'
-import { doopGuide, guideFor } from '../server/guide.ts'
+import { getAccounts } from '../server/models/modelAccounts.ts'
+import { getImagePref } from '../server/agents/imagePrefs.ts'
+import { generatorFor, imageModelAvailability } from '../server/agents/imageGen.ts'
+import { doopGuide, guideFor } from '../server/agents/guide.ts'
 
 afterEach(() => {
   vi.mocked(getAccounts).mockReset()
@@ -147,7 +147,7 @@ describe('billingEnabled', () => {
     vi.resetModules()
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_doop_fake')
     vi.stubEnv('DOOP_LEAN', lean)
-    return import('../server/billing.ts')
+    return import('../server/workspaces/billing.ts')
   }
 
   it('follows the Stripe key when lean is off', async () => {

@@ -1,27 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('../server/db/persist.ts', () => ({
-  saveCanvas: () => {},
-  saveFrame: () => {},
-  saveActivity: () => {},
-  saveFrameVersion: () => {},
-  saveTask: () => {},
-  saveComponent: () => {},
-  deleteComponent: () => {},
-}))
+vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
+vi.mock('../server/assets/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 
-import { store } from '../server/store.ts'
-import * as actions from '../server/actions.ts'
-import * as propagation from '../server/propagation.ts'
-import { blankComponent } from '../server/components.ts'
-import {
-  changeInstances,
-  compactFrameHtml,
-  importComponent,
-  restoreComponentVersion,
-  syncComponent,
-  updateComponent,
-} from '../server/componentActions.ts'
+import { store } from '../server/canvas/store.ts'
+import * as actions from '../server/canvas/actions.ts'
+import * as propagation from '../server/canvas/frames/propagation.ts'
+import { blankComponent } from '../server/canvas/components/components.ts'
+import { compactFrameHtml, importComponent, syncComponent } from '../server/canvas/components/componentActions.ts'
+import { restoreComponentVersion, updateComponent } from '../server/canvas/frames/frameComponents.ts'
+import { changeInstances } from '../server/canvas/frames/frameInstances.ts'
 import type { ComponentProp } from '../shared/components.ts'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 import type { Actor } from '../shared/types.ts'
@@ -93,7 +81,7 @@ describe('the main of a component with boolean props', () => {
 
   it('follows a changed default', async () => {
     const { canvas, def, mainFrame } = setup()
-    updateComponent(
+    await updateComponent(
       canvas.id,
       def.id,
       {
@@ -227,7 +215,7 @@ describe('props handed back to update_component as get_component returned them',
     const before = current(canvas.id, def.id)
     const placed = framed(page.id)
     expect(placed).toContain(INSTANCE_ATTR)
-    const result = updateComponent(canvas.id, def.id, { props: structuredClone(before.props) }, actor)
+    const result = await updateComponent(canvas.id, def.id, { props: structuredClone(before.props) }, actor)
     expect(result.propagation?.status).toBe('none')
     expect(actions.propagationPending(canvas.id, def.id)).toBe(false)
     await propagation.whenIdle()
@@ -237,20 +225,20 @@ describe('props handed back to update_component as get_component returned them',
     expect(framed(page.id)).toBe(placed)
   })
 
-  it('files no revision after a save and reload, whatever order the store returns the keys in', () => {
+  it('files no revision after a save and reload, whatever order the store returns the keys in', async () => {
     const { canvas, def } = badge()
     const stored = current(canvas.id, def.id)
     store.saveComponent(canvas.id, { ...stored, props: reloaded(stored.props) as ComponentProp[] })
     const before = current(canvas.id, def.id)
     expect(Object.keys(before.props[0]!)).not.toEqual(Object.keys(stored.props[0]!))
-    updateComponent(canvas.id, def.id, { props: reloaded(before.props) as ComponentProp[] }, actor)
+    await updateComponent(canvas.id, def.id, { props: reloaded(before.props) as ComponentProp[] }, actor)
     expect(current(canvas.id, def.id).rev).toBe(before.rev)
     expect(current(canvas.id, def.id).props[0]?.derived).toBe(true)
   })
 
-  it('still drops the boolean once its condition goes', () => {
+  it('still drops the boolean once its condition goes', async () => {
     const { canvas, def, frame } = badge()
-    updateComponent(canvas.id, def.id, { props: structuredClone(current(canvas.id, def.id).props) }, actor)
+    await updateComponent(canvas.id, def.id, { props: structuredClone(current(canvas.id, def.id).props) }, actor)
     expect(current(canvas.id, def.id).props.map((prop) => prop.derived)).toEqual([true])
 
     actions.updateFrame(frame.id, { html: doc(BADGE('New', def.id)) }, actor)
@@ -261,7 +249,7 @@ describe('props handed back to update_component as get_component returned them',
   it('declares the boolean when its default is changed, and that change is a revision', async () => {
     const { canvas, def, frame } = badge()
     const before = current(canvas.id, def.id)
-    const result = updateComponent(
+    const result = await updateComponent(
       canvas.id,
       def.id,
       { props: [{ name: 'icon', type: 'boolean', default: 'false' }] },
@@ -276,17 +264,17 @@ describe('props handed back to update_component as get_component returned them',
     expect(current(canvas.id, def.id).props.map((prop) => prop.name)).toEqual(['icon'])
   })
 
-  it('declares the boolean when it is handed back as another type', () => {
+  it('declares the boolean when it is handed back as another type', async () => {
     const { canvas, def } = badge()
-    updateComponent(canvas.id, def.id, { props: [{ name: 'icon', type: 'text', default: 'true' }] }, actor)
+    await updateComponent(canvas.id, def.id, { props: [{ name: 'icon', type: 'text', default: 'true' }] }, actor)
     const [icon] = current(canvas.id, def.id).props
     expect(icon?.type).toBe('text')
     expect(icon?.derived).toBeUndefined()
   })
 
-  it('declares the boolean when it is handed back with a description of its own', () => {
+  it('declares the boolean when it is handed back with a description of its own', async () => {
     const { canvas, def, frame } = badge()
-    updateComponent(
+    await updateComponent(
       canvas.id,
       def.id,
       { props: [{ name: 'icon', type: 'boolean', default: 'true', description: 'Shows the star' }] },
@@ -298,30 +286,35 @@ describe('props handed back to update_component as get_component returned them',
     ])
   })
 
-  it('declares the boolean when it is handed back without its default', () => {
+  it('declares the boolean when it is handed back without its default', async () => {
     const { canvas, def, frame } = badge()
-    updateComponent(canvas.id, def.id, { props: [{ name: 'icon', type: 'boolean' }] }, actor)
+    await updateComponent(canvas.id, def.id, { props: [{ name: 'icon', type: 'boolean' }] }, actor)
     expect(current(canvas.id, def.id).props[0]?.derived).toBeUndefined()
     actions.updateFrame(frame.id, { html: doc(BADGE('New', def.id)) }, actor)
     expect(current(canvas.id, def.id).props.map((prop) => prop.name)).toEqual(['icon'])
   })
 
-  it('keeps the flag a restored revision carried, though the component has no such prop now', () => {
+  it('keeps the flag a restored revision carried, though the component has no such prop now', async () => {
     const { canvas, def } = badge()
-    updateComponent(canvas.id, def.id, { html: BADGE('New', def.id) }, actor)
+    await updateComponent(canvas.id, def.id, { html: BADGE('New', def.id) }, actor)
     expect(current(canvas.id, def.id).props).toEqual([])
-    restoreComponentVersion(canvas.id, def.id, 1, actor)
+    await restoreComponentVersion(canvas.id, def.id, 1, actor)
     expect(current(canvas.id, def.id).props.map((prop) => prop.derived)).toEqual([true])
   })
 
-  it('keeps the flag a pulled original carried on a boolean the local copy lacks', () => {
+  it('keeps the flag a pulled original carried on a boolean the local copy lacks', async () => {
     const { canvas: source, def } = badge()
     const target = store.createCanvas('pull target')
     importComponent(target.id, source.id, 'Badge', actor)
     expect(current(target.id, def.id).props.map((prop) => prop.derived)).toEqual([true])
 
     const named = current(source.id, def.id)
-    updateComponent(source.id, named.id, { html: BADGE(`${WITH_ICON}<b data-doop-if="bold">!</b>`, def.id) }, actor)
+    await updateComponent(
+      source.id,
+      named.id,
+      { html: BADGE(`${WITH_ICON}<b data-doop-if="bold">!</b>`, def.id) },
+      actor,
+    )
     expect(current(source.id, def.id).props.map((prop) => prop.name)).toEqual(['icon', 'bold'])
     syncComponent(target.id, 'Badge', actor, () => true)
     expect(current(target.id, def.id).props.map((prop) => [prop.name, prop.derived])).toEqual([
@@ -383,7 +376,7 @@ describe('boolean overrides on instances', () => {
   it('survive a new revision of the main', async () => {
     const { canvas, def, mainFrame, page } = setup()
     place(page.id)
-    updateComponent(
+    await updateComponent(
       canvas.id,
       def.id,
       { html: `<nav class="tabs"><a href="#">One</a><a href="#">Two</a></nav>` },
@@ -398,11 +391,15 @@ describe('boolean overrides on instances', () => {
     expect(markerProps(root!).stretch).toBe('true')
   })
 
-  it('are removed again by clearing the prop', () => {
+  it('are removed again by clearing the prop', async () => {
     const { canvas, page } = setup()
     place(page.id)
     const id = idOf(instanceRoots(framed(page.id))[0]!)
-    changeInstances(canvas.id, page.id, [{ instanceId: id, props: { stretch: null } }], actor)
+    await changeInstances(canvas.id, {
+      frameId: page.id,
+      changes: [{ instanceId: id, props: { stretch: null } }],
+      actor,
+    })
     const [root] = instanceRoots(framed(page.id))
     expect(wears(root!, 'stretch')).toBe(false)
     expect(root).not.toContain(PROPS_ATTR)
@@ -485,11 +482,11 @@ describe('boolean overrides on instances', () => {
     expect(markerProps(instanceRoots(framed(page.id))[0]!)).toEqual({ scroll: 'false', stretch: 'true' })
   })
 
-  it('stay on a detached copy as the attributes it looked with', () => {
+  it('stay on a detached copy as the attributes it looked with', async () => {
     const { canvas, page } = setup()
     place(page.id)
     const id = idOf(instanceRoots(framed(page.id))[0]!)
-    changeInstances(canvas.id, page.id, [{ instanceId: id, detach: true }], actor)
+    await changeInstances(canvas.id, { frameId: page.id, changes: [{ instanceId: id, detach: true }], actor })
     const html = framed(page.id)
     const copy = roots(html).find((root) => root.includes(DETACHED_ATTR))!
     expect(copy).not.toContain(INSTANCE_ATTR)

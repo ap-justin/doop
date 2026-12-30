@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { buildMcpServer } from '../server/mcp.ts'
+import { buildMcpServer } from '../server/agents/mcp.ts'
 
 let client: Client
 

@@ -24,7 +24,7 @@ vi.mock('../server/db/index.ts', async () => {
   await migrate(database, { migrationsFolder: 'server/db/migrations' })
   return { db: database }
 })
-vi.mock('../server/access.ts', () => ({
+vi.mock('../server/workspaces/access.ts', () => ({
   hasDurableCanvasAccess: (userId: string, canvas: unknown, need = 'edit') => mocks.access(userId, canvas, need),
   /* what the real one does: each person's access at `need`, awaited, and only those who hold it */
   durableHolders: async (userIds: readonly string[], canvas: unknown, need = 'edit') => {
@@ -32,16 +32,22 @@ vi.mock('../server/access.ts', () => ({
     return userIds.filter((_userId, i) => holds[i])
   },
 }))
-vi.mock('../server/store.ts', () => ({
+vi.mock('../server/canvas/store.ts', () => ({
   store: {
     getCanvas: (id: string) => CANVASES.find((c) => c.id === id),
     canvasIfLoaded: (id: string) => CANVASES.find((c) => c.id === id),
     open: async (id: string) => CANVASES.find((c) => c.id === id),
   },
 }))
-vi.mock('../server/workspaces.ts', () => ({
-  getWorkspace: (id: string) => ({ id, name: id === 'ws-a' ? 'Alpha' : 'Beta' }),
-  isWorkspaceMember: (id: string, userId?: string) => userId === 'alice' && mocks.aliceIn.has(id),
+vi.mock('../server/workspaces/workspaces.ts', () => ({
+  getWorkspace: async (id: string) => ({ id, name: id === 'ws-a' ? 'Alpha' : 'Beta' }),
+  workspaceNames: async (ids: readonly string[]) =>
+    new Map(ids.map((id) => [id, id === 'ws-a' ? 'Alpha' : 'Beta'] as const)),
+}))
+vi.mock('../server/workspaces/workspaceMembers.ts', () => ({
+  isWorkspaceMember: async (id: string, userId?: string) => userId === 'alice' && mocks.aliceIn.has(id),
+  workspaceRolesOf: async (userId: string) =>
+    userId === 'alice' ? new Map([...mocks.aliceIn].map((id) => [id, 'member' as const])) : new Map(),
 }))
 
 const CANVAS: Canvas = { id: 'c1', name: 'Landing', ownerId: 'alice', createdAt: 0, updatedAt: 0, frames: [] }
@@ -50,14 +56,16 @@ const IN_B: Canvas = { ...CANVAS, id: 'c-b', workspaceId: 'ws-b' }
 const CANVASES = [CANVAS, IN_A, IN_B]
 
 const { db } = await import('../server/db/index.ts')
-const webhooks = await import('../server/webhooks.ts')
+const webhooks = await import('../server/integrations/webhooks.ts')
 
 const rowFor = async (id: string) => (await db.select().from(schema.webhooks)).find((r) => r.id === id)
-/** What a restart does: memory is dropped and rebuilt from the rows. */
-const restart = () => webhooks.hydrateWebhooks()
+/** Webhooks are read straight from Postgres on every call, so a restart keeps no in-memory state to clear. */
+const restart = async () => {}
 
-beforeAll(() => {
+beforeAll(async () => {
   vi.stubGlobal('fetch', mocks.fetch)
+  const { addPeople } = await import('./support/people.ts')
+  await addPeople('alice')
 })
 
 beforeEach(async () => {

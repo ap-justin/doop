@@ -2,8 +2,12 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createAgentEnrollmentRouter, enrollmentConfig, enrollmentConfigWarning } from '../server/agentEnrollment.ts'
-import { rateLimiter } from '../server/rateLimit.ts'
+import {
+  createAgentEnrollmentRouter,
+  enrollmentConfig,
+  enrollmentConfigWarning,
+} from '../server/agents/routes/agentEnrollment.ts'
+import { rateLimiter } from '../server/http/rateLimit.ts'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
 
 const VALID_SECRET = 'enroll-secret-0123456789abcdef0123456789abcdef'

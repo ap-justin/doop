@@ -40,7 +40,7 @@ function fakeBrowser(): FakeBrowser {
 }
 
 let root: string
-let screenshot: typeof import('../server/screenshot.ts')
+let screenshot: typeof import('../server/render/screenshot.ts')
 let browsers: FakeBrowser[]
 
 beforeEach(async () => {
@@ -59,7 +59,7 @@ beforeEach(async () => {
     return browser
   })
   vi.resetModules()
-  screenshot = await import('../server/screenshot.ts')
+  screenshot = await import('../server/render/screenshot.ts')
 })
 
 afterEach(() => {
@@ -202,7 +202,7 @@ describe('closing the browser when idle', () => {
   it('keeps the browser for good when the idle time is 0', async () => {
     vi.stubEnv('RENDER_IDLE_CLOSE_MS', '0')
     vi.resetModules()
-    screenshot = await import('../server/screenshot.ts')
+    screenshot = await import('../server/render/screenshot.ts')
     const isolated = await screenshot.openIsolatedPage()
     await isolated.close()
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000)
@@ -212,7 +212,7 @@ describe('closing the browser when idle', () => {
   it('closes after two minutes when no time is set', async () => {
     vi.stubEnv('RENDER_IDLE_CLOSE_MS', '')
     vi.resetModules()
-    screenshot = await import('../server/screenshot.ts')
+    screenshot = await import('../server/render/screenshot.ts')
     const isolated = await screenshot.openIsolatedPage()
     await isolated.close()
     await vi.advanceTimersByTimeAsync(119_999)
@@ -295,7 +295,7 @@ describe('warming up the browser', () => {
   it('opens no session on a remote browser', async () => {
     vi.stubEnv('REMOTE_BROWSER_URL', 'ws://browser.test')
     vi.resetModules()
-    screenshot = await import('../server/screenshot.ts')
+    screenshot = await import('../server/render/screenshot.ts')
     await screenshot.warmUpRenderer()
 
     expect(puppeteerMocks.connect).not.toHaveBeenCalled()
@@ -451,7 +451,7 @@ describe('a machine short of CPU', () => {
   it('keeps a browser whose render timed out when its health probe is only slow', async () => {
     vi.stubEnv('RENDER_IDLE_CLOSE_MS', '0')
     vi.resetModules()
-    screenshot = await import('../server/screenshot.ts')
+    screenshot = await import('../server/render/screenshot.ts')
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const slow = fakeBrowser()
     slow.createBrowserContext.mockImplementation(async () => {
@@ -474,7 +474,7 @@ describe('a machine short of CPU', () => {
   it('leaves a slot for a waiting caller when only two pages render at once', async () => {
     vi.stubEnv('RENDER_CONCURRENCY', '2')
     vi.resetModules()
-    screenshot = await import('../server/screenshot.ts')
+    screenshot = await import('../server/render/screenshot.ts')
 
     const thumbnail = await screenshot.openIsolatedPage({ priority: 'background' })
     const nextThumbnail = screenshot.openIsolatedPage({ priority: 'background' })

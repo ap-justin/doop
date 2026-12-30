@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import type { Page } from 'puppeteer-core'
 import sharp from 'sharp'
-import { findBrowserPath } from '../server/screenshot'
+import { findBrowserPath } from '../server/render/screenshot'
 import { fixtureUrl, pagePerTest, waitForFrameZoom } from './browser'
 import type { ElementComment, Frame } from '../shared/types'
 
@@ -99,6 +99,8 @@ describe.skipIf(!findBrowserPath())('pixel grid', { timeout: 30_000 }, () => {
     /* the iframe can't be hit until the picture held over a zoom is gone */
     await waitForFrameZoom(page, 1)
     await page.waitForSelector('[data-pixel-grid="paper"]:not([hidden])')
+    /* an iframe cannot be hit while the snapshot that covers its change of density is made */
+    await waitForFrameZoom(page, 1)
     /* the pins pop in; their resting box is the one to hit */
     await page.evaluate(() =>
       Promise.all(

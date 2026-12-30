@@ -27,10 +27,9 @@ class CarryTokenStore extends ActorTokenStore {
     canvasId: string,
     settings: CommandSettings,
     options: WriteStoreOptions,
-    now: () => number,
     beforeWrite: BeforeCarryWrite,
   ) {
-    super(db, canvasId, settings, options, now)
+    super(db, canvasId, settings, options)
     this.beforeWrite = beforeWrite
   }
 
@@ -43,7 +42,7 @@ class CarryTokenStore extends ActorTokenStore {
 /**
  * The library's tokens that components a command took up name, created in the canvas actor's
  * SQLite where the canvas lacks them, as the server's carry creates them
- * (server/actions.ts `carryLibraryTokens`, the rule in shared/libraryCommands.ts): from the
+ * (server/canvas/actions.ts `carryLibraryTokens`, the rule in shared/libraryCommands.ts): from the
  * tokens the server attached (`LibraryAttachment.tokens`), aliases after what they read, through
  * the same create-tokens batch, frames restyled as any token write restyles them (answered:
  * with lean storage off a frame holds its token block, and takes the new tokens). Inside the
@@ -72,8 +71,8 @@ export function carryLibraryTokensIn(
   if (!missing.length) return none
   for (const token of missing) beforeWrite('token', token.name)
   beforeWrite('setting', THEMES_KEY)
-  const tokens = new CarryTokenStore(db, canvasId, settings, { budget, otherLimits }, now, beforeWrite)
-  const batch = createTokensIn(tokens, libraryTokenInputs(missing), by)
+  const tokens = new CarryTokenStore(db, canvasId, settings, { budget, otherLimits }, beforeWrite)
+  const batch = createTokensIn(tokens, libraryTokenInputs(missing), by, now())
   return {
     created: batch.results.flatMap((result) => (result.result === 'created' ? [result.name] : [])),
     restyled: [...tokens.restyled.values()],

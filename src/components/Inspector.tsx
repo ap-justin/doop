@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Frame } from '../../shared/types'
 import { useStore } from '../lib/store'
 import { useFrameHtmlEditor } from '../hooks/use-frame-html-editor'
+import { useFrameReads } from '../hooks/use-frame-reads'
 import {
   copyFramePng,
   downloadFrameExport,
@@ -45,7 +46,13 @@ import { Button } from './ui/button'
 import { Spinner } from './ui/toast'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
-import { NumberField, PropertyScrubContext, PropertySection, StaticField } from './ui/property-field'
+import {
+  NumberField,
+  PropertyReadContext,
+  PropertyScrubContext,
+  PropertySection,
+  StaticField,
+} from './ui/property-field'
 import { DEFAULT_BLEED_MM, PAPER_SIZES, trimSizeMm } from '../../shared/printSizes'
 import { screenSizeFor } from '../../shared/frameSizes'
 import { frameTemplateGroups } from '../lib/frameTemplates'
@@ -53,24 +60,17 @@ import { normalizeRotation } from '../../shared/frameRotation'
 import { MIN_FRAME_SIZE } from '../lib/frameResize'
 import { useT } from '../lib/i18n'
 import { trackExport, trackPngCopy } from '../lib/exportEvents'
-import {
-  onFrameChange,
-  readFrameFill,
-  styleElement,
-  styleGesture,
-  type FrameFill,
-  type StylePatch,
-} from '../lib/frameBridge'
+import { readFrameFill, styleElement, styleGesture, type FrameFill, type StylePatch } from '../lib/frameBridge'
 import { isCanvasElement } from '../lib/drawing'
 import { SlotDraftRecovery } from './ComponentSection'
 import { FillSection } from './ElementPanel'
 
 /* the rail's filled buttons: a grey well, 28px, tall enough to hit on a phone */
-const fillBtn = 'h-7 rounded-row bg-sub px-2 text-label font-normal text-ink hover:bg-paper-deep max-md:min-h-10'
+const fillBtn = 'h-7 rounded-row bg-sub px-2 text-label font-normal text-ink hover:bg-paper-deep phone:min-h-10'
 /* half the row less half the gap; a label wider than that wraps the button onto a line of its own */
 const codeBtn = 'grow basis-[calc(50%_-_0.1875rem)] gap-1.5'
 /* the position and size fields, tall enough to hit on a phone */
-const boxField = 'max-md:h-10 max-md:min-h-10'
+const boxField = 'phone:h-10 phone:min-h-10'
 
 type BoxKey = 'x' | 'y' | 'width' | 'height' | 'rotation'
 type FrameBox = Pick<Frame, BoxKey>
@@ -187,7 +187,7 @@ export function Inspector({
       className={cn(
         surface === 'floating' && 'top-2.5 bottom-3.5 w-[244px] transition-[right] duration-150',
         surface === 'docked' && 'w-[244px] border-l',
-        'max-md:overflow-y-auto max-md:overscroll-contain',
+        'phone:overflow-y-auto phone:overscroll-contain',
         className,
       )}
       style={style}
@@ -224,7 +224,7 @@ export function Inspector({
         <InspectorGroup title={t('inspector.groupDevelopment')}>
           <FrameApprovalControl key={frame.id} frame={frame} hasUnsavedChanges={saveState === 'dirty'} />
         </InspectorGroup>
-        {/* Reset the box drafts together so a typed value never carries over to another frame. */}
+        {/* Reset the drafts together so a typed value never carries over to another frame. */}
         <PropertyScrubContext.Provider key={frame.id} value={boxScrub}>
           <InspectorGroup title={t('inspector.sectionPosition')}>
             <div className="grid grid-cols-2 gap-1.5">
@@ -283,8 +283,8 @@ export function Inspector({
             </div>
             <PrintDimensions frame={frame} />
           </InspectorGroup>
+          {!frame.locked && !isCanvasElement(frame.html) && <FrameFillSection frame={frame} />}
         </PropertyScrubContext.Provider>
-        {!frame.locked && !isCanvasElement(frame.html) && <FrameFillSection frame={frame} />}
         <InspectorGroup title={t('inspector.groupExport')}>
           <div className="grid grid-cols-2 gap-1.5">
             <div className="col-span-2">
@@ -367,7 +367,7 @@ export function Inspector({
               ref={textareaRef}
               aria-label={t('inspector.editHtml')}
               variant="code"
-              className="h-[320px] flex-none max-md:h-auto max-md:min-h-[160px] max-md:flex-1"
+              className="h-[320px] flex-none phone:h-auto phone:min-h-[160px] phone:flex-1"
               value={htmlReady ? draft : ''}
               readOnly={!htmlReady}
               spellCheck={false}
@@ -413,48 +413,15 @@ export function Inspector({
   )
 }
 
-/* a burst of render and font-load events shares one read, as the element panel's does */
-const FILL_READ_DELAY_MS = 120
-
-type FillRead = { frameId: string; fill: FrameFill }
-
-/* Read the frame's fill into state. Every read takes a ticket, and only the
-   newest one's answer lands: reads after an edit and after a render can
-   come back out of order, and a stale answer must not move the field. */
-function readFillInto(latest: { current: number }, frameId: string, setRead: (read: FillRead) => void) {
-  const ticket = ++latest.current
-  readFrameFill(frameId)
-    .then((fill) => {
-      if (fill && ticket === latest.current) setRead({ frameId, fill })
-    })
-    .catch(console.error)
-}
-
 /** The frame's Fill, as Figma's frame has one: the background of the root
  *  element that paints the frame, edited with the element panel's own Fill
  *  section (color, opacity, tokens, an image fill) through the live frame,
  *  so the edit is saved and undone like any style edit. */
 function FrameFillSection({ frame }: { frame: Frame }) {
   const t = useT()
-  const [read, setRead] = useState<FillRead | null>(null)
-  const latest = useRef(0)
-  const fill = read?.frameId === frame.id ? read.fill : null
-
-  useEffect(() => {
-    let timer: number | null = null
-    const refresh = () => {
-      if (timer) window.clearTimeout(timer)
-      timer = window.setTimeout(() => readFillInto(latest, frame.id, setRead), FILL_READ_DELAY_MS)
-    }
-    readFillInto(latest, frame.id, setRead)
-    const off = onFrameChange(frame.id, refresh)
-    return () => {
-      /* an answer still on its way belongs to the frame or document before */
-      latest.current += 1
-      off()
-      if (timer) window.clearTimeout(timer)
-    }
-  }, [frame.id, frame.html])
+  const [fill, setFill] = useState<FrameFill | null>(null)
+  const read = useCallback(() => readFrameFill(frame.id), [frame.id])
+  useFrameReads(frame.id, read, setFill)
 
   /* until the frame answers (its page loading, its iframe not up yet) */
   if (!fill)
@@ -466,22 +433,24 @@ function FrameFillSection({ frame }: { frame: Frame }) {
   if (fill.locked) return null
   const { selector } = fill
 
-  function apply(styles: StylePatch) {
-    styleElement(frame.id, selector, styles)
-      .then(() => readFillInto(latest, frame.id, setRead))
+  function showAfter(edit: Promise<unknown>) {
+    edit
+      .then(read)
+      .then((next) => {
+        if (next) setFill(next)
+      })
       .catch(console.error)
   }
-  function scrub(phase: 'begin' | 'commit' | 'cancel') {
-    styleGesture(frame.id, selector, phase)
-      .then(() => readFillInto(latest, frame.id, setRead))
-      .catch(console.error)
-  }
+  const apply = (styles: StylePatch) => showAfter(styleElement(frame.id, selector, styles))
+  const scrub = (phase: 'begin' | 'commit' | 'cancel') => showAfter(styleGesture(frame.id, selector, phase))
 
   return (
     <PropertyScrubContext.Provider
       value={{ onStart: () => scrub('begin'), onEnd: (cancel) => scrub(cancel ? 'cancel' : 'commit') }}
     >
-      <FillSection frame={frame} selector={selector} info={{ ...fill, vector: null }} apply={apply} />
+      <PropertyReadContext.Provider value={fill}>
+        <FillSection frame={frame} selector={selector} info={{ ...fill, vector: null }} apply={apply} />
+      </PropertyReadContext.Provider>
     </PropertyScrubContext.Provider>
   )
 }
@@ -514,7 +483,7 @@ function NameInput({ value, onCommit }: { value: string; onCommit: (v: string) =
       variant="bare"
       inputSize="auto"
       aria-label={t('inspector.frameName')}
-      className="h-7 min-w-0 flex-1 truncate rounded-row px-1 text-body font-medium hover:bg-sub focus:bg-surface focus:shadow-elevation-1-focus md:text-body max-md:min-h-10"
+      className="h-7 min-w-0 flex-1 truncate rounded-row px-1 text-body font-medium hover:bg-sub focus:bg-surface focus:shadow-elevation-1-focus desktop:text-body phone:min-h-10"
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => draft !== value && onCommit(draft)}

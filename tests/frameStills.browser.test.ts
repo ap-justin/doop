@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Page, ResponseForRequest } from 'puppeteer-core'
-import { findBrowserPath } from '../server/screenshot'
+import { findBrowserPath } from '../server/render/screenshot'
 import { editingFrame, frameBarrier, pagePerTest } from './browser'
 import { canvasFrame, FRAME_IMAGE, prepareCanvasPage, showCanvasPage } from './canvasPageFixture'
 

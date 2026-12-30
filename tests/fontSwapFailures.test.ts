@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CustomFont } from '../shared/fonts'
 import type { Canvas } from '../shared/types'
 import { fontFaceRule } from '../shared/fonts'
+import { annotatedFields } from '../shared/frameFields.ts'
+import { frameFields } from '../server/canvas/frames/frameHtml.ts'
 
 /* The swap that follows a replacing upload runs after the upload is stored, so nothing it
    hits may fail the upload or stop the canvases after it. In process: the store is real,
@@ -17,34 +19,26 @@ const holding = vi.hoisted(() => ({
   find: vi.fn<(ids: readonly string[], texts: readonly string[]) => Promise<string[]>>(),
 }))
 
-vi.mock('../server/db/persist.ts', () => ({
-  saveToken: () => {},
-  deleteToken: () => {},
-  saveTask: () => {},
-  saveFeedback: () => {},
-  saveComment: () => {},
-  saveActivity: () => {},
-  saveDecision: () => {},
-  saveProposal: () => {},
-  saveCanvas: () => {},
-  saveFrame: () => {},
-  saveFrameNow: async () => {},
-  saveFrameVersion: () => {},
-  saveComponent: () => {},
-  saveLibraryComponent: () => {},
-  frameWritePending: () => false,
-  componentWritePending: () => false,
-  canvasWritesPending: () => false,
-  forgetRevisionsFiled: () => {},
-  retryFrameWrite: () => {},
-  readCanvas: async (id: string) => {
-    const { unloadHtml } = await import('../server/frameHtml.ts')
-    const canvas = stored.canvases.get(id)
-    if (!canvas) return undefined
-    const frames = canvas.frames.map((frame) => ({ ...frame }))
-    frames.forEach(unloadHtml)
-    return { ...canvas, frames }
-  },
+vi.mock('../server/db/persist.ts', async () =>
+  (await import('./support/persistStandIn.ts')).persistStandIn({
+    readCanvas: async (id: string) => {
+      const { unloadHtml } = await import('../server/canvas/frames/frameHtml.ts')
+      const canvas = stored.canvases.get(id)
+      if (!canvas) return undefined
+      const frames = canvas.frames.map((frame) => ({ ...frame }))
+      frames.forEach(unloadHtml)
+      return { ...canvas, frames }
+    },
+    canvasesForFaces: async (library) =>
+      'workspaceId' in library
+        ? [...stored.workspaces]
+            .filter(([, workspaceId]) => workspaceId === library.workspaceId)
+            .map(([id]) => ({ id, carries: false }))
+        : [],
+    canvasesWithFrameText: (ids: readonly string[], texts: readonly string[]) => holding.find(ids, texts),
+  }),
+)
+vi.mock('../server/db/frameHtmlRows.ts', () => ({
   loadFrameHtml: async (frameIds: readonly string[]) => {
     const html = new Map<string, string>()
     for (const [canvasId, rows] of stored.rows) {
@@ -55,14 +49,9 @@ vi.mock('../server/db/persist.ts', () => ({
     }
     return html
   },
-  canvasesForFaces: async (library: { workspaceId: string }) =>
-    [...stored.workspaces]
-      .filter(([, workspaceId]) => workspaceId === library.workspaceId)
-      .map(([id]) => ({ id, carries: false })),
-  canvasesWithFrameText: (ids: readonly string[], texts: readonly string[]) => holding.find(ids, texts),
 }))
 
-vi.mock('../server/thumbs.ts', () => ({ purge: () => {} }))
+vi.mock('../server/render/thumbs.ts', () => ({ purge: () => {} }))
 
 const NEXT: CustomFont = {
   id: 'next',
@@ -75,11 +64,14 @@ const NEXT: CustomFont = {
   size: 1,
   createdAt: 2,
 }
-vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [NEXT], foreignFontAssetIds: () => new Set<string>() }))
+vi.mock('../server/assets/fonts.ts', () => ({
+  fontsForCanvas: () => [NEXT],
+  foreignFontAssetIds: () => new Set<string>(),
+}))
 
-const actions = await import('../server/actions.ts')
-const { store } = await import('../server/store.ts')
-const { announceFacesReplaced } = await import('../server/fontReplaced.ts')
+const actions = await import('../server/canvas/actions.ts')
+const { store } = await import('../server/canvas/store.ts')
+const { announceFacesReplaced } = await import('../server/assets/fontReplaced.ts')
 
 actions.wire(
   () => {},
@@ -109,7 +101,7 @@ function canvasNaming(workspaceId: string, face: CustomFont) {
     { name: 'Tester', kind: 'user', color: '#000' },
   )!
   const html = `<!doctype html><html><head><style data-doop-fonts>\n${fontFaceRule(face)}\n</style></head><body><p style="font-family:'Fail Sans'">Hi</p></body></html>`
-  store.updateFrame(frame.id, { html }, 'Tester', { annotation: true })
+  store.keepFrame(frame, annotatedFields(frameFields(frame)), { html, annotation: true })
   stored.rows.set(canvas.id, [{ id: frame.id, html }])
   stored.workspaces.set(canvas.id, workspaceId)
   stored.canvases.set(canvas.id, structuredClone({ ...canvas, frames: [{ ...canvas.frames[0]!, html }] }))
@@ -131,10 +123,10 @@ describe('a swap that fails somewhere', () => {
     const face = oldFace()
     const first = canvasNaming('ws-loaded', face)
     const second = canvasNaming('ws-loaded', face)
-    const real = store.updateFrame.bind(store)
-    vi.spyOn(store, 'updateFrame').mockImplementation((id, ...rest) => {
-      if (id === first.frameId) throw new Error('write refused')
-      return real(id, ...rest)
+    const real = store.keepFrame.bind(store)
+    vi.spyOn(store, 'keepFrame').mockImplementation((frame, ...rest) => {
+      if (frame.id === first.frameId) throw new Error('write refused')
+      return real(frame, ...rest)
     })
 
     expect(() => announce('ws-loaded', face)).not.toThrow()

@@ -1,28 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DOOP_ATTR } from '../shared/doopAttrs.ts'
 
-vi.mock('../server/db/persist.ts', () => ({
-  saveCanvas: () => {},
-  refreshAssetRefs: () => {},
-  saveFrame: () => {},
-  saveFrameNow: async () => {},
-  saveFrameVersion: () => {},
-  frameWritePending: () => false,
-  componentWritePending: () => false,
-  saveComponent: () => {},
-  deleteComponent: () => {},
-  saveActivity: () => {},
-  saveTask: () => {},
-}))
-vi.mock('../server/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
+vi.mock('../server/db/persist.ts', async () => (await import('./support/persistStandIn.ts')).persistStandIn())
+vi.mock('../server/assets/fonts.ts', () => ({ fontsForCanvas: () => [], foreignFontAssetIds: () => new Set<string>() }))
 
-const actions = await import('../server/actions.ts')
-const { store } = await import('../server/store.ts')
-const propagation = await import('../server/propagation.ts')
-const { changeInstances, createComponentFromHtml, updateComponent } = await import('../server/componentActions.ts')
-const { forgetKeptReferences, restingHtml, wakingHtml } = await import('../server/frameRest.ts')
-const { forgetKeptTemplates } = await import('../server/componentEngine.ts')
-const { parse, runOperation, usage } = await import('../server/workBudget.ts')
+const actions = await import('../server/canvas/actions.ts')
+const { store } = await import('../server/canvas/store.ts')
+const { createComponentFromHtml, updateComponent } = await import('../server/canvas/frames/frameComponents.ts')
+const { changeInstances } = await import('../server/canvas/frames/frameInstances.ts')
+const propagation = await import('../server/canvas/frames/propagation.ts')
+const { forgetKeptReferences, restingHtml, wakingHtml } = await import('../server/canvas/frames/frameRest.ts')
+const { forgetKeptTemplates } = await import('../server/canvas/components/componentEngine.ts')
+const { parse, runOperation, usage } = await import('../server/canvas/workBudget.ts')
 const { stubEnv, unstubAllEnvs } = await import('./envStub.ts')
 type Actor = import('../shared/types.ts').Actor
 
@@ -76,8 +65,8 @@ const kb = (chars: number) => `${Math.round(chars / 1024)} KB`
 describe('compact storage on a heavy page', () => {
   it(`reads and stores ${FRAMES} frames of ${INSTANCES} instances`, async () => {
     const canvas = store.createCanvas('bench', 'kevin')
-    createComponentFromHtml(canvas.id, { name: 'Button', html: BUTTON, css: '.btn { padding: 8px }' }, human)
-    createComponentFromHtml(canvas.id, { name: 'Card', html: CARD, css: '.card { border: 1px solid }' }, human)
+    await createComponentFromHtml(canvas.id, { name: 'Button', html: BUTTON, css: '.btn { padding: 8px }' }, human)
+    await createComponentFromHtml(canvas.id, { name: 'Card', html: CARD, css: '.card { border: 1px solid }' }, human)
     const frames = Array.from({ length: FRAMES }, (_, at) =>
       actions.createFrame(canvas.id, { name: `Frame ${at}`, html: body(at) }, human)!,
     )
@@ -94,12 +83,13 @@ describe('compact storage on a heavy page', () => {
             ),
           ),
       ].map((match) => match[1]!)
-      changeInstances(
-        canvas.id,
-        frame.id,
-        ids.filter((_, at) => at % 10 === 0).map((instanceId) => ({ instanceId, props: { label: 'Overridden' } })),
-        human,
-      )
+      await changeInstances(canvas.id, {
+        frameId: frame.id,
+        changes: ids
+          .filter((_, at) => at % 10 === 0)
+          .map((instanceId) => ({ instanceId, props: { label: 'Overridden' } })),
+        actor: human,
+      })
     }
     await propagation.whenIdle()
     const defs = () => store.getComponents(canvas.id)
@@ -132,7 +122,12 @@ describe('compact storage on a heavy page', () => {
 
     /* the Button's markup changes: frames stored written out are brought up when read */
     stubEnv('DOOP_DEFER_COMPONENT_PROPAGATION', 'true')
-    updateComponent(canvas.id, 'Button', { find: 'class="btn-label"', replace: 'class="btn-label strong"' }, human)
+    await updateComponent(
+      canvas.id,
+      'Button',
+      { find: 'class="btn-label"', replace: 'class="btn-label strong"' },
+      human,
+    )
     await propagation.whenIdle()
     unstubAllEnvs()
     let upgraded: string[] = []

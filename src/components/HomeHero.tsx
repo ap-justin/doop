@@ -55,7 +55,7 @@ import { useT, type PlainMessageKey } from '../lib/i18n'
  * "connect your designs" bar under it — all over the brand's gradient wave.
  *
  * The composer does not design on this page. A send makes a new canvas, queues
- * the brief as its first board card and opens it, where the agent's work
+ * the brief as its first card and opens it, where the agent's work
  * streams in. The draft count asks for that many takes on the same brief.
  */
 
@@ -317,7 +317,7 @@ export function HomeHero({
             aria-label={t('home.composerAria')}
             {...skillMenu.inputProps}
             onKeyDown={onKeyDown}
-            className="min-h-[52px] text-lead placeholder:text-ink-ghost md:text-lead"
+            className="min-h-[52px] text-lead placeholder:text-ink-ghost desktop:text-lead"
           />
           <div className="mt-1 flex items-center gap-3 text-body text-ink-soft md:gap-5">
             <Pressable
@@ -476,7 +476,7 @@ function DraftsMenu({ drafts, onPick }: { drafts: DraftCount; onPick: (n: DraftC
                 }
               }}
               style={{ width: `${Math.max(2, custom.length) + 1}ch` }}
-              className="text-center font-mono tabular-nums md:text-body"
+              className="text-center font-mono tabular-nums desktop:text-body"
             />
             <IconButton size="sm" aria-label={t('home.draftsMore')} onClick={() => step(1)}>
               <PlusIcon width={12} height={12} />

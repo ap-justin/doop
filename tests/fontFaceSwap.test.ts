@@ -7,7 +7,7 @@ import {
   withLibraryFaceRules,
   type CustomFont,
 } from '../shared/fonts'
-import { rewriteComponentCss } from '../server/componentEngine.ts'
+import { rewriteComponentCss } from '../server/canvas/components/componentEngine.ts'
 
 /**
  * `withFontFaces` rebuilds Doop's `<style data-doop-fonts>` block from the library:

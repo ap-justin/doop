@@ -17,15 +17,16 @@ import {
   validTextRange,
 } from './textSelection'
 import { isLocked, LOCKED, styleTarget } from './dom'
-import { cssPath } from './geometry'
-import { dropPendingTextSave, postEdited } from './edit'
+import { dropPendingTextSave, postEdited } from './save'
 import { patchStyle } from './inlineStyle'
 import type { StylePatch } from './types'
+import { elementPath } from '../../shared/elementPath'
 import { DOOP_ATTR } from '../../shared/doopAttrs'
 
 /* Rich text inside the text being edited: the formatting bar's commands,
    the Design panel's styles on a selected run, list shortcuts and paste.
-   Shares the edited element and the save path with edit.ts. */
+   Shares the edited element (textSelection.ts) and the save path (save.ts)
+   with edit.ts. */
 
 /** an inline run's style as it was before an edit touched it */
 interface RunStyle {
@@ -432,7 +433,7 @@ export function formatText(command: unknown): void {
   activeEl!.setAttribute(DOOP_ATTR.text, '')
   styleLists(activeEl!, command, selection)
   dropPendingTextSave()
-  postEdited(true)
+  postEdited(true, true)
   postTextState()
 }
 
@@ -485,7 +486,7 @@ export function formatLayers(selectors: string[], command: unknown): string[] | 
   })
   if (changed) postEdited(true)
   // A retagged layer shifts its positional neighbours too: every selector is re-read then.
-  return layers.map((layer) => (retagged && layer.el ? cssPath(layer.el) : layer.selector))
+  return layers.map((layer) => (retagged && layer.el ? elementPath(layer.el) : layer.selector))
 }
 
 /* Markdown shortcuts, as Notion and Google Docs have them: "- ", "* " or

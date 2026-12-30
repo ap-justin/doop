@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { svgPayloadProblem } from '../server/svgSafety.ts'
+import { svgPayloadProblem } from '../server/assets/svgSafety.ts'
 
 /**
  * server/svgSafety.ts: an uploaded SVG has to be a plain image. Anything

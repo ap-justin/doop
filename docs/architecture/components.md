@@ -2,7 +2,7 @@
 
 How components, nested components, props, slots, variants and component styling work, with one example carried
 through. For the details the implementation needs (storage forms, revisions, merging stale saves, deleting), see
-the spec, [.context/specs/components.md](../../.context/specs/components.md); for behaviour notes with file and test
+[reference/component-model.md](../../.context/reference/component-model.md); for behaviour notes with file and test
 pointers, [reference/components-and-tokens.md](../../.context/reference/components-and-tokens.md).
 
 ## The model in one picture
@@ -347,14 +347,14 @@ not with today's template.
 
 ## Where things are
 
-| Area                        | Files                                                                                         |
-| --------------------------- | --------------------------------------------------------------------------------------------- |
-| Engine                      | `shared/componentEngine.ts`, `shared/components.ts`, `shared/framePipeline.ts`                |
-| Storage forms               | `shared/frameRest.ts` (short form at rest), `shared/frameCompose.ts` (CSS and tokens on read) |
-| Server side                 | `server/components.ts`, `server/propagation.ts`, `server/componentLibrary.ts`                 |
-| Agent tools (MCP, resident) | `server/componentTools.ts`; agent guidance is `COMPONENTS` in `server/guide.ts`               |
-| Editor                      | `src/lib/components.ts`, `ComponentsPanel.tsx`, `ComponentSection.tsx`, `LibrarySection.tsx`  |
-| CLI                         | `designs/components/` after `doop pull` ([docs/cli.md](../cli.md#components))                 |
+| Area                        | Files                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Engine                      | `shared/componentEngine.ts`, `shared/components.ts`, `shared/framePipeline.ts`                                                  |
+| Storage forms               | `shared/frameRest.ts` (short form at rest), `shared/frameCompose.ts` (CSS and tokens on read)                                   |
+| Server side                 | `server/canvas/components/components.ts`, `server/canvas/frames/propagation.ts`, `server/canvas/components/componentLibrary.ts` |
+| Agent tools (MCP, resident) | `server/agents/componentTools.ts`; agent guidance is `COMPONENTS` in `server/agents/guide.ts`                                   |
+| Editor                      | `src/lib/components.ts`, `ComponentsPanel.tsx`, `ComponentSection.tsx`, `LibrarySection.tsx`                                    |
+| CLI                         | `designs/components/` after `doop pull` ([docs/cli.md](../cli.md#components))                                                   |
 
 Workspace libraries (publish once, use on every canvas of a workspace) are in
-[.context/specs/workspace-component-library.md](../../.context/specs/workspace-component-library.md).
+[reference/component-libraries.md](../../.context/reference/component-libraries.md).

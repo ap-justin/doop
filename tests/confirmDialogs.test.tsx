@@ -2,7 +2,9 @@
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { AdminUser, AgentKeyInfo, WebhookListing } from '../src/lib/api'
+import type { AgentKeyInfo } from '../shared/api/agentSettings'
+import type { AdminUser } from '../shared/api/admin'
+import type { WebhookListing } from '../shared/api/webhooks'
 
 /* The destructive actions below used to gate on window.confirm, which the
    desktop shell's webview answers with a silent "cancel". They now confirm in

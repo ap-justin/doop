@@ -4,11 +4,11 @@
  * by agents, and every earlier state of it is kept whole too, so a font, picture or clip
  * pasted into it as base64 costs every one of those round-trips (one frame carried a 40 KB
  * TTF per weight). Full browser and import documents can move files to asset storage
- * (server/frameAssets.ts). Other writes that add one are refused.
+ * (server/canvas/frames/frameAssets.ts). Other writes that add one are refused.
  *
  * This is the detection, pure so that whichever host runs a write runs it (the server, a canvas
  * actor). What to tell the agent, worded for the surface it wrote through, is the server's
- * (server/inlineData.ts).
+ * (server/canvas/frames/inlineData.ts).
  *
  * Blocks without a data URI prefix can also contain embedded pictures or
  * compressed pages. Each saved version would carry another copy.
@@ -80,7 +80,7 @@ function* dataUris(text: string) {
 }
 
 /** What the frame already holds, or how to read it: read only once a candidate is found, and
- *  then once, since working out every form a frame was read in (`heldForms`) is not free. */
+ *  then once, since working out every form a frame was read in (shared/frameCommands.ts `heldText`) is not free. */
 export type Existing = string | (() => string | string[])
 
 /** Count occurrences, so copying a legacy file many times cannot turn one

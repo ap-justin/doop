@@ -7,11 +7,15 @@ import {
   checkCommandObject,
   checkFrameHtmlCommand,
   isRecord,
+  withCanvasSupplies,
   type CanvasSupplies,
   type FrameCommandStore,
+  type WrittenHtml,
 } from '../shared/frameCommands.ts'
 import { TOKEN_COMMAND_TYPES, checkTokenCommand } from '../shared/tokenCommands.ts'
 import { checkComponentCommand, isComponentCommand } from '../shared/componentCommands.ts'
+import { hostParsers } from '../shared/componentEngine.ts'
+import { stampAll, stampOne, type StampRequest } from '../shared/elementIds.ts'
 import { normalizeFrameFields, type FrameFields } from '../shared/frameFields.ts'
 import { checkFrameMetaCommand, isFrameMetaCommand, type FrameMetaCommandStore } from '../shared/frameMetaCommands.ts'
 import { readStored } from '../shared/frameWake.ts'
@@ -27,7 +31,12 @@ import {
 } from '../shared/streamCommands.ts'
 import type { FrameApproval } from '../shared/types.ts'
 import type { ComponentDef, ComponentIssue } from '../shared/components.ts'
-import type { LibraryAdoption } from '../shared/framePipeline.ts'
+import {
+  dedupeIssues,
+  prepareFrameDocument,
+  type LibraryAdoption,
+  type PrepareOptions,
+} from '../shared/framePipeline.ts'
 import {
   AttachedLibrary,
   takeUpNamed,
@@ -62,11 +71,11 @@ import { ActorWriteStore, type WriteSettings, type WriteStoreOptions } from './a
  * and beside it the frames' fields and the design tokens and themes the actor keeps. What
  * the actor does not keep comes with the command (`CommandSettings`): the canvas's pages,
  * which the server owns, and the fonts of the canvas's library (a workspace's or the
- * owner's, server/fonts.ts). Synchronous, as the pipeline is, through
+ * owner's, server/assets/fonts.ts). Synchronous, as the pipeline is, through
  * actors/actor-db/rows.ts; it opens no transaction, whoever runs the command does.
  */
 
-/** The canvas's token themes in `canvas_settings`, as the server sends them (server/actorContent.ts). */
+/** The canvas's token themes in `canvas_settings`, as the server sends them (server/canvas/actor/actorContent.ts). */
 export const THEMES_KEY = 'tokenThemes'
 
 export interface CommandSettings extends WriteSettings {
@@ -149,7 +158,7 @@ export class ActorCommandStore
    * publication): saved here, in this command's transaction. A name published by more than one
    * library is the issue the server found; one the attachment lists unresolved is unknown; one
    * it does not list (only an adopted component's template names it) is asked for again
-   * (`needs`), so the server resolves it in another round (server/libraryAttachment.ts).
+   * (`needs`), so the server resolves it in another round (server/canvas/components/libraryAttachment.ts).
    */
   missingComponent(ref: string, adoption: LibraryAdoption, issues: ComponentIssue[]): ComponentDef | undefined {
     const named = this.library?.named(ref) ?? 'unasked'
@@ -183,6 +192,10 @@ export class ActorCommandStore
     })
   }
 
+  frameIdTaken(frameId: string): boolean {
+    return this.frame(frameId) !== undefined
+  }
+
   pages(): readonly string[] {
     return this.commandSettings.pages
   }
@@ -203,18 +216,41 @@ export class ActorCommandStore
     return this.supplied
   }
 
-  insertFrame(frame: FrameFields, html: { html: string; stored: string }): void {
+  prepareWhole(
+    frameId: string,
+    html: string,
+    prior: string,
+    by: string,
+    carried: readonly ComponentIssue[],
+    options: PrepareOptions = {},
+  ) {
+    const supplies = this.supplies()
+    const finish = (composed: string) => withCanvasSupplies(composed, supplies)
+    const prepared = prepareFrameDocument(this, frameId, html, by, prior, finish, options)
+    return { ...prepared, issues: dedupeIssues([...carried, ...prepared.issues]) }
+  }
+
+  insertFrame(frame: FrameFields, html: WrittenHtml): void {
     insertFrameRow(this.db, { ...frameRowOf(frame), html: html.stored })
     this.forgetFrame(frame.id)
   }
 
-  updateFrame(frame: FrameFields, html?: { html: string; stored: string }): void {
+  updateFrame(frame: FrameFields, html?: WrittenHtml): void {
     updateFrameRow(this.db, { ...frameRowOf(frame), ...(html ? { html: html.stored } : {}) })
     this.forgetFrame(frame.id)
   }
 
   storedHtml(frameId: string): string | undefined {
     return storedFrame(this.db, frameId)?.html
+  }
+
+  /* a stamp parses with the engine's parsers, so it is charged to the command's parse budget */
+  stampElement(frameId: string, request: StampRequest) {
+    return stampOne(this.frameHtml(frameId) ?? '', request, hostParsers)
+  }
+
+  stampElements(frameId: string, selectors: readonly string[], ids?: readonly string[]) {
+    return stampAll(this.frameHtml(frameId) ?? '', selectors, ids, hostParsers)
   }
 
   /** A frame deleted takes its stream with it, as the server ends one before it deletes. */

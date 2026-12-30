@@ -39,7 +39,7 @@ import {
 import { MeasureOverlay } from './MeasureOverlay'
 import { SnapGuides } from './SnapGuides'
 import { GuideLines, Rulers } from './Rulers'
-import { useIsMobile } from '../hooks/use-mobile'
+import { useCanvasLayout } from '../hooks/use-mobile'
 import { isMenuTarget, isTypingTarget, MOD_KEY, pressedKey } from '../lib/keys'
 import { cn } from '../lib/utils'
 import { commentCursorStyle } from '../lib/commentCursor'
@@ -299,8 +299,8 @@ export function Stage({
   /* ⌘. — the tool pill and the zoom pill go with the rest of the chrome */
   const uiHidden = useStore((s) => s.uiHidden)
   /* ⇧R — phones have no room for rulers (nor a keyboard to ask for them) */
-  const isMobile = useIsMobile()
-  const showRulers = useStore((s) => s.rulers) && !uiHidden && !isMobile
+  const isPhone = useCanvasLayout() === 'phone'
+  const showRulers = useStore((s) => s.rulers) && !uiHidden && !isPhone
   const tool = useStore((s) => s.tool)
   /* view links get Select and Hand, comment links add the Comment tool */
   const role = useStore(roleOf)
@@ -1141,7 +1141,7 @@ export function Stage({
       <div
         className={cn(
           'absolute bottom-[calc(8px+env(safe-area-inset-bottom))] left-1/2 z-[35] -translate-x-1/2',
-          'md:pointer-events-none md:top-[var(--chrome-top,0px)] md:bottom-0 md:left-[var(--rail-left,14px)] md:w-10 md:translate-x-0',
+          'desktop:pointer-events-none desktop:top-[var(--chrome-top,0px)] desktop:bottom-0 desktop:left-[var(--rail-left,14px)] desktop:w-10 desktop:translate-x-0',
           (uiHidden || hideTools) && 'hidden',
         )}
       >
@@ -1149,8 +1149,8 @@ export function Stage({
           <div
             data-drawing-hint
             className={cn(
-              'pointer-events-auto absolute bottom-full left-1/2 mb-2 flex w-max max-w-[min(340px,90vw)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-pill bg-surface px-3 py-2 text-center text-label text-ink-soft shadow-pop md:top-0 md:bottom-auto md:left-full md:mb-0 md:ml-2.5 md:translate-x-0 md:justify-start md:text-left',
-              !docked && 'md:mt-2.5',
+              'pointer-events-auto absolute bottom-full left-1/2 mb-2 flex w-max max-w-[min(340px,90vw)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-pill bg-surface px-3 py-2 text-center text-label text-ink-soft shadow-pop desktop:top-0 desktop:bottom-auto desktop:left-full desktop:mb-0 desktop:ml-2.5 desktop:translate-x-0 desktop:justify-start desktop:text-left',
+              !docked && 'desktop:mt-2.5',
             )}
           >
             <span>
@@ -1184,8 +1184,8 @@ export function Stage({
             The padding gives the floating islands room to cast their shadows. */}
         <div
           className={cn(
-            'md:h-full md:overflow-y-auto md:[scrollbar-width:none]',
-            !docked && 'md:-mx-10 md:scroll-py-4 md:px-10 md:py-2.5',
+            'desktop:h-full desktop:overflow-y-auto desktop:[scrollbar-width:none]',
+            !docked && 'desktop:-mx-10 desktop:scroll-py-4 desktop:px-10 desktop:py-2.5',
           )}
         >
           <div
@@ -1196,11 +1196,12 @@ export function Stage({
             <Toolbar
               aria-label={t('stage.canvasTools')}
               inert={pageLoading}
-              aria-orientation={isMobile ? 'horizontal' : 'vertical'}
+              aria-orientation={isPhone ? 'horizontal' : 'vertical'}
               className={cn(
-                'shrink-0 max-md:h-10 md:w-10 md:flex-col',
+                'shrink-0 phone:h-10 desktop:w-10 desktop:flex-col',
                 pageLoading && 'opacity-40',
-                docked && 'md:grow md:rounded-none md:border-r md:border-line-soft md:shadow-none',
+                docked &&
+                  'desktop:grow desktop:rounded-none desktop:border-r desktop:border-line-soft desktop:shadow-none',
               )}
             >
               {/* one fill slides between tools; the buttons themselves stay
@@ -1224,7 +1225,7 @@ export function Stage({
                   </ToolbarButton>
                 </Tooltip>
               ))}
-              <ToolbarDivider className="md:mx-0 md:my-1 md:h-px md:w-[18px]" />
+              <ToolbarDivider className="desktop:mx-0 desktop:my-1 desktop:h-px desktop:w-[18px]" />
               <ModeSwitch canComment={toolAllowed('comment', role)} />
             </Toolbar>
           </div>
@@ -1298,7 +1299,7 @@ function ModeSwitch({ canComment }: { canComment: boolean }) {
     <div
       role="radiogroup"
       aria-label={t('stage.canvasMode')}
-      className="flex items-center gap-0.5 md:flex-col"
+      className="flex items-center gap-0.5 desktop:flex-col"
       onKeyDown={onKeyDown}
     >
       {modes.map((m) => (

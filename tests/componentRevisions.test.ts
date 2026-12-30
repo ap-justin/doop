@@ -22,9 +22,9 @@ vi.mock('../server/db/index.ts', async () => {
 })
 
 const persist = await import('../server/db/persist.ts')
-const { bumpRevision } = await import('../server/components.ts')
+const { bumpRevision } = await import('../server/canvas/components/components.ts')
 const { renameInComponents } = await import('../shared/tokenCommands.ts')
-const { store } = await import('../server/store.ts')
+const { store } = await import('../server/canvas/store.ts')
 
 const def = (patch: Partial<ComponentDef> = {}): ComponentDef => ({
   id: 'cmp-1',
@@ -150,15 +150,6 @@ describe('component revisions', () => {
     await save(canvasId, { ...second, name: 'Renamed', updatedAt: 9 })
     expect(await revisions(canvasId)).toEqual(before)
     expect((await loaded(canvasId))[0]!.name).toBe('Renamed')
-  })
-
-  it('leaves the retired inline column alone', async () => {
-    await save(canvasId, next(next(def())))
-    const row = await database.client.query<{ history: unknown[] }>(
-      'select history from components where canvas_id = $1',
-      [canvasId],
-    )
-    expect(row.rows).toEqual([{ history: [] }])
   })
 
   it('keeps the newest revisions and prunes the rest', async () => {

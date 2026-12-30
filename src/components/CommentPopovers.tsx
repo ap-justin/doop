@@ -382,7 +382,7 @@ export function CommentComposer({
   initialText = '',
   placeholder,
 }: {
-  /** `mentions`: the people picked from the @ list (server/canvasPeople.ts) */
+  /** `mentions`: the people picked from the @ list (server/canvas/canvasPeople.ts) */
   onSubmit: (text: string, mentions: string[]) => void
   onCancel: () => void
   initialText?: string
@@ -419,7 +419,7 @@ export function CommentComposer({
         <Textarea
           ref={taRef}
           variant="bare"
-          className="min-h-[58px] md:text-body"
+          className="min-h-[58px] desktop:text-body"
           value={text}
           placeholder={placeholder ?? t('stage.commentOnElement')}
           {...skillMenu.inputProps}
@@ -673,7 +673,7 @@ function CommentEditor({ original, onClose }: { original: ElementComment; onClos
       <Textarea
         autoFocus
         aria-label={t('stage.editComment')}
-        className="px-2 py-1.5 md:text-body"
+        className="px-2 py-1.5 desktop:text-body"
         rows={3}
         value={text}
         readOnly={saving}
@@ -736,7 +736,7 @@ function ThreadReply({
         <Textarea
           ref={fieldRef}
           variant="bare"
-          className="min-h-[38px] md:text-body"
+          className="min-h-[38px] desktop:text-body"
           value={reply}
           placeholder={placeholder}
           {...skillMenu.inputProps}
