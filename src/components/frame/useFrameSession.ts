@@ -10,6 +10,7 @@ import { documentRect } from '../../lib/frameBleed'
 import { frameComposer, frameSource } from '../../lib/frameCompose'
 import { commitFrameEdit } from '../../lib/frameMutations'
 import { createFrameSession, type FrameHost, type FrameSession, type RelayedMessage } from '../../lib/frameSession'
+import { FRAMES_SHOW_STILLS } from '../../lib/frameStills'
 import { FRAME_DOCUMENTS_TAKE_ZOOM_AS_DENSITY } from '../../lib/layoutZoom'
 import { useStore } from '../../lib/store'
 import { beginTextEdit, nameText, noteShown, saveText, takesDocument } from '../../lib/textEdits'
@@ -111,7 +112,7 @@ export function useFrameSession({ frame, layoutZoom, iframeRef, surfaceRef }: Se
   const components = useStore((s) => s.canvas?.components)
   const streaming = useStore((s) => !!s.streams[frame.id])
   const shared = useMemo(
-    () => compose(frame.html, streaming).shared,
+    () => (FRAMES_SHOW_STILLS ? compose(frame.html, streaming).shared : ''),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- tokens/themes/components live in the store compose reads
     [compose, frame.html, streaming, tokens, themes, components],
   )

@@ -24,7 +24,7 @@ export function hashInviteToken(token: string): string {
 export const inviteLinkUrl = (token: string) => `${ORIGIN}/invite/${token}`
 
 /** The one request that may create an account for the invited address outside
- *  the sign-up allowlist: server/auth.ts asks here. */
+ *  the sign-up allowlist: server/accounts/auth.ts asks here. */
 const signupBypass = new AsyncLocalStorage<{ email: string }>()
 
 export function withInviteSignup<T>(email: string, run: () => Promise<T>): Promise<T> {

@@ -37,7 +37,7 @@ import type { AgentTask, Canvas, ElementComment, Frame } from '../../shared/type
  * matching event on every canvas that person durably has access to (owner,
  * invited member, workspace member — the same rule as design-sync keys, so
  * a share-link visit never subscribes anyone to a canvas for good), narrowed
- * to chosen workspaces when the hook carries a limit (server/workspaceLimit.ts).
+ * to chosen workspaces when the hook carries a limit (server/workspaces/workspaceLimit.ts).
  *
  * Deliveries are signed (X-Doop-Signature, HMAC-SHA256 over
  * `<timestamp>.<body>` with the hook's secret) and retried a few times from

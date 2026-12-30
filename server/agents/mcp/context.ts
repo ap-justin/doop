@@ -38,7 +38,7 @@ export function mcpAgentKey(ownerId: string | undefined, name: string): string {
 export type ToolContext = ReturnType<typeof createToolContext>
 
 /** workspaceLimit narrows an agent key to the canvases of its workspaces
- *  (server/workspaceLimit.ts); scope `comment` keeps it from acting on feedback. */
+ *  (server/workspaces/workspaceLimit.ts); scope `comment` keeps it from acting on feedback. */
 export function createToolContext(
   owner?: string,
   ownerId?: string,

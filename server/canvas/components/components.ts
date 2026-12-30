@@ -50,7 +50,7 @@ export function writeStoreFor(canvasId: string): FrameWriteStore {
     missingComponent: (ref, adoption, issues) => fromLibrary(canvasId, ref, adoption, issues),
     noteWork: () => noteCanvas(canvasId),
     /* a file another library holds (a layer pasted from it) is left as written, as the swap
-       and the repair leave it (server/actions/fonts.ts) */
+       and the repair leave it (server/canvas/actions/fonts.ts) */
     faceRules: (css) => {
       const canvas = store.getCanvas(canvasId)
       return canvas ? withLibraryFaceRules(css, fontsForCanvas(canvas), foreignFontAssetIds(canvas)) : css

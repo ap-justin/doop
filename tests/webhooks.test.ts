@@ -315,6 +315,10 @@ describe('registry', () => {
     await expect(webhooks.updateWebhook('alice', info.id, { workspaceIds: ['ws-c'] })).rejects.toThrow(
       /no workspace with id ws-c/,
     )
+    /* pausing or updating a hook without changing workspaceIds still succeeds after leaving one of its workspaces */
+    expect((await webhooks.updateWebhook('alice', info.id, { enabled: false }))?.enabled).toBe(false)
+    /* updating an unowned hook returns undefined rather than leaking workspace validation */
+    expect(await webhooks.updateWebhook('bob', info.id, { workspaceIds: ['ws-x'] })).toBeUndefined()
   })
 
   it('re-enabling clears the failure history', async () => {

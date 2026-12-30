@@ -65,9 +65,13 @@ it('creates a hook and returns the secret once', async () => {
 })
 
 it('rejects unknown events and empty bodies before the registry sees them', async () => {
-  expect((await json('POST', '/', { url: 'https://x.example.com/', events: ['nope'] })).status).toBe(400)
+  const badEvent = await json('POST', '/', { url: 'https://x.example.com/', events: ['nope'] })
+  expect(badEvent.status).toBe(400)
+  expect(await badEvent.json()).toEqual({ error: 'a URL and at least one event are required' })
   expect((await json('POST', '/', { url: 'https://x.example.com/', events: [] })).status).toBe(400)
-  expect((await json('PATCH', '/w1', {})).status).toBe(400)
+  const emptyPatch = await json('PATCH', '/w1', {})
+  expect(emptyPatch.status).toBe(400)
+  expect(await emptyPatch.json()).toEqual({ error: 'invalid webhook change' })
   expect(mocks.create).not.toHaveBeenCalled()
   expect(mocks.update).not.toHaveBeenCalled()
 })

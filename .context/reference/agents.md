@@ -189,7 +189,7 @@ page: [INDEX.md](INDEX.md).
   (`server/http/apiRoute.ts`) say is still zod 3's wording (`plainWording` in `server/http/zodWording.ts`, passed to that one
   parse, never `z.config`: the SDK and better-auth may share the copy), and a wrong type is said once, without the
   bounds zod 4 also checks. An MCP call is checked by the SDK and answers in zod 4's own words; when a refused call
-  has an unknown parameter or lacks a required one, `server/mcp/argumentErrors.ts` adds the unknown names, the names
+  has an unknown parameter or lacks a required one, `server/agents/mcp/argumentErrors.ts` adds the unknown names, the names
   the tool takes and the ones it always requires (names only, never the values sent). Tests:
   `mcpArgumentErrors.test.ts`. A free-keyed object is `keyed` (`shared/schemaFields.ts`), whose JSON Schema leaves out
   zod 4's `propertyNames`; objects no longer carry `additionalProperties: false` (unknown parameters were always

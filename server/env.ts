@@ -156,7 +156,7 @@ const schema = {
   AUTH_TRUSTED_PROXIES: list({ default: [] }),
   SIGNUP_EMAIL_DOMAINS: list({ default: [] }),
   ADMIN_EMAILS: list({ default: [] }),
-  /* maximum active agent keys per account (server/agentKeys.ts) */
+  /* maximum active agent keys per account (server/accounts/agentKeys.ts) */
   DOOP_MAX_AGENT_KEYS: int(1, 1000)({ default: 25 }),
   /* opt-in server-side agent key enrollment (POST /api/v1/enrollment/keys): both
      variables must be set, and the secret must be at least 32 characters and not
@@ -255,7 +255,7 @@ const schema = {
   /* JSON; parsed and shape-checked where it is used so a parse error never
      echoes the worker secrets it contains */
   DOOP_GEMINI_CLOUD_WORKERS: str({ default: undefined }),
-  /* `1` or `true` (any case) turns lean mode on (server/lean.ts); any other value is off, never a boot failure */
+  /* `1` or `true` (any case) turns lean mode on (server/lib/lean.ts); any other value is off, never a boot failure */
   DOOP_LEAN: str({ default: undefined }),
   CHATGPT_CONNECT_DISABLED: bool({ default: false }),
   CHATGPT_OAUTH_ISSUER: origin({ default: 'https://auth.openai.com' }),
@@ -368,7 +368,7 @@ const schema = {
      idle server does not hold its memory; 0 keeps it running */
   RENDER_IDLE_CLOSE_MS: nonNegativeInt({ default: 2 * 60_000 }),
   /* render one small page at boot, so the first real render does not wait for Chromium's files to
-     come off the disk (screenshot.ts) */
+     come off the disk (server/render/screenshot.ts) */
   RENDER_WARM_UP: bool({ default: true, devDefault: false }),
   /* a remote Chrome over the DevTools protocol instead of the local one
      (Cloudflare Browser Run, browserless, a renderer service) */

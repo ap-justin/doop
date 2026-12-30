@@ -405,7 +405,7 @@ needs a reusable piece the system lacks, add it, then use it.
   for the change on every canvas: update_library_everywhere on the library canvas (ask the human
   first: it changes other people's canvases; approved frames keep their sign-off).`
 
-/** The main guide. Lean mode (server/lean.ts) has no in-app Doop Agent, board
+/** The main guide. Lean mode (server/lib/lean.ts) has no in-app Doop Agent, board
  *  cards or metered @mentions, so those parts read differently there. */
 const mainGuide = (lean: boolean): string => `# Doop Agent Guide
 

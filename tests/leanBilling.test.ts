@@ -1,4 +1,7 @@
 import type { PGlite } from '@electric-sql/pglite'
+import express from 'express'
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubEnv, unstubAllEnvs } from './envStub.ts'
 
@@ -39,6 +42,27 @@ beforeEach(async () => {
 })
 afterEach(() => unstubAllEnvs())
 
+/** Send `DELETE /:id` as the workspace owner through `workspacesRouter`. */
+async function deleteWorkspaceRoute(router: express.Router, workspaceId: string) {
+  const app = express()
+  app.use((req, _res, next) => {
+    req.user = { id: 'owner' } as typeof req.user
+    next()
+  })
+  app.use(router)
+  let server!: Server
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, '127.0.0.1', (error) => (error ? reject(error) : resolve()))
+  })
+  try {
+    const port = (server.address() as AddressInfo).port
+    const res = await fetch(`http://127.0.0.1:${port}/${workspaceId}`, { method: 'DELETE' })
+    expect(res.status).toBe(200)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+}
+
 /** A fresh import, so billing.ts reads the Stripe key stubbed here. */
 async function paidWorkspace(env: { lean?: string; stripeKey?: string }) {
   vi.resetModules()
@@ -49,7 +73,6 @@ async function paidWorkspace(env: { lean?: string; stripeKey?: string }) {
   const { db } = await import('../server/db/index.ts')
   const t = await import('../server/db/schema.ts')
   const workspaces = await import('../server/workspaces/workspaces.ts')
-  const workspaceBilling = await import('../server/workspaces/workspaceBilling.ts')
   const members = await import('../server/workspaces/workspaceMembers.ts')
   const ws = await workspaces.createWorkspace('Paid team', 'owner')
   await db.insert(t.stripeSubscriptions).values({
@@ -67,7 +90,7 @@ async function paidWorkspace(env: { lean?: string; stripeKey?: string }) {
     stripeSubscriptionId: 'sub_paid',
     createdAt: Date.now(),
   })
-  return { workspaces, workspaceBilling, members, ws }
+  return { workspaces, members, ws }
 }
 
 describe.each([
@@ -75,8 +98,8 @@ describe.each([
   { mode: 'lean off', lean: undefined },
 ])('with a Stripe key and $mode', ({ lean }) => {
   it('cancels the subscription of a deleted workspace', async () => {
-    const { workspaceBilling, ws } = await paidWorkspace({ lean, stripeKey: 'sk_test_doop_fake' })
-    await workspaceBilling.endSubscriptions(ws.id)
+    const { workspaces, ws } = await paidWorkspace({ lean, stripeKey: 'sk_test_doop_fake' })
+    await deleteWorkspaceRoute(workspaces.workspacesRouter, ws.id)
     expect(stripeCalls.cancel).toEqual(['sub_paid'])
   })
 
@@ -88,8 +111,9 @@ describe.each([
 })
 
 it('touches nothing on Stripe without a key', async () => {
-  const { workspaceBilling, members, ws } = await paidWorkspace({ lean: '1' })
+  const { workspaces, members, ws } = await paidWorkspace({ lean: '1' })
   await members.addMember(ws.id, 'second', 'member', 'owner')
-  await workspaceBilling.endSubscriptions(ws.id)
+  await deleteWorkspaceRoute(workspaces.workspacesRouter, ws.id)
+  await new Promise((resolve) => setTimeout(resolve, 20))
   expect(stripeCalls).toEqual({ cancel: [], quantity: [] })
 })

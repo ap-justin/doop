@@ -699,7 +699,7 @@ function buildAuth() {
                address's other invites wait on their own links); without one
                nobody can verify, so only local development takes the
                address at face value — production honours such an invite
-               only through its link (server/inviteLinks.ts), the line
+               only through its link (server/workspaces/routes/inviteLinks.ts), the line
                ADMIN_EMAILS draws too */
             if (!mailerConfigured && !env.isProduction) await acceptInvites(user.id, user.email)
             /* the default workspace is a membership like an invite, so it

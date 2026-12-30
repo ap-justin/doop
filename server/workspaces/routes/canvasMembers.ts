@@ -73,7 +73,7 @@ export function mountCanvasMemberRoutes(app: express.Express): void {
       try {
         await emailCanvasInvite(user, email, canvas.name, link)
       } catch (err) {
-        /* rollback only this request's write, so an invite already pending for the address keeps its link */
+        /* roll back only this request's write, so an invite already pending for the address keeps its link */
         console.error('[invites] canvas invite email failed', err)
         await undoCanvasInvite(write).catch((undoErr) =>
           console.error('[invites] could not take back the unsent canvas invite', undoErr),

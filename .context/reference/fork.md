@@ -74,7 +74,7 @@ Where an entry here and another page disagree, this page is right.
   Doop as a canvas for MCP agents. `leanGate`, mounted right after `/healthz`, sends the routes of
   the in-app Doop Agent and model accounts (custom agents `/api/agents` and custom providers
   included), the image-model pick (`/api/image-model`), billing (the Stripe webhook,
-  `/api/billing`, workspace checkout / portal / sync), Slack and Linear, automations, GitHub and
+  `/api/billing`, workspace checkout / portal / sync / seats), Slack and Linear, automations, GitHub and
   Meta import, Community, the desktop connect relay, live activities, the local-agent and Gemini
   cloud MCP endpoints and the PostHog relay out of the router, so they answer Express's own 404.
   The code stays. `resident.onFeedback` returns early, so no resident run starts, and

@@ -180,7 +180,7 @@ onFacesReplaced((event) => {
   afterCommit(() =>
     detached(async () => {
       try {
-        await swapPublishedFaces(event.replaced)
+        await runOperation('fonts.swap', undefined, () => swapPublishedFaces(event.replaced))
       } catch (err) {
         console.error('[fonts] replaced face not swapped in published library components:', err)
       }
@@ -329,7 +329,7 @@ export async function repairStaleFaces(): Promise<{ canvases: number; published:
   }
   let published = 0
   try {
-    published = await repairPublishedFaces(canvasRows)
+    published = await runOperation('fonts.repair', undefined, () => repairPublishedFaces(canvasRows))
   } catch (err) {
     failed++
     console.error('[fonts] stale font rules not repaired in published library components:', err)

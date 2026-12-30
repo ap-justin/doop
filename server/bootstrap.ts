@@ -30,7 +30,7 @@ export async function bootstrap(): Promise<persist.Hydrated> {
   const imported = firstRun && (await persist.importLegacyJson()) !== null
   if (imported) data = await persist.hydrate()
   unlessLean(billing.reportBillingConfig)
-  await reportMissingKey()
+  if (!leanMode()) await reportMissingKey()
   /* before any canvas's tasks are read: what the last process left half done ends visibly */
   await persist.settleInterruptedWork()
   if (firstRun && !imported) seed()

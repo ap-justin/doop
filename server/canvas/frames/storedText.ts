@@ -145,8 +145,8 @@ export function outlineKnown(frame: Frame): boolean {
 const textOf = (frame: Frame): string => standingMap(frame)?.source ?? residentSource(frame) ?? frame.html
 
 /** Is the component's main in this frame? Its marker is always in the frame's own text: a main is never written as a
- *  reference, and no component renders one. Delegates to `holdsMain` so `[data-doop-component="…"]` in a stylesheet
- *  never counts as a main. */
+ *  reference, and no component renders one. Delegates to `shared/framePipeline.ts`'s `holdsMain` so
+ *  `[data-doop-component="…"]` in a stylesheet never counts as a main. */
 export const holdsMain = (frame: Frame, componentId: string): boolean => holdsMainHtml(textOf(frame), componentId)
 
 function part<K extends 'length' | 'placed' | 'colors' | 'fonts' | 'importedFrom'>(
